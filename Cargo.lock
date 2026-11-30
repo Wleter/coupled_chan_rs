@@ -452,6 +452,7 @@ dependencies = [
  "anyhow",
  "cc_calculations",
  "cc_problems",
+ "cc_qol_utils",
  "clap",
  "clebsch-gordan",
  "coupled_chan",
