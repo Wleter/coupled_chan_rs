@@ -16,4 +16,5 @@ anyhow = {workspace = true}
 cc_problems = {path = "../cc_problems"}
 cc_calculations = {path = "../cc_calculations"}
 coupled_chan = {path = "../coupled_chan"}
-cc_qol_utils = {path = "../cc_qol_utils"}
+
+cc_molecule_molecule = {path = "../cc_molecule_molecule"}

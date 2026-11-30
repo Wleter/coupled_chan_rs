@@ -1,5 +1,7 @@
 pub mod angular;
 pub mod ops;
+use std::f64;
+
 use clebsch_gordan::half_integer::{
     HalfI32,
     HalfU32,
@@ -169,6 +171,159 @@ where
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Hash)]
+pub enum ExchangeSymmetry {
+    Even,
+    Odd,
+}
+
+impl ExchangeSymmetry {
+    pub fn parity_i32(&self) -> i32 {
+        match self {
+            ExchangeSymmetry::Even => 1,
+            ExchangeSymmetry::Odd => -1,
+        }
+    }
+
+    pub fn parity_f64(&self) -> f64 {
+        match self {
+            ExchangeSymmetry::Even => 1.,
+            ExchangeSymmetry::Odd => -1.,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Hash)]
+pub struct SymmetrizedSpinPair<S: SpinMagLike> {
+    pub pair: (S, S),
+    pub spin: Spin,
+    pub symmetry: ExchangeSymmetry,
+}
+
+impl<S: SpinMagLike + PartialEq> PartialEq for SymmetrizedSpinPair<S> {
+    fn eq(&self, other: &Self) -> bool {
+        (self.pair == other.pair || (self.pair.1, self.pair.0) == other.pair)
+        && self.spin == other.spin
+        && self.symmetry == other.symmetry
+    }
+}
+
+impl<S: SpinMagLike + Default> Default for SymmetrizedSpinPair<S> {
+    fn default() -> Self {
+        Self {
+            pair: Default::default(),
+            spin: Default::default(),
+            symmetry: ExchangeSymmetry::Even
+        }
+    }
+}
+
+impl<S: SpinMagLike> SymmetrizedSpinPair<S> {
+    pub fn new(pair: (S, S), spin: Spin, symmetry: ExchangeSymmetry) -> Self {
+        if pair.0.s() == pair.1.s() {
+            let parity = (-1i32).pow(pair.0.s().double_value().abs_diff(spin.s.double_value() / 2));
+            let is_valid = match symmetry {
+                ExchangeSymmetry::Even => parity == 1,
+                ExchangeSymmetry::Odd => parity == -1
+            };
+            assert!(is_valid, "{:?} does not respect symmetry: {:?}", SpinPair::new(pair, spin), symmetry)
+        }
+
+        Self { pair, spin, symmetry }
+    }
+}
+
+impl<S: SpinMagLike> SpinMagLike for SymmetrizedSpinPair<S> {
+    #[inline]
+    fn s(&self) -> HalfU32 {
+        self.spin.s
+    }
+}
+
+impl<S: SpinMagLike> SpinLike for SymmetrizedSpinPair<S> {
+    #[inline]
+    fn m(&self) -> HalfI32 {
+        self.spin.m
+    }
+}
+
+impl<S> std::fmt::Debug for SymmetrizedSpinPair<S>
+where
+    S: SpinMagLike + std::fmt::Debug,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.symmetry {
+            ExchangeSymmetry::Even => write!(f, "({:?}, {:?})^+ {:?}", self.pair.0, self.pair.1, self.spin),
+            ExchangeSymmetry::Odd => write!(f, "({:?}, {:?})^- {:?}", self.pair.0, self.pair.1, self.spin),
+        }
+    }
+}
+
+pub fn symmetrized_spin_braket_mel<S: SpinMagLike>(
+    braket: Braket<SymmetrizedSpinPair<S>>,
+    mel: impl Fn(Braket<SpinPair<S, S>>) -> f64
+) -> f64 {
+    let bra = braket.bra;
+    let ket = braket.ket;
+
+    if bra.pair.0 == bra.pair.1 && ket.pair.0 == ket.pair.1 {
+        mel(braket.map(|x| SpinPair::new(x.pair, x.spin)))
+    } else if bra.pair.0 == bra.pair.1 {
+        let braket11 = braket.map(|x| SpinPair::new(x.pair, x.spin));
+        let mel11 = mel(braket11);
+
+        let braket12 = Braket {
+            bra: SpinPair::new(bra.pair, bra.spin),
+            ket: SpinPair::new((ket.pair.1, ket.pair.0), ket.spin),
+        };
+        let mel12 = mel(braket12);
+
+        let ket_sign = ket.symmetry.parity_f64()
+            * (-1f64).powi((ket.pair.0.s() + ket.pair.1.s() - ket.spin.s()).double_value() as i32 / 2);
+
+        f64::consts::FRAC_1_SQRT_2 * (mel11 + ket_sign * mel12)
+    } else if ket.pair.0 == ket.pair.1 {
+        let braket11 = braket.map(|x| SpinPair::new(x.pair, x.spin));
+        let mel11 = mel(braket11);
+
+        let braket21 = Braket {
+            bra: SpinPair::new((bra.pair.1, bra.pair.0), bra.spin),
+            ket: SpinPair::new(ket.pair, ket.spin),
+        };
+        let mel21 = mel(braket21);
+
+        let bra_sign = bra.symmetry.parity_f64()
+            * (-1f64).powi((bra.pair.1.s() + bra.pair.0.s() - bra.spin.s()).double_value() as i32 / 2);
+
+        f64::consts::FRAC_1_SQRT_2 * (mel11 + bra_sign * mel21)
+    } else {
+        let braket11 = braket.map(|x| SpinPair::new(x.pair, x.spin));
+        let mel11 = mel(braket11);
+
+        let braket22 = braket.map(|x| SpinPair::new((x.pair.1, x.pair.0), x.spin));
+        let mel22 = mel(braket22);
+
+        let braket12 = Braket {
+            bra: SpinPair::new(bra.pair, bra.spin),
+            ket: SpinPair::new((ket.pair.1, ket.pair.0), ket.spin),
+        };
+        let mel12 = mel(braket12);
+
+        let braket21 = Braket {
+            bra: SpinPair::new((bra.pair.1, bra.pair.0), bra.spin),
+            ket: SpinPair::new(ket.pair, ket.spin),
+        };
+        let mel21 = mel(braket21);
+
+        let bra_sign = bra.symmetry.parity_f64()
+            * (-1f64).powi((bra.pair.0.s() + bra.pair.1.s() - bra.spin.s()).double_value() as i32 / 2);
+        let ket_sign = ket.symmetry.parity_f64()
+            * (-1f64).powi((ket.pair.0.s() + ket.pair.1.s() - ket.spin.s()).double_value() as i32 / 2);
+
+        0.5 * (mel11 + bra_sign * ket_sign * mel22 + bra_sign * mel21 + ket_sign * mel12)
+    }
+}
+
 #[macro_export]
 macro_rules! spin {
     // 1. Both left and right are parenthesized (they are nested sub-trees)
@@ -286,6 +441,42 @@ where
             (-ds..=ds)
                 .step_by(2)
                 .map(move |dms| SpinPair::new(s.pair, Spin::new(s.summed, HalfI32::from_doubled(dms))))
+        })
+        .collect()
+}
+
+/// Creates vector containing combined spin basis |(s1, s2) S m_S >
+/// from vector of pair of spins.
+pub fn get_symmetrized_spin_pair_basis<S>(spins: impl AsRef<[SpinPairMag<S, S>]>) -> Vec<SymmetrizedSpinPair<S>>
+where
+    S: SpinMagLike,
+{
+    spins
+        .as_ref()
+        .iter()
+        .flat_map(|s| {
+            let ds = s.summed.double_value() as i32;
+            let symmetry = if s.pair.0 == s.pair.1 {
+                if (s.pair.0.s().double_value() as i32 - ds / 2) & 1 == 0 {
+                    ExchangeSymmetry::Even
+                } else {
+                    ExchangeSymmetry::Odd
+                }
+            } else if s.pair.0.s() < s.pair.1.s() {
+                ExchangeSymmetry::Even
+            } else {
+                ExchangeSymmetry::Odd
+            };
+            let pair = match symmetry {
+                ExchangeSymmetry::Even => s.pair,
+                ExchangeSymmetry::Odd => (s.pair.1, s.pair.0),
+            };
+
+            (-ds..=ds)
+                .step_by(2)
+                .map(move |dms| {
+                    SymmetrizedSpinPair::new(pair, Spin::new(s.summed, HalfI32::from_doubled(dms)), symmetry)
+                })
         })
         .collect()
 }

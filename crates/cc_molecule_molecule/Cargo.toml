@@ -1,0 +1,14 @@
+[package]
+name = "cc_molecule_molecule"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+cc_problems = { path = "../cc_problems" } 
+cc_calculations = { path = "../cc_calculations" } 
+cc_system = { path = "../cc_system" } 
+cc_math_utils = { path = "../cc_math_utils" } 
+
+anyhow = { workspace = true }
+serde = { workspace = true }
+schemars = { workspace = true }

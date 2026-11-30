@@ -24,6 +24,37 @@ use crate::interactions::{
 #[schemars(deny_unknown_fields)]
 pub struct PecPolarizations(pub HashMap<SpinConfiguration, Interactions>);
 
+pub struct PecSpec<Mask>
+where
+    Mask: Fn(BasisElementsRef) -> Operator,
+{
+    pub pec: TypedParamId<Interactions>,
+    pub masking: Mask,
+}
+
+impl<Mask> PotentialSpec for PecSpec<Mask>
+where
+    Mask: Fn(BasisElementsRef) -> Operator + Send + Sync,
+{
+    fn build_params(&self) -> ParamIds {
+        param_ids![]
+    }
+
+    fn coupling_masking(&self, elements: BasisElementsRef, _params: &ParameterRegistry) -> Operator {
+        (self.masking)(elements)
+    }
+
+    fn curve_params(&self) -> ParamIds {
+        param_ids![self.pec.vanish()]
+    }
+
+    fn curve(&self, params: &ParameterRegistry) -> DynInteraction {
+        let interaction = params.get(self.pec);
+
+        interaction.interactions()
+    }
+}
+
 pub struct PecPolarizationSpec<Mask>
 where
     Mask: Fn(BasisElementsRef) -> Operator,

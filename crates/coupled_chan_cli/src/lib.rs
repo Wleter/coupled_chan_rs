@@ -2,6 +2,8 @@ pub mod problem;
 pub mod scheme;
 
 use anyhow::Result;
+use cc_molecule_molecule::molecule_shielding::MoleculeShieldingProblem;
+use cc_molecule_molecule::molecule_shielding_uncoupled::MoleculeShieldingProblemUncoupled;
 use cc_problems::problems::AvailableProblems;
 use clap::Parser;
 
@@ -42,4 +44,12 @@ impl CoupledChanCli {
             Commands::Scheme(scheme_args) => scheme_args.generate_scheme(problems),
         }
     }
+}
+
+pub fn available_problems() -> AvailableProblems {
+    let mut problems = cc_problems::problems::available_problems();
+    problems.insert(MoleculeShieldingProblem::new());
+    problems.insert(MoleculeShieldingProblemUncoupled::new());
+
+    problems
 }
