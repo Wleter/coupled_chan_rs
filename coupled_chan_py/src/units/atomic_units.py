@@ -53,10 +53,19 @@ THz = Unit(Energy, 1e12 * tau * CODATA_2022.reduced_planck)
 m_e = Unit(Mass, 9.109_383_713_9e-31)
 u = Unit(Mass, 1.660_539_068_92e-27)
 
+m = Unit(Length, 1)
+cm = Unit(Length, 1e-2)
 nm = Unit(Length, 1e-9)
 pm = Unit(Length, 1e-12)
 bohr = Unit(Length, 5.291_772_105_44e-11)
 Angstrom = Unit(Length, 1e-10)
+
+s = Unit(Time, 1)
+ms = Unit(Time, 1e-3)
+ns = Unit(Time, 1e-9)
+ps = Unit(Time, 1e-12)
+
+cm3_per_s = Unit(ReactionRate, 1e-6)
 
 Gauss = Unit(MagneticField, 1e-4)
 Tesla = Unit(MagneticField, 1.0)

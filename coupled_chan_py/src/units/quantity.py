@@ -228,6 +228,8 @@ ElectricField = phys_quantity("ElectricField", Dimension.ELECTRIC_FIELD)
 MagneticDipole = phys_quantity("MagneticDipole", Dimension.MAGNETIC_DIPOLE)
 ElectricDipole = phys_quantity("ElectricDipole", Dimension.ELECTRIC_DIPOLE)
 
+ReactionRate = phys_quantity("ReactionRate", Dimension.LENGTH**3 / Dimension.TIME)
+
 def test_quantities() -> None:
     k_vector = Power(Mass * Energy / Power(Action, 2), 1, 2)
     assert k_vector.dimension() == Dimension.ONE / Dimension.LENGTH
