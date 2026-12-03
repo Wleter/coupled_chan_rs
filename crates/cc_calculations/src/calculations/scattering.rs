@@ -246,10 +246,19 @@ impl TwoSegmentPropagator {
         match (&self.segment_change, &self.long_range_propagator) {
             (Some(r_change), Some(lr_propagator)) => {
                 let r_change = converter.scalar_value(r_change);
+                if (boundary.r_start >= r_change && matches!(boundary.direction, Direction::Outwards))
+                    || (r >= r_change && matches!(boundary.direction, Direction::Inwards))
+                {
+                    return lr_propagator.get_propagator(boundary, w_matrix).propagate_to(r).to_owned();
+                } else if (boundary.r_start <= r_change && matches!(boundary.direction, Direction::Inwards))
+                    || (r <= r_change && matches!(boundary.direction, Direction::Outwards))
+                {
+                    return self.propagator.get_propagator(boundary, w_matrix).propagate_to(r).to_owned();
+                }
 
                 let mut propagator = self.propagator.get_propagator(boundary, w_matrix);
-                let nodes = propagator.nodes();
                 let solution = propagator.propagate_to(r_change).to_owned();
+                let nodes = propagator.nodes();
 
                 lr_propagator
                     .transfer_propagator(solution.to_owned(), nodes, w_matrix)
