@@ -307,7 +307,7 @@ where
     fn prep_modify(&self, modified: &mut Modified<Self::P, Self::C>) -> ModificationAction {
         (self.conversion)(modified.calc_input, self.value);
 
-        ModificationAction::BasisChange
+        ModificationAction::CalcChange
     }
 
     fn as_number(&self) -> Number {
