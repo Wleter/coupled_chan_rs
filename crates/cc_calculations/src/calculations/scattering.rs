@@ -254,16 +254,25 @@ impl TwoSegmentPropagator {
                     || (r <= r_change && matches!(boundary.direction, Direction::Outwards))
                 {
                     return self.propagator.get_propagator(boundary, w_matrix).propagate_to(r).to_owned();
+                } else if matches!(boundary.direction, Direction::Inwards) {
+                    let mut propagator = lr_propagator.get_propagator(boundary, w_matrix);
+                    let solution = propagator.propagate_to(r_change).to_owned();
+                    let nodes = propagator.nodes();
+
+                    self.propagator
+                        .transfer_propagator(solution.to_owned(), nodes, w_matrix)
+                        .propagate_to(r)
+                        .to_owned()
+                } else {
+                    let mut propagator = self.propagator.get_propagator(boundary, w_matrix);
+                    let solution = propagator.propagate_to(r_change).to_owned();
+                    let nodes = propagator.nodes();
+
+                    lr_propagator
+                        .transfer_propagator(solution.to_owned(), nodes, w_matrix)
+                        .propagate_to(r)
+                        .to_owned()
                 }
-
-                let mut propagator = self.propagator.get_propagator(boundary, w_matrix);
-                let solution = propagator.propagate_to(r_change).to_owned();
-                let nodes = propagator.nodes();
-
-                lr_propagator
-                    .transfer_propagator(solution.to_owned(), nodes, w_matrix)
-                    .propagate_to(r)
-                    .to_owned()
             }
             _ => self.propagator.get_propagator(boundary, w_matrix).propagate_to(r).to_owned(),
         }
