@@ -237,12 +237,15 @@ impl<P: Problem> SingleCalc for ReactiveScatteringCalc<P> {
 
         let mut outflux_0 = Diag::zeros(size);
         let mut outflux_deriv_0 = Diag::zeros(size);
+        let transf_0 = levels.U();
+        let transf_0 = Mat::from_fn(size, size, |i, j| c64::from(transf_0[(i, j)]));
 
         for i in 0..size {
             let momentum = momenta_0[i];
             if is_open_channel_0[i] {
                 outflux_0[i] = c64::from_polar(1. / momentum.sqrt(), -momentum * r_min);
-                outflux_deriv_0[i] = -c64::i() * c64::from_polar(momentum.sqrt(), -momentum * r_min);
+                outflux_deriv_0[i] =
+                    -c64::i() * c64::from_polar(momentum.sqrt(), -momentum * r_min);
             } else {
                 // outflux_0[i] = c64::from(momentum * r_min);
                 // outflux_deriv_0[i] = c64::from(momentum * r_min) * momentum;
@@ -252,15 +255,16 @@ impl<P: Problem> SingleCalc for ReactiveScatteringCalc<P> {
             }
         }
 
-        let outflux_0 = &transf * outflux_0;
-        let outflux_deriv_0 = &transf * outflux_deriv_0;
+        let outflux_0 = &transf_0 * outflux_0;
+        let outflux_deriv_0 = &transf_0 * outflux_deriv_0;
 
         let g_o_terms = (&g_0 * &outflux_deriv_0 - &outflux_0)
             .partial_piv_lu()
             .inverse();
         let g_o_g_o_terms = &g_n * &outflux_deriv_0 * &g_o_terms * &f_0;
 
-        let denominator = (&f_n * &outflux_deriv_n - &outflux_n) - &g_o_g_o_terms * &outflux_deriv_n;
+        let denominator =
+            (&f_n * &outflux_deriv_n - &outflux_n) - &g_o_g_o_terms * &outflux_deriv_n;
         let numerator = (&f_n * &influx_deriv_n - &influx_n) - &g_o_g_o_terms * &influx_deriv_n;
 
         let s_n_matrix = -denominator.partial_piv_lu().inverse() * numerator;
@@ -288,7 +292,9 @@ impl<P: Problem> SingleCalc for ReactiveScatteringCalc<P> {
             }
 
             for i in 0..size {
-                red_s_0_norm_sqr[j] += s_0_matrix[(i, j_full)].norm_sqr();
+                if is_open_channel_0[i] {
+                    red_s_0_norm_sqr[j] += s_0_matrix[(i, j_full)].norm_sqr();
+                }
             }
 
             j_full += 1;
@@ -313,8 +319,8 @@ impl<P: Problem> SingleCalc for ReactiveScatteringCalc<P> {
         let momentum_entrance = momenta_red[entrance_red];
 
         let s_entrance = red_s_n_matrix[(entrance_red, entrance_red)];
-        let s_length = 1. / Complex64::new(0., momentum_entrance)
-            * (1. - s_entrance) / (1. + s_entrance);
+        let s_length =
+            1. / Complex64::new(0., momentum_entrance) * (1. - s_entrance) / (1. + s_entrance);
         let cross_sects_to: Vec<f64> = (0..open_channel_count)
             .into_iter()
             .map(|i| {
@@ -335,7 +341,7 @@ impl<P: Problem> SingleCalc for ReactiveScatteringCalc<P> {
         let reactive_cross_sect = PI / momentum_entrance.powi(2) * red_s_0_norm_sqr[entrance_red];
 
         let s_matrix_data = ReactiveSMatrixData {
-            s_matrix_vec: problems::mat_as_nested_vec(s_n_matrix.as_ref()),
+            s_matrix_vec: problems::mat_as_nested_vec(red_s_n_matrix.as_ref()),
             reactive_s_matrix_norm_sqr: red_s_0_norm_sqr,
             momenta: momenta_red,
             entrance_nr: entrance_red,
@@ -378,18 +384,47 @@ fn regular_solutions(
     ) {
         (Some(r_change), Some(lr_propagator)) => {
             let r_change = converter.scalar_value(r_change);
+            if (boundary.r_start >= r_change && matches!(boundary.direction, Direction::Outwards))
+                || (r_end >= r_change && matches!(boundary.direction, Direction::Inwards))
+            {
+                let mut propagator = lr_propagator.get_propagator(boundary, w_matrix);
+                propagator.insert_watcher(&mut regular_solution);
 
-            let mut propagator = propagator.propagator.get_propagator(boundary, w_matrix);
-            propagator.insert_watcher(&mut regular_solution);
-            let nodes = propagator.nodes();
+                propagator.propagate_to(r_end).to_owned()
+            } else if (boundary.r_start <= r_change
+                && matches!(boundary.direction, Direction::Inwards))
+                || (r_end <= r_change && matches!(boundary.direction, Direction::Outwards))
+            {
+                let mut propagator = propagator.propagator.get_propagator(boundary, w_matrix);
+                propagator.insert_watcher(&mut regular_solution);
 
-            let solution = propagator.propagate_to(r_change).to_owned();
-            drop(propagator);
+                propagator.propagate_to(r_end).to_owned()
+            } else if matches!(boundary.direction, Direction::Inwards) {
+                let mut lr_propagator = lr_propagator.get_propagator(boundary, w_matrix);
+                lr_propagator.insert_watcher(&mut regular_solution);
+                let solution = lr_propagator.propagate_to(r_change).to_owned();
+                let nodes = lr_propagator.nodes();
+                drop(lr_propagator);
 
-            let mut lr_propagator = lr_propagator.transfer_propagator(solution, nodes, w_matrix);
-            lr_propagator.insert_watcher(&mut regular_solution);
+                let mut propagator = propagator
+                    .propagator
+                    .transfer_propagator(solution, nodes, w_matrix);
+                propagator.insert_watcher(&mut regular_solution);
+                propagator.propagate_to(r_end).to_owned()
+            } else {
+                let mut propagator = propagator.propagator.get_propagator(boundary, w_matrix);
+                propagator.insert_watcher(&mut regular_solution);
 
-            lr_propagator.propagate_to(r_end).to_owned()
+                let solution = propagator.propagate_to(r_change).to_owned();
+                let nodes = propagator.nodes();
+                drop(propagator);
+
+                let mut lr_propagator =
+                    lr_propagator.transfer_propagator(solution, nodes, w_matrix);
+                lr_propagator.insert_watcher(&mut regular_solution);
+
+                lr_propagator.propagate_to(r_end).to_owned()
+            }
         }
         _ => {
             let mut propagator = propagator.propagator.get_propagator(boundary, w_matrix);
