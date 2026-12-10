@@ -17,3 +17,5 @@ dist/
 /uv.lock
 inputs
 rsync.sh
+
+.claude/settings.local.json
