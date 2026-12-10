@@ -6,7 +6,10 @@ use hilbert_space::space::{
 };
 use serde::Deserialize;
 use spin_algebra::{
-    SpinPair, SpinPairMag, get_spin_pair_basis, spin,
+    SpinPair,
+    SpinPairMag,
+    get_spin_pair_basis,
+    spin,
 };
 
 pub type AngularCoupled = SpinPair<u32, u32>;
@@ -102,26 +105,25 @@ impl TRAMBasis {
                         if (n_tot_min..=n_tot_max).contains(&n_tot) {
                             basis.extend([spin!((n, l), n_tot, 0)])
                         }
-                    },
+                    }
                     TotalRotationRecipe::SingleWithProjection(n_tot, m_n) => {
                         if (n_tot_min..=n_tot_max).contains(&n_tot) {
                             basis.extend([spin!((n, l), n_tot, m_n)])
                         }
-                    },
+                    }
                     TotalRotationRecipe::UpTo(_) => {
                         let b: Vec<SpinPair<u32, u32>> =
                             (n_tot_min..=n_tot_max).map(|n_tot| spin!((n, l), n_tot, 0)).collect();
 
                         basis.extend(b)
-                    },
+                    }
                     TotalRotationRecipe::UpToAllProjections(_) => {
                         let b: Vec<SpinPairMag<u32, u32>> =
                             (n_tot_min..=n_tot_max).map(|n_tot| spin!((n, l), n_tot.into())).collect();
 
                         basis.extend(get_spin_pair_basis(b))
-                    },
+                    }
                 }
-
             }
         }
 

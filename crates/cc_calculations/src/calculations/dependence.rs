@@ -150,7 +150,8 @@ where
                         if matches!(p, ModificationAction::BasisChange) {
                             last_basis_change = true
                         } else if last_basis_change {
-                            // if last modification was basis change, update the system before other changes
+                            // if last modification was basis change, update the system before other
+                            // changes
                             let spec = Self::P::build(modified.basis, modified.params);
                             *modified.system = System::new(spec, modified.system.param_registry().to_owned());
 

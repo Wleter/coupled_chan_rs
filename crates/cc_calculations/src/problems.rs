@@ -215,18 +215,16 @@ fn push_error(err: &jsonschema::ValidationError<'_>, out: &mut Vec<ValidationErr
         // todo! enums with fields have cryptic
         // error context, for now pass the validation
         // and let serde_json throw an error on them.
-        ValidationErrorKind::OneOfNotValid { context: _ } | ValidationErrorKind::AnyOf { context: _ } => {},
+        ValidationErrorKind::OneOfNotValid { context: _ } | ValidationErrorKind::AnyOf { context: _ } => {}
         ValidationErrorKind::Enum { options } => {
-            let array = options
-                .as_array()
-                .expect("Enum options must be a JSON array");
+            let array = options.as_array().expect("Enum options must be a JSON array");
 
             let total_count = array.len();
 
             if total_count == 0 {
                 out.push(ValidationError {
                     path,
-                    message: format!(r#"Empty "enum" does not allow {}"#, err.instance())
+                    message: format!(r#"Empty "enum" does not allow {}"#, err.instance()),
                 });
             } else {
                 let mut f = format!("{}", array[0]);
@@ -236,10 +234,10 @@ fn push_error(err: &jsonschema::ValidationError<'_>, out: &mut Vec<ValidationErr
 
                 out.push(ValidationError {
                     path,
-                    message: format!("{} is not one of allowed variants: {}", err.instance(), f)
+                    message: format!("{} is not one of allowed variants: {}", err.instance(), f),
                 });
             }
-        },
+        }
         _ => {
             out.push(ValidationError {
                 path,
