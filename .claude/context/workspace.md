@@ -16,12 +16,12 @@ Edition 2024, resolver 3. Formatting requires nightly rustfmt (`cargo +nightly f
 | Crate | Path | Purpose |
 |-------|------|---------|
 | cc_math_utils | crates/cc_math_utils | Special functions (Riccati–Bessel, Airy, Legendre), grids, Brent root finding, approx-eq test macros. |
-| cc_matrix_utils | crates/cc_matrix_utils | Backend-agnostic matrix traits (`MatrixLike`, `MatrixCreation`) with faer/nalgebra/ndarray impls behind features. |
-| cc_qol_utils | crates/cc_qol_utils | Generic helpers: `Composite`/`Pair` containers, `HashVec`, type-erased `Params`, data saving (JSON/dat), potential loader, CLI-arg problem selector. |
+| cc_matrix_utils | crates/cc_matrix_utils | Allocation-free faer routines (LDLᵀ/LBLᵀ/LU inverse with node counting, symmetric EVD, scratch buffers) plus minimal backend traits (`MatrixLike`, `MatrixCreation`) with faer/nalgebra/ndarray impls. |
+| cc_qol_utils | crates/cc_qol_utils | Generic helpers: `Composite`/`Pair` containers, insertion-indexed `HashVec`, `CloneAny` trait objects, threaded `DataSaver` (JSON Lines). Also legacy unused parts (problem selector, caching macros, `Params`, potential loader). |
 | cc_derive | crates/cc_derive | Proc-macro `#[derive(Parameters)]` generating `<Name>Ids` and a `cc_system::parameters::Parameters` impl (`#[parameter(nested)]` for nested structs). |
 | unit_systems | crates/unit_systems | Dimensioned physical quantities and unit-system conversion tables; atomic units behind `au`. |
-| hilbert_space | crates/hilbert_space | Basis spaces, operators and matrix elements, generic over matrix backend (features `faer`/`nalgebra`/`ndarray`). |
-| spin_algebra | crates/spin_algebra | Spin/angular-momentum types and operators on top of `clebsch-gordan` (re-exported). |
+| hilbert_space | crates/hilbert_space | Typed product bases (`SpaceBasis`, `BasisId<T>`, filtering) and operator construction from matrix elements on acting subspaces (`operator_mel!`); generic over matrix backend, faer in practice. |
+| spin_algebra | crates/spin_algebra | Spin/angular-momentum state types, coupled-basis builders, and spin operators / Wigner–Eckart and 6j/9j recoupling factors for matrix elements; re-exports `clebsch-gordan`. |
 | cc_propagator | crates/cc_propagator | Propagator traits (`Propagator`, `Repr`: `Ratio`/`LogDeriv`, `Boundary`, `Solution`), step strategies, watchers; single-channel and multi-channel (faer) Numerov, log-derivative and Airy propagators. |
 | single_chan | crates/single_chan | Single-channel interactions (dispersion, function-based, interpolated, Morse/long-range, scaled) and S-matrix; re-exports single-channel propagators. |
 | coupled_chan | crates/coupled_chan | Multi-channel couplings (composite, diagonal, masked, pair), S-matrix, basis transforms; re-exports `cc_propagator` and `single_chan` interactions. |
@@ -57,8 +57,12 @@ Bottom-up; internal dependencies only (dev-deps in parentheses).
 
 ## Cross-cutting conventions
 
-- Linear algebra: `faer` is the backend used in practice (`coupled_chan::multi_channel::Matrix`);
-  nalgebra/ndarray support exists behind features in `cc_matrix_utils`/`hilbert_space`.
+- Linear algebra: `faer` is the backend used in practice (`coupled_chan::multi_channel::Matrix`,
+  `cc_matrix_utils::faer`); nalgebra/ndarray support behind features in
+  `cc_matrix_utils`/`hilbert_space` covers matrix construction only and is never enabled. The plan
+  is to select the backend through traits. This is blocked because inversion and diagonalisation
+  in propagator loops must not allocate, and only faer's low-level API (preallocated `MemBuffer`
+  scratch) supports that. See `cc_matrix_utils.md`.
 - Units: `unit_systems` is a workspace dependency with `au`, `serde`, `schemars` enabled.
 - Errors: `anyhow` in application-level crates; small typed errors in foundations
   (e.g. `cc_math_utils::RootError`). Overall handling is inconsistent — see "Error handling policy".
@@ -103,4 +107,8 @@ issues, not bugs.
 |-------|------|
 | cc_math_utils | `cc_math_utils.md` |
 | unit_systems | `unit_systems.md` |
+| cc_matrix_utils | `cc_matrix_utils.md` |
+| cc_qol_utils | `cc_qol_utils.md` |
+| hilbert_space | `hilbert_space.md` |
+| spin_algebra | `spin_algebra.md` |
 | all others | not yet generated |

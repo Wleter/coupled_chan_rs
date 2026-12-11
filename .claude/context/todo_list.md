@@ -28,6 +28,43 @@ Remove an entry once it is fixed (mention the fix in the change summary).
 - [ ] **unit_systems** `src/quantities.rs:298` — possible: `Scalar::in_unit_system` returns `0.0`
   before resolving the unit, so an invalid unit is silently accepted when the value is 0 but
   panics for any other value. Confirm whether the short-circuit is intentional. (found: b4dcc23)
+- [ ] **cc_matrix_utils** `src/faer.rs:240-265` — `inverse_lblt_inplace_nodes` miscounts negative
+  eigenvalues. faer stores a 2×2 block at `k` as `subdiag[k] = b`, `subdiag[k+1] = 0`, but the
+  `else if block` branch uses the current `s` (= 0), not `b`. The second diagonal entry is counted
+  both by `s == 0 && d < 0` and by the block test. `block` is never reset, so every later entry goes
+  through the block branch with a stale `a`. Currently unused, but `pub`. (found: 3eb8131)
+- [ ] **cc_matrix_utils** `src/faer.rs:117-120,149-152,201-204` — possible unsoundness: an
+  `&mut [usize]` is built with `from_raw_parts_mut` over uninitialised `MaybeUninit<usize>` memory.
+  A reference to uninitialised integers is UB under current rules, even if faer only writes to it.
+  `stack.make_raw::<usize>(dim)` (dyn-stack 0.13, `Pod`) gives an initialised slice without
+  `unsafe`. (found: 3eb8131)
+- [ ] **cc_matrix_utils** `src/faer.rs:283,312` — possible numerical issue: the propagators invert
+  symmetric *indefinite* matrices (open and closed channels) with unpivoted LDLᵀ. Without
+  pivoting, LDLᵀ is not backward-stable for indefinite matrices, and a (near-)zero pivot panics.
+  Pivoted LBLᵀ exists but is unused because it was not faster. To confirm: compare
+  LDLᵀ and LBLᵀ inverse residuals near channel thresholds / avoided crossings. (found: 3eb8131)
+- [ ] **cc_qol_utils** `src/hash_vec.rs:71` — `HashVec::extend_sep` sets `index_start =
+  values.len()` instead of `self.vec.len()`. On an empty `HashVec`, `extend_sep(["a","b"], [1, 2])`
+  maps `a→2, b→3` while `vec.len() == 2`, so indexing panics. Duplicate keys also leave stale
+  values in `vec`. Currently unused. (found: 3eb8131)
+- [ ] **cc_qol_utils** `src/hash_vec.rs:30` — possible: `HashVec::from_hashmap` takes its order from
+  `HashMap` iteration, which is randomised per process. `cc_system` sums operator terms over `.vec`
+  (`cc_system/src/lib.rs:84`), so results may differ in the last bits between runs. To confirm:
+  run the same input twice and compare outputs bitwise. A sorted or `BTreeMap`/`IndexMap` source
+  would make it deterministic. (found: 3eb8131)
+- [ ] **cc_qol_utils** `src/saving.rs:59-76` — if the writer thread fails (I/O error), it drops the
+  receiver. The next `send` then panics with an opaque `SendError`, and the real I/O error is only
+  printed by `Drop` during unwinding. Under the proposed policy, `send` should return a `Result`
+  that carries the thread's error. (found: 3eb8131)
+- [ ] **hilbert_space** `src/matrix_elements.rs:33-41` — unsound: `get_mel` is a safe `pub fn`
+  that returns a closure using `get_unchecked(i)`, `get_unchecked(j)` and
+  `get_unchecked(index)`. Calling it with `i >= elements.len()`, or on a `BasisElementsRef` whose
+  `elements_indices` come from another basis (the fields are `pub`), is UB from safe code. Either
+  use checked indexing (and measure the cost) or make the function private/`unsafe` with a
+  documented contract. (found: 3eb8131)
+- [ ] **hilbert_space** `src/operator.rs:123-129` — `cast_variants!` expands to
+  `cast_variant!($args, $states)`, but `$states` is not a macro variable (the pattern binds
+  `$type`), so any use fails to compile. Unused; fix or remove. (found: 3eb8131)
 
 ## Style / structure
 
@@ -58,3 +95,63 @@ Remove an entry once it is fixed (mention the fix in the change summary).
 - [ ] **unit_systems** `src/atomic_units.rs:114` — possible: `UNITS_CONVERTER` is wrapped in
   `RwLock` but nothing in the workspace writes to it; if runtime switching of the target system
   is not planned, a plain `LazyLock<UnitsConverter>` avoids lock handling. (found: b4dcc23)
+- [ ] **cc_matrix_utils** `src/faer.rs:136-335` — `inverse_lblt_inplace`/`_nodes` and
+  `inverse_ldlt_inplace`/`_nodes` are near-copies (only the node count differs), and the
+  "copy lower to upper triangle" loop appears four times. Each `_nodes` variant could call a shared
+  factor+inverse helper. (found: 3eb8131)
+- [ ] **cc_matrix_utils** `src/faer.rs:284,313,340,44` — failed factorisations/EVDs panic. The
+  messages are inconsistent (one drops the faer error, `self_adjoint_evd_inplace` uses bare
+  `unwrap`). Under the proposed policy these are numerical outcomes and would return `Result`.
+  (found: 3eb8131)
+- [ ] **cc_matrix_utils** `src/faer.rs:50-60` — `get_ldlt_inverse_buffer` reserves `2 * size`
+  `usize` for permutations that LDLᵀ never uses; harmless over-allocation. (found: 3eb8131)
+- [ ] **cc_matrix_utils** — `nalgebra`/`ndarray` modules are never enabled by any crate and there
+  are no tests, so they are only compiled with `--all-features`. Consider a CI/`cargo hack` check
+  until the backend-trait design is settled. (found: 3eb8131)
+- [ ] **cc_qol_utils** — legacy, unused public items: `problem_selector` module (`get_args`,
+  `ProblemSelector`, `problems_impl!`), `make_cache!`/`cache_function!`, `params::Params`,
+  `PotentialLoader`, `saving::DatFormat`, `HashVec::extend_sep`. Candidates for removal, at the
+  author's discretion. (found: 3eb8131)
+- [ ] **cc_problems**, **coupled_chan_cli** `Cargo.toml` — `cc_qol_utils` is a declared dependency but
+  is not used in either crate. (found: 3eb8131)
+- [ ] **cc_qol_utils** `src/hash_vec.rs:7-10` — `map` and `vec` are `pub`, so callers can break the
+  index invariant; `cc_system` relies on `.vec` directly. Consider accessor methods
+  (`values()`, `values_mut()`, `iter()`). (found: 3eb8131)
+- [ ] **cc_qol_utils** `src/hash_vec.rs:29` — the `impl` block bounds `Key: Clone + Debug`, which
+  only `mapped` (Clone) needs; `insert`/`extend` don't. `extend_sep` calls `.into_iter()` on an
+  iterator a second time (line 73). (found: 3eb8131)
+- [ ] **cc_qol_utils** `src/saving.rs:52,82-84,42` — `path.to_str().unwrap()` panics on non-UTF-8
+  paths (use `path.display()`). `if let Some(tx) = self.tx.take() { drop(tx) }` could be
+  `self.tx.take();`. The `exists()` check before `create_dir_all` is redundant. (found: 3eb8131)
+- [ ] **cc_qol_utils** `src/saving.rs:131-180` — the three `DatFormat` impls repeat the same
+  comma-joining loop; a shared helper over an iterator would cover all three. (found: 3eb8131)
+- [ ] **hilbert_space** `src/matrix_elements.rs:437` — `test_transform_faer` uses `faer` but lacks
+  `#[cfg(feature = "faer")]`, so `cargo test -p hilbert_space` without features fails with
+  "unresolved import `faer`". (found: 3eb8131)
+- [ ] **hilbert_space** `src/space.rs:246-336` — `BasisElements` and `BasisElementsRef` duplicate
+  `len`/`is_empty`/`indices_iter` and both `Index` impls (the author's `todo!` notes it). The owned
+  impls could delegate to `self.as_ref()`. `Display` and `Debug` for `BasisElements`
+  (`338-362`) are also near-copies. (found: 3eb8131)
+- [ ] **hilbert_space** `src/space.rs:138-180` — `get_basis` and `get_filtered_basis` build the same
+  `BasisElementIter`; `get_basis` could be `get_filtered_basis(|_| true)` or share a constructor.
+  Both clone the whole `SpaceBasis` into the result. (found: 3eb8131)
+- [ ] **hilbert_space** `src/space.rs:82-92` — `SubspaceBasisOf::new` assigns `BasisId::new(0)`,
+  and `forget` is public. Calling `forget` before `push_subspace` yields a valid-looking id `0` that
+  points to whatever subspace was pushed first. Consider making `forget` private or the id
+  `Option`. (found: 3eb8131)
+- [ ] **hilbert_space** — unused public items: `into_variant`, `cast_variants!` (broken),
+  `Operator::transform`/`transform_rev`, `operator_transform_mel!` (tests only), `indices_iter`.
+  (found: 3eb8131)
+- [ ] **hilbert_space** `Cargo.toml` — `dyn-clone = "1.0"` is declared directly although it is a
+  workspace dependency (`cc_qol_utils` uses `workspace = true`). `downcast-rs = "2.0"` is
+  duplicated in both crates instead of going through `[workspace.dependencies]`. (found: 3eb8131)
+- [ ] **spin_algebra** `src/lib.rs:172-211` — `spin!` is not hygienic: the recursive arms call
+  `spin!` instead of `$crate::spin!`, and lines 176/184/190 use a bare `Spin::new`. Nested forms
+  only compile where both `spin` and `Spin` are imported. (found: 3eb8131)
+- [ ] **spin_algebra** `src/lib.rs:326,363` — `test_summed_spins` compares through `zip`, so it
+  still passes if the generated basis is shorter than `expected`. Assert the lengths first.
+  `ops.rs` tests use exact `assert_eq!` on floats; `assert_approx_eq!` would be more robust.
+  (found: 3eb8131)
+- [ ] **spin_algebra** `src/lib.rs:215-271` — `get_spin_basis` duplicates `get_spin_basis_iter`
+  (could be `.collect()` of it). `get_summed_spin_basis` and `get_spin_pair_magnitudes` repeat the
+  `|s1-s2|..=s1+s2` range logic. (found: 3eb8131)
