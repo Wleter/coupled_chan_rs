@@ -1,17 +1,44 @@
+//! Matrix elements of spin operators and angular-momentum recoupling factors.
+//!
+//! # Conventions
+//!
+//! - `(a b c; d e f)` is a 3j symbol, `{a b c; d e f}` a 6j symbol, `{a b c; d e f; g h i}` a 9j
+//!   symbol (rows separated by `;`), and `<j1 m1 j2 m2|J M>` a Clebsch–Gordan coefficient.
+//! - Primed quantum numbers belong to the bra, unprimed ones to the ket.
+//! - `|(s1 s2) S M>` is the state of spins `s1` and `s2` coupled, in this order, to `S` with
+//!   projection `M`.
+//! - `T^k(1)` and `U^k(2)` are rank-`k` tensor operators acting on the first and second spin.
+//! - Reduced matrix elements are defined by the Wigner–Eckart theorem:
+//!
+//!   ```text
+//!   <s' m'|T^k_q|s m> = (-1)^(s' - m') (s' k s; -m' q m) <s'||T^k||s>
+//!   ```
+//!
+//! - Scalar product: `T^k · U^k = sum_q (-1)^q T^k_q U^k_-q`.
+//! - Tensor product: `[T^k1 ⊗ U^k2]^k_q = sum_(q1, q2) <k1 q1 k2 q2|k q> T^k1_q1 U^k2_q2`.
+//!
+//! # References
+//!
+//! VMK: D. A. Varshalovich, A. N. Moskalev, V. K. Khersonskii, *Quantum Theory of Angular
+//! Momentum* (World Scientific, 1988).
+
 use std::f64::consts::PI;
 
 use crate::*;
 
+/// Returns `<s' m'|S^2|s m> = s(s + 1) δ(s', s) δ(m', m)`.
 #[inline]
 pub fn s_squared(spin: Braket<impl SpinMagLike>) -> f64 {
     if spin.bra == spin.ket { spin.bra.squared() } else { 0.0 }
 }
 
+/// Returns `<s' m'|S_z|s m> = m δ(s', s) δ(m', m)`.
 #[inline]
 pub fn proj_z(spin: Braket<impl SpinLike>) -> f64 {
     if spin.bra == spin.ket { spin.bra.m().value() } else { 0.0 }
 }
 
+/// Returns `<s' m'|S_+|s m> = sqrt(s(s + 1) - m(m + 1)) δ(s', s) δ(m', m + 1)`.
 #[inline]
 pub fn ladder_plus(spin: Braket<impl SpinLike>) -> f64 {
     if spin.bra.s() == spin.ket.s() && spin.bra.m().double_value() == spin.ket.m().double_value() + 2 {
@@ -21,6 +48,7 @@ pub fn ladder_plus(spin: Braket<impl SpinLike>) -> f64 {
     }
 }
 
+/// Returns `<s' m'|S_-|s m> = sqrt(s(s + 1) - m(m - 1)) δ(s', s) δ(m', m - 1)`.
 #[inline]
 pub fn ladder_minus(spin: Braket<impl SpinLike>) -> f64 {
     if spin.bra.s() == spin.ket.s() && spin.bra.m().double_value() + 2 == spin.ket.m().double_value() {
@@ -30,6 +58,9 @@ pub fn ladder_minus(spin: Braket<impl SpinLike>) -> f64 {
     }
 }
 
+/// Returns `<s1' m1'; s2' m2'|S1 · S2|s1 m1; s2 m2>`.
+///
+/// Uses `S1 · S2 = S1z S2z + (S1+ S2- + S1- S2+) / 2`.
 #[inline]
 pub fn dot(spin1: Braket<impl SpinLike>, spin2: Braket<impl SpinLike>) -> f64 {
     let val1 = proj_z(spin1) * proj_z(spin2);
@@ -39,13 +70,15 @@ pub fn dot(spin1: Braket<impl SpinLike>, spin2: Braket<impl SpinLike>) -> f64 {
     val1 + val2 + val3
 }
 
-/// returns Clebsch-Gordan coefficient <s1; s2 | s3>.
+/// Returns the Clebsch–Gordan coefficient `<s1 m1 s2 m2|s3 m3>`.
 #[inline]
 pub fn clebsch_gordan_coef(s1: impl SpinLike, s2: impl SpinLike, s3: impl SpinLike) -> f64 {
     clebsch_gordan::clebsch_gordan(s1.s(), s1.m(), s2.s(), s2.m(), s3.s(), s3.m())
 }
 
-/// Checks for triangle inequality of 3 spins
+/// Returns whether `s1`, `s2` and `s3` satisfy triangle condition.
+///
+/// True if `|s1 - s2| <= s3 <= s1 + s2` and `s1 + s2 + s3` is an integer.
 pub fn triangle_condition(s1: impl SpinMagLike, s2: impl SpinMagLike, s3: impl SpinMagLike) -> bool {
     let ds1 = s1.s().double_value();
     let ds2 = s2.s().double_value();
@@ -54,26 +87,28 @@ pub fn triangle_condition(s1: impl SpinMagLike, s2: impl SpinMagLike, s3: impl S
     (ds3 <= ds1 + ds2) && (ds1 <= ds2 + ds3) && (ds2 <= ds3 + ds1) && (ds1 + ds2 + ds3).is_multiple_of(2)
 }
 
-///Returns right hand side of the equation
-/// without reduced matrix element
+/// Returns the Wigner–Eckart factor `(-1)^(s' - m') (s' k s; -m' q m)`.
 ///
-/// ```text
-///                          (s' - m') ⎧s'  k s⎫
-/// <s' m'|T^k_q|s m> = (-1)^          ⎩-m' q m⎭ <s'||T^(k)||s>
-/// ```
+/// Multiplied by the reduced matrix element `<s'||T^k||s>`, it gives `<s' m'|T^k_q|s m>`. `k_q`
+/// holds the rank `k` and component `q`.
+///
+/// Reference: VMK Table 11.14.
 #[inline]
 pub fn wigner_eckart_factor(s: Braket<impl SpinLike>, k_q: impl SpinLike) -> f64 {
     s.bra.phase_factor() * wigner_3j(s.bra.s(), k_q.s(), s.ket.s(), -s.bra.m(), k_q.m(), s.ket.m())
 }
 
-/// Returns right hand side of the equation
-/// without reduced matrix element.
-///
+/// Returns the recoupling factor for a rank-`k` operator acting on the first spin of a pair.
 ///
 /// ```text
-///                                          (s1' + s2 + S + k) ⎧S' s2  S⎫
-/// <(s1' s2) S'||T^k(s1)||(s1 s2) S> = (-1)^                   ⎩s1 k s1'⎭ ((2S + 1) (2S' + 1)).sqrt() <s1'||T^k(s1)||s1>
+/// <(s1' s2') S'||T^k(1)||(s1 s2) S>
+///     = δ(s2', s2) (-1)^(s1' + s2 + S + k) sqrt((2S + 1)(2S' + 1))
+///       * {S' k S; s1 s2 s1'} <s1'||T^k||s1>
 /// ```
+///
+/// Returns everything except `<s1'||T^k||s1>`.
+///
+/// Reference: VMK Table 11.14.
 pub fn red_first_subsystem_mel_factor(
     s: Braket<SpinPairMag<impl SpinMagLike, impl SpinMagLike>>,
     k: impl SpinMagLike,
@@ -97,14 +132,17 @@ pub fn red_first_subsystem_mel_factor(
     }
 }
 
-/// Returns right hand side of the equation
-/// without reduced matrix element.
-///
+/// Returns the recoupling factor for a rank-`k` operator acting on the second spin of a pair.
 ///
 /// ```text
-///                                          (s1 + s2 + S' + k) ⎧S' s1  S⎫
-/// <(s1 s2') S'||T^k(s2)||(s1 s2) S> = (-1)^                   ⎩s2 k s2'⎭ ((2S + 1) (2S' + 1)).sqrt() <s2'||T^k(s2)||s2>
+/// <(s1' s2') S'||T^k(2)||(s1 s2) S>
+///     = δ(s1', s1) (-1)^(s1 + s2 + S' + k) sqrt((2S + 1)(2S' + 1))
+///       * {S' k S; s2 s1 s2'} <s2'||T^k||s2>
 /// ```
+///
+/// Returns everything except `<s2'||T^k||s2>`.
+///
+/// Reference: VMK Table 11.14.
 pub fn red_second_subsystem_mel_factor(
     s: Braket<SpinPairMag<impl SpinMagLike, impl SpinMagLike>>,
     k: impl SpinMagLike,
@@ -129,14 +167,19 @@ pub fn red_second_subsystem_mel_factor(
     }
 }
 
-/// Returns right hand side of the equation
-/// without sum over reduced matrix elements.
-///
+/// Returns the factor of a scalar product of operators on the two spins of a pair.
 ///
 /// ```text
-///                                                             (s1 + s2' + S)                     ⎧s1' S s2'⎫
-/// <γ'(s1 s2') S'M'_S|T^k(s1) * T^k(s2)|γ(s1 s2) S M_S> = (-1)^              delta^(S'M'S)_(SM_S) ⎩s2  k s1 ⎭ \sum_γ"<γ's1'||T^k(s1)||γ"s1><γ"s2'||T^k(s2)||γ s2>
+/// <(s1' s2') S' M'|T^k(1) · U^k(2)|(s1 s2) S M>
+///     = δ(S', S) δ(M', M) (-1)^(s1 + s2' + S) {s1' S s2'; s2 k s1}
+///       * <s1'||T^k||s1> <s2'||U^k||s2>
 /// ```
+///
+/// Returns everything except the two reduced matrix elements. If the spins carry further quantum
+/// numbers `γ`, the product of reduced matrix elements becomes a sum over intermediate states,
+/// `sum_γ'' <γ' s1'||T^k||γ'' s1> <γ'' s2'||U^k||γ s2>`.
+///
+/// Reference: VMK Table 11.14.
 pub fn wigner_eckart_dot_product_factor(
     s: Braket<SpinPair<impl SpinMagLike, impl SpinMagLike>>,
     k: impl SpinMagLike,
@@ -158,14 +201,17 @@ pub fn wigner_eckart_dot_product_factor(
     }
 }
 
-/// Returns right hand side of the equation
-/// without sum over reduced matrix elements.
-///
+/// Returns the reduced form of [`wigner_eckart_dot_product_factor`].
 ///
 /// ```text
-///                                                               (s1 + s2' + S + k)                     ⎧s1' S s2'⎫
-/// <γ'(s1 s2') S'M'_S||T^k(s1) * T^k(s2)||γ(s1 s2) S M_S> = (-1)^                  delta^(S'M'S)_(SM_S) ⎩s2  k s1 ⎭ \sum_γ"<γ's1'||T^k(s1)||γ"s1><γ"s2'||T^k(s2)||γ s2>
+/// <(s1' s2') S'||T^k(1) · U^k(2)||(s1 s2) S>
+///     = δ(S', S) (-1)^(s1 + s2' + S) sqrt(2S + 1) {s1' S s2'; s2 k s1}
+///       * <s1'||T^k||s1> <s2'||U^k||s2>
 /// ```
+///
+/// Returns everything except the two reduced matrix elements.
+///
+/// Reference: VMK Table 11.14.
 pub fn red_dot_product_factor(s: Braket<SpinPairMag<impl SpinMagLike, impl SpinMagLike>>, k: impl SpinMagLike) -> f64 {
     if s.bra.s() == s.ket.s() {
         let k = k.s();
@@ -184,15 +230,17 @@ pub fn red_dot_product_factor(s: Braket<SpinPairMag<impl SpinMagLike, impl SpinM
     }
 }
 
-/// Returns right hand side of the equation
-/// without sum over reduced matrix elements.
-///
+/// Returns the recoupling factor of a tensor product of operators on the two spins of a pair.
 ///
 /// ```text
-///                                                                                                ⎧s1' s1 k1⎫
-///                                                                                                {s2' s2 k2}
-/// <γ'(s1 s2') S'M'_S||(T^k1(s1) ⊗ T^k2(s2))^k||γ(s1 s2) S M_S> = sqrt((2S + 1)(2S' + 1)(2k + 1)) ⎩S'  S  k⎭ \sum_γ"<γ's1'||T^k1(s1)||γ"s1><γ"s2'||T^k2(s2)||γ s2>
+/// <(s1' s2') S'||[T^k1(1) ⊗ U^k2(2)]^k||(s1 s2) S>
+///     = sqrt((2S + 1)(2S' + 1)(2k + 1)) {s1' s1 k1; s2' s2 k2; S' S k}
+///       * <s1'||T^k1||s1> <s2'||U^k2||s2>
 /// ```
+///
+/// Returns everything except the two reduced matrix elements.
+///
+/// Reference: VMK Table 11.14.
 pub fn red_tensor_product_factor(
     s: Braket<SpinPairMag<impl SpinMagLike, impl SpinMagLike>>,
     k1: impl SpinMagLike,
@@ -215,11 +263,14 @@ pub fn red_tensor_product_factor(
     factor * wigner
 }
 
-/// Returns right hand side of the equation.
+/// Returns a scalar product of operators on two spins from their single-spin matrix elements.
 ///
 /// ```text
-/// <s1' ms1' s2' ms2'||T^k(s1) * T^k(s2)||s1 ms1 s2 ms2> = \sum_q (-1)^q <s1' ms1'|T^k_q(s1)|s1 ms1> <s2' ms2'|T^k_-q(s2)|s2 ms2>
+/// <s1' m1'; s2' m2'|T^k(1) · U^k(2)|s1 m1; s2 m2>
+///     = sum_q (-1)^q <s1' m1'|T^k_q|s1 m1> <s2' m2'|U^k_-q|s2 m2>
 /// ```
+///
+/// `t1_mel(q)` and `t2_mel(q)` return `<s1' m1'|T^k_q|s1 m1>` and `<s2' m2'|U^k_q|s2 m2>`.
 pub fn dot_product_separation(
     s1: Braket<impl SpinLike>,
     s2: Braket<impl SpinLike>,
@@ -237,11 +288,15 @@ pub fn dot_product_separation(
     }
 }
 
-/// Returns right hand side of the equation.
+/// Returns a tensor product of operators on two spins from their single-spin matrix elements.
 ///
 /// ```text
-/// <s1' ms1' s2' ms2'|(T^k1(s1) ⊗ T^k2(s2))^k_q|s1 ms1 s2 ms2> = \sum_(q1, q2) <k1 q1 k2 q2|kq> <s1' ms1'|T^k1_q1(s1)|s1 ms1> <s2' ms2'|T^k2_q2(s2)|s2 ms2>
+/// <s1' m1'; s2' m2'|[T^k1(1) ⊗ U^k2(2)]^k_q|s1 m1; s2 m2>
+///     = sum_(q1, q2) <k1 q1 k2 q2|k q> <s1' m1'|T^k1_q1|s1 m1> <s2' m2'|U^k2_q2|s2 m2>
 /// ```
+///
+/// `kq` holds `k` and `q`. `t1_mel(q1)` and `t2_mel(q2)` return `<s1' m1'|T^k1_q1|s1 m1>` and
+/// `<s2' m2'|U^k2_q2|s2 m2>`.
 pub fn tensor_product_separation(
     s1: Braket<impl SpinLike>,
     s2: Braket<impl SpinLike>,
@@ -264,22 +319,32 @@ pub fn tensor_product_separation(
     }
 }
 
-///Returns <s||1||s> = (2s + 1).sqrt()
+/// Returns the reduced matrix element of the identity, `<s||1||s> = sqrt(2s + 1)`.
+///
+/// Reference: VMK Eq. 13.2.2. (9).
 #[inline]
 pub fn red_id_mel(s: impl SpinMagLike) -> f64 {
     f64::sqrt(s.dim() as f64)
 }
 
+/// Returns the reduced matrix element of the spin operator, `<s||S||s> = sqrt(s(s + 1)(2s + 1))`.
+///
+/// Reference: VMK Eq. 13.2.7. (95).
 #[inline]
-///Returns <s||s||s>
 pub fn red_spin_mel(s: impl SpinMagLike) -> f64 {
     let s = s.s().value();
 
     (s * (2. * s + 1.) * (s + 1.)).sqrt()
 }
 
+/// Returns the reduced matrix element of a spherical harmonic, `<l'||Y^k||l>`, with `k = l_sph`.
+///
+/// ```text
+/// <l'||Y^k||l> = (-1)^l' sqrt((2l' + 1)(2k + 1)(2l + 1) / (4π)) (l' k l; 0 0 0)
+/// ```
+///
+/// Reference: VMK Eq. 13.2.8. (105).
 #[inline]
-///Returns <l'||Y^(l_sph)||l>
 pub fn red_harmonics_mel(l: Braket<impl SpinMagLike>, l_sph: impl SpinMagLike) -> f64 {
     let l_sph = l_sph.s();
     let l_bra = l.bra.s();
@@ -290,8 +355,16 @@ pub fn red_harmonics_mel(l: Braket<impl SpinMagLike>, l_sph: impl SpinMagLike) -
         * wigner_3j(l_bra, l_sph, l_ket, hi32!(0), hi32!(0), hi32!(0))
 }
 
+/// Returns the reduced matrix element of a Racah-normalised spherical harmonic,
+/// `<l'||C^k||l>`, with `k = l_sph`.
+///
+/// ```text
+/// <l'||C^k||l> = (-1)^l' sqrt((2l' + 1)(2l + 1)) (l' k l; 0 0 0),
+/// C^k_q = sqrt(4π / (2k + 1)) Y^k_q
+/// ```
+///
+/// Reference: VMK Eq. 13.2.8. (107).
 #[inline]
-///Returns <l'||C^(l_sph)||l>
 pub fn red_reduced_harmonics_mel(l: Braket<impl SpinMagLike>, l_sph: impl SpinMagLike) -> f64 {
     let l_sph = l_sph.s();
     let l_bra = l.bra.s();
