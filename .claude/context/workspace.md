@@ -22,7 +22,7 @@ Edition 2024, resolver 3. Formatting requires nightly rustfmt (`cargo +nightly f
 | unit_systems | crates/unit_systems | Dimensioned physical quantities and unit-system conversion tables; atomic units behind `au`. |
 | hilbert_space | crates/hilbert_space | Typed product bases (`SpaceBasis`, `BasisId<T>`, filtering) and operator construction from matrix elements on acting subspaces (`operator_mel!`); generic over matrix backend, faer in practice. |
 | spin_algebra | crates/spin_algebra | Spin/angular-momentum state types, coupled-basis builders, and spin operators / Wigner–Eckart and 6j/9j recoupling factors for matrix elements; re-exports `clebsch-gordan`. |
-| cc_propagator | crates/cc_propagator | Propagator traits (`Propagator`, `Repr`: `Ratio`/`LogDeriv`, `Boundary`, `Solution`), step strategies, watchers; single-channel and multi-channel (faer) Numerov, log-derivative and Airy propagators. |
+| cc_propagator | crates/cc_propagator | Propagator traits (`Propagator`, `Repr`: `Ratio`/`LogDeriv`, `Boundary`, `Solution`), step strategies, node counting and connection watchers; single-channel and allocation-free multi-channel (faer) Numerov, log-derivative (Johnson, Manolopoulos, quasi-adiabatic) and Airy propagators. |
 | single_chan | crates/single_chan | Single-channel interactions (dispersion, function-based, interpolated, Morse/long-range, scaled) and S-matrix; re-exports single-channel propagators. |
 | coupled_chan | crates/coupled_chan | Multi-channel couplings (composite, diagonal, masked, pair), S-matrix, basis transforms; re-exports `cc_propagator` and `single_chan` interactions. |
 | cc_system | crates/cc_system | `System`: parameter registry + Hamiltonian spec (operator/potential specs) producing the coupling and angular blocks; parameter modifications. |
@@ -111,4 +111,5 @@ issues, not bugs.
 | cc_qol_utils | `cc_qol_utils.md` |
 | hilbert_space | `hilbert_space.md` |
 | spin_algebra | `spin_algebra.md` |
+| cc_propagator | `cc_propagator.md` |
 | all others | not yet generated |

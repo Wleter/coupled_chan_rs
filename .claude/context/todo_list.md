@@ -62,6 +62,17 @@ Remove an entry once it is fixed (mention the fix in the change summary).
   `elements_indices` come from another basis (the fields are `pub`), is UB from safe code. Either
   use checked indexing (and measure the cost) or make the function private/`unsafe` with a
   documented contract. (found: 3eb8131)
+- [ ] **cc_propagator** `src/single_channel/numerov.rs:46-47`, `src/multi_channel/numerov.rs:81-92`
+  — the initial Numerov ratios come from a first-order Taylor step
+  (`(psi + psi' dr) / psi`), which admixes the irregular solution with relative amplitude
+  `~ k dr / 2` (≈ 2.5 % for `k = 5`, `dr = 1e-2`). `sol` also uses the forward ratio
+  `psi(r + dr) / psi(r)` where `F(r) / F(r - dr)` is expected. Only harmless when `dr` is tiny
+  (tests use 1e-4/1e-5). Seen as an off-diagonal error of 2e-4 in
+  `test_multi_chan_numerov_inwards`. (found: 4eeed5f)
+- [ ] **cc_propagator** `src/single_channel/airy.rs:387,414,449,486,520,556` — the
+  "possibly inaccurate" warnings check `series.len() == n_max`, but these series can hold
+  `n_max + 1` terms, so the warning does not fire when the series is exhausted (only
+  `power_expansion_at_one` is right). (found: 4eeed5f)
 - [ ] **hilbert_space** `src/operator.rs:123-129` — `cast_variants!` expands to
   `cast_variant!($args, $states)`, but `$states` is not a macro variable (the pattern binds
   `$type`), so any use fails to compile. Unused; fix or remove. (found: 3eb8131)
@@ -155,3 +166,19 @@ Remove an entry once it is fixed (mention the fix in the change summary).
 - [ ] **spin_algebra** `src/lib.rs:215-271` — `get_spin_basis` duplicates `get_spin_basis_iter`
   (could be `.collect()` of it). `get_summed_spin_basis` and `get_spin_pair_magnitudes` repeat the
   `|s1-s2|..=s1+s2` range logic. (found: 3eb8131)
+- [ ] **cc_propagator** — duplication: the `Direction` → signed `dr` match is in all 7
+  constructors (could be a `Boundary` method); `step`/`propagate_to` repeat the back-transform
+  to the diabatic basis in `quasiadiabatic_log_derivative.rs:147-191` and `airy.rs:116-160`;
+  `new`/`from_log_derivative` repeat setup; `QuasiAdiabaticLogDerivative::step_r_target`
+  (`117-127`) reimplements `local_wavelength`. (found: 4eeed5f)
+- [ ] **cc_propagator** `src/single_channel/airy.rs:347-565` — the series helpers allocate a
+  `Vec` per call (several per step, in every channel for the multi-channel Airy) and warn with
+  `println!` from a library. The four odd/even series are near-copies. (found: 4eeed5f)
+- [ ] **cc_propagator** `src/single_channel/airy.rs:2,22-23`, `src/multi_channel/airy.rs:1,43-44` —
+  `SQRT_3`/`FRAC_1_SQRT_3` are defined in both files (the multi-channel one already imports
+  `get_imbeddings` from the single-channel module, so it could import these too), and
+  `use std::f64;` is redundant (the primitive's methods resolve without it). (found: 4eeed5f)
+- [ ] **cc_propagator** — unused/over-exposed items: `PropagatorWatcher` (unused),
+  `AiryLogDerivativeStep` is `pub` but internal. The diagonal helpers shared by three
+  propagators live in `diabatic_log_derivative.rs`; `multi_channel.rs` would fit better.
+  `average_wave_length` in `multi_channel/airy.rs:354` holds a wave vector. (found: 4eeed5f)
