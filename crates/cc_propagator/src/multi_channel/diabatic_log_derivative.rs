@@ -287,7 +287,7 @@ impl<R: LogDerivReference> LogDerivativeStep<'_, R> {
         matmul(self.buffer1.as_mut(), Replace, sol.sol.0.as_ref(), self.z22_23_33.as_ref(), 1.0, Seq);
         // buffer1 is now (y + y1(a, b))^-1 * y_2(a, b)
         if let Some(wave_storage) = &mut self.wave_storage {
-            wave_storage.connection_at(sol.r, &self.buffer1)
+            wave_storage.connection_at(sol.r + sol.dr, &self.buffer1)
         }
         matmul(sol.sol.0.as_mut(), Replace, self.z22_23_33.as_ref(), self.buffer1.as_ref(), 1.0, Seq);
         // sol is now y_3(a, b) * (y + y1(a, b))^-1 * y_2(a, b)

@@ -794,9 +794,10 @@ fn bound_wave(w_matrix: &CollisionWFunction<impl Interaction>, input: &BoundStat
         values: wave_out.1,
     };
 
+    // both halves start at r_match with the same value, keep it once
     wave_out.reverse();
-    wave_out.distances.extend(wave_in.distances);
-    wave_out.values.extend(wave_in.values);
+    wave_out.distances.extend(wave_in.distances.into_iter().skip(1));
+    wave_out.values.extend(wave_in.values.into_iter().skip(1));
 
     wave_out.normalize()
 }

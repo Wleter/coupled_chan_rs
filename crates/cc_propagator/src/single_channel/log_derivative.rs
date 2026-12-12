@@ -89,7 +89,7 @@ impl<'a, W: WFunction> LogDerivative<'a, W> {
         if let Some(wave_storage) = &mut self.wave_storage {
             let connection = y23 * inversion_term;
 
-            wave_storage.connection_at(self.solution.r, &connection)
+            wave_storage.connection_at(self.solution.r + self.solution.dr, &connection)
         }
 
         self.nodes.0 += if self.solution.dr > 0. {

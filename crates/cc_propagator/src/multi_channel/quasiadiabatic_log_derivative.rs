@@ -368,7 +368,7 @@ impl LogDerivativeStep<'_> {
                 faer::Par::Seq
             );
 
-            wave_storage.connection_at(sol.r, &self.buffer2)
+            wave_storage.connection_at(sol.r + sol.dr, &self.buffer2)
         }
         diag_mat_mul_inplace(self.z22_23_33.as_ref(), sol.sol.0.as_mut());
         // sol is now y_3(a, b) * (y + y1(a, b))^-1 * y_2(a, b)
