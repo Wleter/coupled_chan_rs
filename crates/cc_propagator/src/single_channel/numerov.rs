@@ -108,7 +108,7 @@ impl<'a, W: WFunction> RatioNumerov<'a, W> {
         self.f = f_new;
 
         if let Some(w) = &mut self.wave_storage {
-            w.connection_at(self.solution.r, &(f_new / self.f / self.solution.sol.0));
+            w.connection_at(self.solution.r, &(self.f / self.f_last / self.solution.sol.0));
         }
     }
 }
@@ -116,9 +116,9 @@ impl<'a, W: WFunction> RatioNumerov<'a, W> {
 impl<W: WFunction> Propagator<Ratio<f64>> for RatioNumerov<'_, W> {
     fn step(&mut self) -> &Solution<Ratio<f64>> {
         let wavelength = local_wavelength(self.w_function_buffer);
-        let dr = self.step.get_step(self.solution.r, self.solution.dr, wavelength);
+        let dr = self.step.get_step(self.solution.r, self.solution.dr, wavelength).abs();
 
-        if dr > 2.0 * self.solution.dr.abs() {
+        if dr >= 2.0 * self.solution.dr.abs() {
             self.double_the_step()
         }
 

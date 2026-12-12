@@ -7,7 +7,11 @@ use crate::multi_channel::{
     Matrix,
     WMatrix,
 };
-use crate::single_channel::airy::get_imbeddings;
+use crate::single_channel::airy::{
+    FRAC_1_SQRT_3,
+    SQRT_3,
+    get_imbeddings,
+};
 use crate::step_strategy::LinearRefStepStrat;
 use crate::{
     Boundary,
@@ -37,8 +41,6 @@ use faer::{
     unzip,
     zip,
 };
-
-const ROOT_3: f64 = 1.732050807;
 
 pub struct AiryLogDerivative<'a, W: WMatrix<f64>> {
     w_matrix: &'a W,
@@ -287,7 +289,7 @@ impl AiryLogDerivativeStep<'_> {
                 faer::Par::Seq
             );
 
-            wave_storage.connection_at(sol.r, &sol.sol.0)
+            wave_storage.connection_at(sol.r + h, &sol.sol.0)
         }
         diag_mat_mul_inplace(self.y23.as_ref(), self.buffer1.as_mut());
 
@@ -311,11 +313,11 @@ impl AiryLogDerivativeStep<'_> {
     /// calculates initial previous step w_ref, w_deriv_ref, adiabatic_transf
     /// and calculates dr_next
     fn get_init_prev_w_ref(&mut self, r: f64, dr: f64, w_matrix: &impl WMatrix<f64>) {
-        w_matrix.value_inplace(r + dr / 2. * (-1. + 1. / ROOT_3), &mut self.buffer1);
-        w_matrix.value_inplace(r + dr / 2. * (-1. - 1. / ROOT_3), &mut self.buffer2);
+        w_matrix.value_inplace(r + dr / 2. * (-1. + FRAC_1_SQRT_3), &mut self.buffer1);
+        w_matrix.value_inplace(r + dr / 2. * (-1. - FRAC_1_SQRT_3), &mut self.buffer2);
 
         self.w_deriv_ref.copy_from(&self.buffer1);
-        zip!(self.w_deriv_ref.as_mut(), self.buffer2.as_ref()).for_each(|unzip!(w, b)| *w = (*w - b) * ROOT_3 / dr);
+        zip!(self.w_deriv_ref.as_mut(), self.buffer2.as_ref()).for_each(|unzip!(w, b)| *w = (*w - b) * SQRT_3 / dr);
 
         zip!(self.buffer1.as_mut(), self.buffer2.as_ref()).for_each(|unzip!(w, b)| *w = (*w + b) / 2.0);
 
@@ -368,11 +370,11 @@ impl AiryLogDerivativeStep<'_> {
         // y1 temporarily contains old w_ref values for second derivative estimation
 
         // calculate w_ref, w_deriv_ref
-        w_matrix.value_inplace(r + dr / 2. * (1. + 1. / ROOT_3), &mut self.buffer1);
-        w_matrix.value_inplace(r + dr / 2. * (1. - 1. / ROOT_3), &mut self.buffer2);
+        w_matrix.value_inplace(r + dr / 2. * (1. + FRAC_1_SQRT_3), &mut self.buffer1);
+        w_matrix.value_inplace(r + dr / 2. * (1. - FRAC_1_SQRT_3), &mut self.buffer2);
 
         self.w_deriv_ref.copy_from(&self.buffer1);
-        zip!(self.w_deriv_ref.as_mut(), self.buffer2.as_ref()).for_each(|unzip!(w, b)| *w = (*w - b) * ROOT_3 / dr);
+        zip!(self.w_deriv_ref.as_mut(), self.buffer2.as_ref()).for_each(|unzip!(w, b)| *w = (*w - b) * SQRT_3 / dr);
 
         zip!(self.buffer1.as_mut(), self.buffer2.as_ref()).for_each(|unzip!(w, b)| *w = (*w + b) / 2.0);
 

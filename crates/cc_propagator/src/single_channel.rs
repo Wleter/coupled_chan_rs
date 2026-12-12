@@ -20,7 +20,7 @@ impl<'a, T: Propagator<LogDeriv<f64>> + WithNodeCount + WithConnectionWatcher<'a
 }
 
 /// Trait for representing W function
-/// in an equation y''(x) = W(x) y(x)
+/// in an equation y''(x) + W(x) y(x) = 0
 pub trait WFunction {
     fn value(&self, r: f64) -> f64;
 }
@@ -31,7 +31,15 @@ fn local_wavelength(w_function: f64) -> f64 {
 }
 
 impl WaveStorage<f64> {
+    /// Reconstructs the wavefunction at the stored radii.
+    ///
+    /// `wave_init` is the wavefunction at the first stored radius, or at the last one if
+    /// `last_first` is `true`. Returns the radii and the values, ordered starting from that radius.
     pub fn reconstruct(&self, wave_init: f64, last_first: bool) -> (Vec<f64>, Vec<f64>) {
+        if self.rs.is_empty() {
+            return (vec![], vec![]);
+        }
+
         let mut values = Vec::with_capacity(self.connections.len());
         let mut wave_recent = wave_init;
 
@@ -44,7 +52,7 @@ impl WaveStorage<f64> {
 
             self.rs.iter().rev().copied().collect()
         } else {
-            for c in self.connections.iter().take(self.connections.len() - 1) {
+            for c in self.connections.iter().skip(1) {
                 wave_recent /= c;
                 values.push(wave_recent)
             }
@@ -68,11 +76,11 @@ mod tests {
         ConstRefStepStrat,
         LinearRefStepStrat,
     };
+    use crate::test_utils::propagate_recorded;
     use crate::{
         Boundary,
         Direction,
-        Propagator,
-        WithConnectionWatcher,
+        Solution,
     };
 
     use super::*;
@@ -85,100 +93,87 @@ mod tests {
         }
     }
 
-    #[test]
-    pub fn test_single_chan_numerov() {
-        let k = 5.;
+    // The exact solution for `W = K^2` and the boundary below is `cos(K r)`.
+    const K: f64 = 5.;
+    const W: SingleValue = SingleValue(K * K);
+    /// Propagation ends, chosen away from the nodes of `cos(K r)`.
+    const R_ENDS: [f64; 2] = [PI / (3. * K), 2. * PI / (3. * K)];
 
-        let w_function = SingleValue(k * k);
-        let boundary = Boundary {
+    fn boundary(direction: Direction) -> Boundary<f64> {
+        Boundary {
             r_start: 0.,
-            direction: Direction::Outwards,
+            direction,
             value: 1.,
             derivative: 0.,
+        }
+    }
+
+    /// Reconstructs the wavefunction in both directions and checks the far end against `cos(K r)`.
+    fn assert_wave(storage: &WaveStorage<f64>, err: f64) {
+        for last_first in [false, true] {
+            let r_init = if last_first {
+                *storage.rs.last().unwrap()
+            } else {
+                storage.rs[0]
+            };
+            let (rs, wave) = storage.reconstruct(f64::cos(K * r_init), last_first);
+
+            assert_approx_eq!(f64::cos(K * rs.last().unwrap()), *wave.last().unwrap(), err);
+        }
+    }
+
+    fn assert_log_deriv(sol: &Solution<LogDeriv<f64>>, storage: &WaveStorage<f64>) {
+        assert_approx_eq!(-K * f64::tan(K * sol.r), sol.sol.0, 1e-4);
+        assert_wave(storage, 1e-4);
+    }
+
+    #[test]
+    pub fn test_single_chan_numerov() {
+        for r in R_ENDS {
+            let mut storage = WaveStorage::default();
+            let numerov = RatioNumerov::new(&W, ConstRefStepStrat::Fixed { dr: 1e-4 }, boundary(Direction::Outwards));
+            let sol = propagate_recorded(numerov, &mut storage, r);
+
+            assert_approx_eq!(f64::cos(K * sol.r) / f64::cos(K * (sol.r - sol.dr)), sol.sol.0, 1e-4);
+            assert_wave(&storage, 1e-3);
+        }
+    }
+
+    #[test]
+    pub fn test_single_chan_numerov_inwards() {
+        // the step doubles from `dr_min` until doubling would exceed `wavelength / wave_ratio`
+        let step = ConstRefStepStrat::LocalWavelength {
+            dr_min: 1e-5,
+            dr_max: 1e-3,
+            wave_ratio: 1000.,
         };
+        let mut numerov = RatioNumerov::new(&W, step, boundary(Direction::Inwards));
 
-        let analytic = |x: f64, dx: f64| f64::cos(k * (x)) / f64::cos(k * (x - dx));
-        let analytic_val = |x: f64| f64::cos(k * x);
-        let mut numerov = RatioNumerov::new(&w_function, ConstRefStepStrat::Fixed { dr: 1e-4 }, boundary.clone());
-        let mut storage = WaveStorage::default();
-        numerov.insert_watcher(&mut storage);
-
-        let sol = numerov.propagate_to(1. / 3. * PI / k);
-        assert_approx_eq!(analytic(sol.r, sol.dr), sol.sol.0, 1e-4);
-        let (rs, wave) = storage.reconstruct(1., false);
-        assert_approx_eq!(*wave.last().unwrap(), analytic_val(*rs.last().unwrap()), 1e-3);
-
-        let mut numerov = RatioNumerov::new(&w_function, ConstRefStepStrat::Fixed { dr: 1e-4 }, boundary);
-        let mut storage = WaveStorage::default();
-        numerov.insert_watcher(&mut storage);
-
-        let sol = numerov.propagate_to(2. / 3. * PI / k);
-        assert_approx_eq!(analytic(sol.r, sol.dr), sol.sol.0, 1e-4);
-        let (rs, wave) = storage.reconstruct(1., false);
-        assert_approx_eq!(*wave.last().unwrap(), analytic_val(*rs.last().unwrap()), 1e-3);
+        let sol = numerov.propagate_to(-R_ENDS[0]);
+        assert_approx_eq!(sol.dr, -6.4e-4, 1e-10);
+        assert_approx_eq!(f64::cos(K * sol.r) / f64::cos(K * (sol.r - sol.dr)), sol.sol.0, 1e-4);
     }
 
     #[test]
     pub fn test_single_chan_log_derivative() {
-        let k = 5.;
+        for r in R_ENDS {
+            let mut storage = WaveStorage::default();
+            let propagator = LogDerivative::new(&W, ConstRefStepStrat::Fixed { dr: 1e-3 }, boundary(Direction::Outwards));
+            let sol = propagate_recorded(propagator, &mut storage, r);
 
-        let w_function = SingleValue(k * k);
-        let boundary = Boundary {
-            r_start: 0.,
-            direction: Direction::Outwards,
-            value: 1.,
-            derivative: 0.,
-        };
-
-        let analytic = |x: f64| -k * f64::tan(k * x);
-        let analytic_val = |x: f64| f64::cos(k * x);
-        let mut log_deriv = LogDerivative::new(&w_function, ConstRefStepStrat::Fixed { dr: 1e-3 }, boundary.clone());
-        let mut storage = WaveStorage::default();
-        log_deriv.insert_watcher(&mut storage);
-
-        let sol = log_deriv.propagate_to(1. / 3. * PI / k);
-        assert_approx_eq!(analytic(sol.r), sol.sol.0, 1e-4);
-        let (rs, wave) = storage.reconstruct(1., false);
-        assert_approx_eq!(*wave.last().unwrap(), analytic_val(*rs.last().unwrap()), 1e-4);
-
-        let mut log_deriv = LogDerivative::new(&w_function, ConstRefStepStrat::Fixed { dr: 1e-3 }, boundary);
-        let mut storage = WaveStorage::default();
-        log_deriv.insert_watcher(&mut storage);
-        let sol = log_deriv.propagate_to(2. / 3. * PI / k);
-        assert_approx_eq!(analytic(sol.r), sol.sol.0, 1e-4);
-        let (rs, wave) = storage.reconstruct(1., false);
-        assert_approx_eq!(*wave.last().unwrap(), analytic_val(*rs.last().unwrap()), 1e-4);
+            assert_log_deriv(&sol, &storage);
+        }
     }
 
     #[test]
     pub fn test_single_chan_airy_log_derivative() {
-        let k = 5.;
+        for r in R_ENDS {
+            let mut storage = WaveStorage::default();
+            let propagator =
+                AiryLogDerivative::new(&W, LinearRefStepStrat::Fixed { dr: 1e-3 }, boundary(Direction::Outwards));
+            let sol = propagate_recorded(propagator, &mut storage, r);
 
-        let w_function = SingleValue(k * k);
-        let boundary = Boundary {
-            r_start: 0.,
-            direction: Direction::Outwards,
-            value: 1.,
-            derivative: 0.,
-        };
-
-        let analytic = |x: f64| -k * f64::tan(k * x);
-        let analytic_val = |x: f64| f64::cos(k * x);
-        let mut log_deriv = AiryLogDerivative::new(&w_function, LinearRefStepStrat::Fixed { dr: 1e-3 }, boundary.clone());
-        let mut storage = WaveStorage::default();
-        log_deriv.insert_watcher(&mut storage);
-
-        let sol = log_deriv.propagate_to(1. / 3. * PI / k);
-        assert_approx_eq!(analytic(sol.r), sol.sol.0, 1e-4);
-        let (rs, wave) = storage.reconstruct(1., false);
-        assert_approx_eq!(*wave.last().unwrap(), analytic_val(*rs.last().unwrap()), 1e-4);
-
-        let mut log_deriv = LogDerivative::new(&w_function, ConstRefStepStrat::Fixed { dr: 1e-3 }, boundary);
-        let mut storage = WaveStorage::default();
-        log_deriv.insert_watcher(&mut storage);
-        let sol = log_deriv.propagate_to(2. / 3. * PI / k);
-        assert_approx_eq!(analytic(sol.r), sol.sol.0, 1e-4);
-        let (rs, wave) = storage.reconstruct(1., false);
-        assert_approx_eq!(*wave.last().unwrap(), analytic_val(*rs.last().unwrap()), 1e-4);
+            assert_log_deriv(&sol, &storage);
+        }
     }
 }

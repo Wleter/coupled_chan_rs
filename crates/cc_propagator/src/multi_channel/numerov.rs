@@ -312,9 +312,9 @@ impl<'a, W: WMatrix<f64>> RatioNumerov<'a, W> {
 impl<W: WMatrix<f64>> Propagator<Ratio<Matrix>> for RatioNumerov<'_, W> {
     fn step(&mut self) -> &Solution<Ratio<Matrix>> {
         let wavelength = local_wavelength(&self.w_matrix_buffer);
-        let dr = self.step.get_step(self.solution.r, self.solution.dr, wavelength);
+        let dr = self.step.get_step(self.solution.r, self.solution.dr, wavelength).abs();
 
-        if dr > 2.0 * self.solution.dr.abs() {
+        if dr >= 2.0 * self.solution.dr.abs() {
             self.double_the_step()
         }
 

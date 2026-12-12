@@ -18,7 +18,8 @@ use crate::{
     WithNodeCount,
 };
 
-const ROOT_3: f64 = 1.732050807;
+pub(crate) const SQRT_3: f64 = 1.732050807568877293527446341505872367_f64;
+pub(crate) const FRAC_1_SQRT_3: f64 = 0.577350269189625764509148780501957456_f64;
 
 /// based on multichannel-channel version of airy log-derivative
 pub struct AiryLogDerivative<'a, W: WFunction> {
@@ -43,8 +44,8 @@ impl<'a, W: WFunction> AiryLogDerivative<'a, W> {
         };
         let sol = LogDeriv(boundary.derivative / boundary.value);
 
-        let w_function_plus = w_function.value(r + dr / 2. * (-1. + 1. / ROOT_3));
-        let w_function_minus = w_function.value(r + dr / 2. * (-1. - 1. / ROOT_3));
+        let w_function_plus = w_function.value(r + dr / 2. * (-1. + FRAC_1_SQRT_3));
+        let w_function_minus = w_function.value(r + dr / 2. * (-1. - FRAC_1_SQRT_3));
         let w_ref = (w_function_plus + w_function_minus) / 2.0;
 
         Self {
@@ -66,11 +67,11 @@ impl<'a, W: WFunction> AiryLogDerivative<'a, W> {
         }
         let h = self.solution.dr;
 
-        let w_function_plus = self.w_function.value(self.solution.r + h / 2. * (1. + 1. / ROOT_3));
-        let w_function_minus = self.w_function.value(self.solution.r + h / 2. * (1. - 1. / ROOT_3));
+        let w_function_plus = self.w_function.value(self.solution.r + h / 2. * (1. + FRAC_1_SQRT_3));
+        let w_function_minus = self.w_function.value(self.solution.r + h / 2. * (1. - FRAC_1_SQRT_3));
 
         let w_ref = (w_function_plus + w_function_minus) / 2.0;
-        let w_deriv_ref = (w_function_plus - w_function_minus) * ROOT_3 / h;
+        let w_deriv_ref = (w_function_plus - w_function_minus) * SQRT_3 / h;
 
         let imbeddings = get_imbeddings(w_ref, w_deriv_ref, h);
 
@@ -80,7 +81,7 @@ impl<'a, W: WFunction> AiryLogDerivative<'a, W> {
         if let Some(wave_storage) = &mut self.wave_storage {
             let connection = imbeddings.y23 * inversion_term;
 
-            wave_storage.connection_at(self.solution.r, &connection)
+            wave_storage.connection_at(self.solution.r + h, &connection)
         }
 
         self.nodes.0 += if self.solution.dr > 0. {
@@ -95,12 +96,12 @@ impl<'a, W: WFunction> AiryLogDerivative<'a, W> {
         // w_deriv_off_estimate = 0 so average k does not matter
         let dr_new = self
             .step
-            .get_step(self.solution.r, self.dr_prev, wave_vector, 0.0, Some(w_dderiv_estimate));
+            .get_step(self.solution.r + h, h, wave_vector, 0.0, Some(w_dderiv_estimate));
 
         self.w_ref_prev = w_ref;
         self.solution.sol.0 = sol_new;
-        self.solution.r += self.solution.dr;
-        self.dr_prev = self.solution.dr;
+        self.solution.r += h;
+        self.dr_prev = h;
         self.solution.dr = dr_new;
     }
 }

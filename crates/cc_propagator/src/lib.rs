@@ -54,12 +54,15 @@ pub trait WithConnectionWatcher<'a, T> {
 }
 
 pub trait ConnectionWatcher<T> {
+    /// Called after each step from `r_{n-1}` to `r = r_n` with the connection `C_n` satisfying
+    /// `psi(r_{n-1}) = C_n psi(r_n)`.
     fn connection_at(&mut self, r: f64, connection: &T);
 }
 
 pub struct WaveStorage<T> {
+    /// Radii `r_n` at the end of each step.
     pub rs: Vec<f64>,
-    /// connection connecting value from r_n to r_{n-1}
+    /// Connections `C_n` with `psi(r_{n-1}) = C_n psi(r_n)`, where `r_n = rs[n]`.
     pub connections: Vec<T>,
 }
 
@@ -76,5 +79,27 @@ impl<T: Clone> ConnectionWatcher<T> for WaveStorage<T> {
     fn connection_at(&mut self, r: f64, connection: &T) {
         self.rs.push(r);
         self.connections.push(connection.clone());
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod test_utils {
+    use crate::{
+        Propagator,
+        Repr,
+        Solution,
+        WaveStorage,
+        WithConnectionWatcher,
+    };
+
+    /// Propagates to `r` while recording the connections in `storage`.
+    pub fn propagate_recorded<'a, R, T, P>(mut propagator: P, storage: &'a mut WaveStorage<T>, r: f64) -> Solution<R>
+    where
+        R: Repr + Clone,
+        T: Clone + 'a,
+        P: Propagator<R> + WithConnectionWatcher<'a, T>,
+    {
+        propagator.insert_watcher(storage);
+        propagator.propagate_to(r).clone()
     }
 }
