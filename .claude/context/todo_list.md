@@ -8,14 +8,6 @@ Remove an entry once it is fixed (mention the fix in the change summary).
 
 ## Logic / numerical / soundness
 
-- [ ] **cc_math_utils** `src/legendre.rs:9` — `legendre_polynomials(0, x)` panics: the result has
-  length 1 but `p[1] = x` is always written. (found: b4dcc23)
-- [ ] **cc_math_utils** `src/legendre.rs:34-37` — `associated_legendre_polynomials(j, m, x)` panics for
-  `|m| == j` (writes `p[m_u + 1]` = `p[j + 1]`) and for `|m| > j` (writes `p[m_u]`). Should either
-  handle these (return zeros above/at the edge) or document a precondition. (found: b4dcc23)
-- [ ] **cc_math_utils** `src/lib.rs:59` — `brent_root_method` never checks that the initial bracket
-  has a sign change; `RootError::RootOutside` is never returned. A bad bracket yields a wrong root
-  or `NoConvergence` instead of a clear error. (found: b4dcc23)
 - [ ] **unit_systems** `src/quantities.rs:232-253` — `Power::to_unit_system_logic` cannot parse a
   parenthesised fractional exponent: `"bohr^(-1/2)"` is trimmed to `"bohr^(-1/2"`, the numerator
   `"(-1"` fails to parse → panic. Only `"bohr^-1/2"` works, yet `Power`'s `Debug` prints the
@@ -88,8 +80,10 @@ Remove an entry once it is fixed (mention the fix in the change summary).
   wrappers optional). Supersedes the panic entry under Logic once done. (found: b4dcc23)
 
 - [ ] **cc_math_utils** `src/lib.rs:8` — `interpolations` is gated behind feature `faer` but does not
-  use `faer`, and no crate enables that feature, so the module is never compiled or tested.
-  (found: b4dcc23)
+  use `faer`, and no crate enables that feature, so the module is never compiled or tested
+  (its tests only run with `--features faer`). (found: b4dcc23)
+- [ ] **cc_math_utils** `src/airy.rs` (`test_airy`) — reference literals trigger clippy
+  `excessive_precision`. (found: a2351d8)
 - [ ] **unit_systems** `src/atomic_units.rs:57,68,96` — constants duplicated as literals instead of
   using `CODATA_2022`: eV (= `elementary_charge`), `m_e` (= `electron_mass`), speed of light in the
   Debye. `hartree` and `bohr` literals could likewise come from `ATOMIC_UNITS_TABLE`/its derivation

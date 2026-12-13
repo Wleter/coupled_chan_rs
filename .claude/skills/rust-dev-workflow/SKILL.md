@@ -112,9 +112,10 @@ themselves will be reviewed directly.
 3. **Size it.** If the task needs more than roughly 150–200 new lines, touches several crates,
    or introduces more than one new concept, propose a split into subtasks (each one
    compiling and reviewable on its own), wait for agreement, and implement only the first.
-4. **Implement** in small steps, with docs for new public items (see doc style) and tests
-   where behaviour is checkable (`#[cfg(test)] mod tests` in the same file, matching existing
-   test style).
+4. **Implement** in small steps, with docs for new public items and tests following
+   `references/testing.md`. Every doc and code comment you write follows
+   `references/doc-style.md`, in particular "No hidden context": describe the code as it is,
+   every branch and why, never relative to its previous version.
 5. **Verify.** `cargo +nightly fmt --all`, then `cargo check -p <crate>` and
    `cargo test -p <crate>` for affected crates (`cargo clippy -p <crate>` if quick). Report
    failures honestly with the relevant output; never claim something passes that you didn't run.
@@ -124,6 +125,12 @@ themselves will be reviewed directly.
 Output: a short, precise summary for the reviewer — what changed and where, any design
 decision that isn't obvious from the diff (and the alternative you rejected), anything left
 undone or assumed, and verification results. Skip restating what the diff already shows.
+
+## Testing
+
+When adding tests or extending coverage, read `references/testing.md` first; it defines what a
+test must check, how to pick references and tolerances, and how to treat known bugs. Report which
+gaps you covered and anything the tests revealed (new todo entries), not the test code itself.
 
 ## Context generation and maintenance
 

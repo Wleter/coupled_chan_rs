@@ -52,3 +52,22 @@ pub fn propagate_to(&mut self, r: f64) -> &Solution<R> { ... }
   usually need no docs.
 - Private items: doc comments only where the reason or invariant is non-obvious; plain `//`
   comments explain *why*, not *what*.
+
+## No hidden context
+
+Docs and comments describe the code as it is, to a reader who has never seen its history or the
+conversation that produced it.
+
+- Don't write relative to a previous version, a bug that was fixed, or an alternative that was
+  considered ("now uses…", "instead of…", "no longer…", "used to stop…"). That belongs in the
+  change summary or commit message.
+- When code branches between methods, document every branch: which method is used in which
+  case, and why it fits that case. Don't explain only the branch that changed.
+  - Bad: "For `n <= x` the forward recurrence is stable; the backward recurrence would pick up
+    `y_n` there." (Only one case; the reader is left to guess why the other branch exists.)
+  - Good: "For `n <= x` the forward recurrence is used, otherwise the backward one. For
+    `n <= x` … so forward is stable. For `n > x` … so backward suppresses `y_n`."
+- Mentioning a rejected alternative is fine only as the objective reason for the current
+  choice ("signs are compared directly because the product can underflow"), never as a story of
+  what the code did before.
+- Same for test comments: state what the case checks, not which past bug it caught.
