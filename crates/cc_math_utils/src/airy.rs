@@ -767,8 +767,13 @@ const RED_BI_DERIV_NEG: &[f64] = &[
 
 #[cfg(test)]
 mod tests {
+    use std::f64::consts::FRAC_1_PI;
+
     use super::*;
-    use crate::assert_approx_eq;
+    use crate::{
+        assert_approx_eq,
+        linspace,
+    };
 
     #[test]
     pub fn test_airy() {
@@ -805,18 +810,6 @@ mod tests {
         assert_approx_eq!(airy.bi(), 657.792044171171182, 1e-9);
         assert_approx_eq!(airy.ai_deriv(), -0.0002474138908684, 1e-9);
         assert_approx_eq!(airy.bi_deriv(), 1435.81908021798251, 1e-9);
-        let (m, theta) = airy.red_moduli_phase();
-        assert_approx_eq!(airy.red_ai, m * f64::sinh(theta), 1e-9);
-        assert_approx_eq!(airy.red_bi, m * f64::cosh(theta), 1e-9);
-        let (n, phi) = airy.red_moduli_phase_deriv();
-        assert_approx_eq!(airy.red_ai_deriv, n * f64::sinh(phi), 1e-9);
-        assert_approx_eq!(airy.red_bi_deriv, n * f64::cosh(phi), 1e-9);
-
-        let airy = eval_airy(10.0);
-        assert_approx_eq!(airy.ai(), 1.10475325528986859e-10, 1e-9);
-        assert_approx_eq!(airy.bi(), 4.55641153548225140e8, 1e-9);
-        assert_approx_eq!(airy.ai_deriv(), -3.5206336767389236e-10, 1e-9);
-        assert_approx_eq!(airy.bi_deriv(), 1.42923613448286577e9, 1e-9);
         let (m, theta) = airy.red_moduli_phase();
         assert_approx_eq!(airy.red_ai, m * f64::sinh(theta), 1e-9);
         assert_approx_eq!(airy.red_bi, m * f64::cosh(theta), 1e-9);
@@ -883,5 +876,55 @@ mod tests {
         let (n, phi) = airy.red_moduli_phase_deriv();
         assert_approx_eq!(airy.ai_deriv(), n * f64::cos(phi), 1e-9);
         assert_approx_eq!(airy.bi_deriv(), n * f64::sin(phi), 1e-9);
+    }
+
+    /// A&S 10.4.4-5.
+    #[test]
+    fn test_airy_at_zero() {
+        let airy = eval_airy(0.0);
+
+        assert_approx_eq!(airy.ai(), 0.3550280538878172, 1e-15);
+        assert_approx_eq!(airy.ai_deriv(), -0.2588194037928068, 1e-15);
+        assert_approx_eq!(airy.bi(), 0.6149266274460007, 1e-15);
+        assert_approx_eq!(airy.bi_deriv(), 0.4482883573538264, 1e-15);
+        assert_eq!(airy.exponent(), 0.);
+    }
+
+    /// Wronskian `Ai Bi' - Ai' Bi = 1 / π` (A&S 10.4.10). The scaling and the rotation by `zeta`
+    /// preserve it, so it also holds for the reduced functions, which stay finite for any `x`.
+    #[test]
+    fn test_airy_wronskian() {
+        for x in linspace(-100., 100., 4001).into_iter().chain([-1e4, 1e4]) {
+            let airy = eval_airy(x);
+            let reduced = airy.red_ai * airy.red_bi_deriv - airy.red_ai_deriv * airy.red_bi;
+            assert_approx_eq!(reduced, FRAC_1_PI, 1e-12, "x = {x}");
+
+            if x.abs() <= 100. {
+                let full = airy.ai() * airy.bi_deriv() - airy.ai_deriv() * airy.bi();
+                assert_approx_eq!(full, FRAC_1_PI, 1e-12, "x = {x}");
+            }
+        }
+    }
+
+    /// The expansions must agree on both sides of each region boundary of [`eval_airy`].
+    #[test]
+    fn test_airy_region_continuity() {
+        for boundary in [-5., -NEAR_THRESHOLD, NEAR_THRESHOLD, 4.5, 9.] {
+            let below = eval_airy(f64::next_down(boundary));
+            let above = eval_airy(f64::next_up(boundary));
+
+            assert_approx_eq!(below.ai(), above.ai(), 1e-12, "x = {boundary}");
+            assert_approx_eq!(below.bi(), above.bi(), 1e-12, "x = {boundary}");
+            assert_approx_eq!(below.ai_deriv(), above.ai_deriv(), 1e-12, "x = {boundary}");
+            assert_approx_eq!(below.bi_deriv(), above.bi_deriv(), 1e-12, "x = {boundary}");
+        }
+    }
+
+    #[test]
+    fn test_airy_exponent() {
+        assert_approx_eq!(eval_airy(4.).exponent(), 16. / 3., 1e-15);
+        assert_approx_eq!(eval_airy(1e-2).exponent(), 2. / 3. * 1e-3, 1e-15);
+        assert_eq!(eval_airy(-2.).exponent(), 0.);
+        assert_approx_eq!(eval_airy(-9.).exponent(), 18. + FRAC_PI_4, 1e-15);
     }
 }

@@ -2,7 +2,7 @@
 ///
 /// "Handbook of Mathematical Functions" - eq. 10.3.2 (written as z j_n(z))
 pub fn riccati_j(n: u32, x: f64) -> f64 {
-    backwards_bessel_recurrence_deriv(n, x, f64::sin(x), f64::sin(x) / x - f64::cos(x)).0
+    riccati_j_recurrence_deriv(n, x).0
 }
 
 /// Calculates riccati bessel function of the third kind n_n(x) = -y_n(x)
@@ -17,9 +17,30 @@ pub fn riccati_n(n: u32, x: f64) -> f64 {
 ///
 /// "Handbook of Mathematical Functions" - eq. 10.3.2 (written as z j_n(z))
 pub fn riccati_j_deriv(n: u32, x: f64) -> (f64, f64) {
-    let (value, value_deriv) = backwards_bessel_recurrence_deriv(n, x, f64::sin(x), f64::sin(x) / x - f64::cos(x));
+    let (value, value_deriv) = riccati_j_recurrence_deriv(n, x);
 
     (value, value_deriv + value / x)
+}
+
+/// Spherical `j_n` part of [`riccati_j_deriv`] in the recurrence's `(value, deriv)` convention.
+///
+/// For `n <= x` the forward recurrence from `ĵ_0`, `ĵ_1` is used, otherwise the backward (Miller)
+/// recurrence normalised to `ĵ_0`:
+/// - For `n <= x`, `j_n` and `y_n` both oscillate with comparable amplitude, so the forward
+///   recurrence is stable. The backward recurrence is not suitable there: its start order lies only
+///   `DELTA` above the turning point, and the `y_n` admixture it starts with is not suppressed
+///   enough.
+/// - For `n > x`, `j_n` decreases with `n` while `y_n` grows, so the forward recurrence amplifies
+///   rounding errors along `y_n`. The backward recurrence, started above `n`, suppresses `y_n`
+///   instead.
+fn riccati_j_recurrence_deriv(n: u32, x: f64) -> (f64, f64) {
+    let (f_0, f_1) = (f64::sin(x), f64::sin(x) / x - f64::cos(x));
+
+    if n as f64 <= x {
+        forwards_bessel_recurrence_deriv(n, x, f_0, f_1)
+    } else {
+        backwards_bessel_recurrence_deriv(n, x, f_0, f_1)
+    }
 }
 
 /// Calculates riccati bessel function of the third kind n_n(x) = -y_n(x)
@@ -244,15 +265,138 @@ fn backwards_mod_bessel_recurrence(n: u32, x: f64, f_0: f64, f_1: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use crate::assert_approx_eq;
-    use crate::bessel::{
-        ratio_riccati_i,
-        ratio_riccati_k,
-        riccati_i_log_deriv,
-        riccati_j_deriv,
-        riccati_k_log_deriv,
-        riccati_n_deriv,
+    use super::*;
+    use crate::{
+        assert_approx_eq,
+        logspace,
     };
+
+    const ORDERS: [u32; 8] = [0, 1, 2, 3, 5, 10, 20, 50];
+
+    /// A&S 10.1.11-12 (`z j_n`, `-z y_n` for n = 0, 1, 2) and their derivatives.
+    #[test]
+    fn test_riccati_closed_forms() {
+        for x in [1f64, 2.5, 7., 30., 1000.] {
+            let (s, c) = x.sin_cos();
+            let j = [
+                (s, c),
+                (s / x - c, c / x - s / (x * x) + s),
+                (
+                    (3. / (x * x) - 1.) * s - 3. * c / x,
+                    -6. * s / (x * x * x) + (3. / (x * x) - 1.) * c + 3. * s / x + 3. * c / (x * x),
+                ),
+            ];
+            let n = [
+                (c, -s),
+                (c / x + s, -s / x - c / (x * x) + c),
+                (
+                    (3. / (x * x) - 1.) * c + 3. * s / x,
+                    -6. * c / (x * x * x) - (3. / (x * x) - 1.) * s + 3. * c / x - 3. * s / (x * x),
+                ),
+            ];
+
+            for order in 0..3 {
+                let (j_value, j_deriv) = riccati_j_deriv(order, x);
+                let (n_value, n_deriv) = riccati_n_deriv(order, x);
+
+                assert_approx_eq!(j_value, j[order as usize].0, 1e-12, "n = {order}, x = {x}");
+                assert_approx_eq!(j_deriv, j[order as usize].1, 1e-12, "n = {order}, x = {x}");
+                assert_approx_eq!(n_value, n[order as usize].0, 1e-12, "n = {order}, x = {x}");
+                assert_approx_eq!(n_deriv, n[order as usize].1, 1e-12, "n = {order}, x = {x}");
+
+                assert_eq!(riccati_j(order, x), j_value);
+                assert_eq!(riccati_n(order, x), n_value);
+            }
+        }
+    }
+
+    /// Wronskian `ĵ_n n̂_n' - ĵ_n' n̂_n = -1` (A&S 10.1.6 for `z j_n`, `-z y_n`).
+    #[test]
+    fn test_riccati_wronskian() {
+        for n in ORDERS {
+            for x in logspace(-2., 3., 26) {
+                let (j, j_deriv) = riccati_j_deriv(n, x);
+                let (y, y_deriv) = riccati_n_deriv(n, x);
+
+                assert_approx_eq!(j * y_deriv - j_deriv * y, -1., 1e-10, "n = {n}, x = {x}");
+            }
+        }
+    }
+
+    /// Modified functions for n = 0, 1, 2 (A&S 10.2.12-15, up to normalisation), written with
+    /// `e^-x`-scaled `sinh`/`cosh` so that large `x` does not overflow:
+    /// `Î_0 = sinh`, `Î_1 = cosh - sinh / x`, `Î_2 = (3/x² + 1) sinh - 3 cosh / x`, and
+    /// `K̂_n ∝ e^-x (1, 1 + 1/x, 1 + 3/x + 3/x²)`.
+    /// Returns `(e^-x Î_n, e^-x Î_n', e^x K̂_n, e^x K̂_n')` for n = 0, 1, 2.
+    fn modified_closed_forms(x: f64) -> [(f64, f64, f64, f64); 3] {
+        let sh = (1. - f64::exp(-2. * x)) / 2.;
+        let ch = (1. + f64::exp(-2. * x)) / 2.;
+        let (x2, x3) = (x * x, x * x * x);
+
+        [
+            (sh, ch, 1., -1.),
+            (ch - sh / x, sh - ch / x + sh / x2, 1. + 1. / x, -1. - 1. / x - 1. / x2),
+            (
+                (3. / x2 + 1.) * sh - 3. * ch / x,
+                -6. * sh / x3 + (3. / x2 + 1.) * ch - 3. * sh / x + 3. * ch / x2,
+                1. + 3. / x + 3. / x2,
+                -1. - 3. / x - 6. / x2 - 6. / x3,
+            ),
+        ]
+    }
+
+    #[test]
+    fn test_modified_closed_forms() {
+        for x in [0.5f64, 1., 5., 20., 100., 700.] {
+            let x2 = x + 1.;
+            let forms = modified_closed_forms(x);
+            let forms_2 = modified_closed_forms(x2);
+
+            for n in 0..3 {
+                let (i, i_deriv, k, k_deriv) = forms[n as usize];
+                let (i_2, _, k_2, _) = forms_2[n as usize];
+
+                // n = 2 at small x loses ~3 digits to cancellation in the closed form itself
+                let tol = if n == 2 && x < 1. { 1e-11 } else { 1e-13 };
+
+                assert_approx_eq!(ratio_riccati_i(n, x, x2), f64::exp(x - x2) * i / i_2, tol, "n = {n}, x = {x}");
+                assert_approx_eq!(ratio_riccati_k(n, x, x2), f64::exp(x2 - x) * k / k_2, tol, "n = {n}, x = {x}");
+                assert_approx_eq!(riccati_i_log_deriv(n, x), i_deriv / i, tol, "n = {n}, x = {x}");
+                assert_approx_eq!(riccati_k_log_deriv(n, x), k_deriv / k, tol, "n = {n}, x = {x}");
+            }
+        }
+    }
+
+    /// The log-derivatives must match the central difference of the logarithm of the ratios,
+    /// up to and beyond the argument range where the unscaled functions overflow.
+    #[test]
+    fn test_modified_log_deriv_vs_ratio() {
+        for n in ORDERS {
+            for x in [0.1, 1., 10., 100., 800.] {
+                let h = 1e-4 * x;
+
+                let i_central = ratio_riccati_i(n, x + h, x - h).ln() / (2. * h);
+                let k_central = ratio_riccati_k(n, x + h, x - h).ln() / (2. * h);
+
+                assert_approx_eq!(riccati_i_log_deriv(n, x), i_central, 1e-7, "n = {n}, x = {x}");
+                assert_approx_eq!(riccati_k_log_deriv(n, x), k_central, 1e-7, "n = {n}, x = {x}");
+            }
+        }
+    }
+
+    /// Ratios must compose: `R(x1, x2) R(x2, x3) = R(x1, x3)`, also where `e^x` overflows.
+    #[test]
+    fn test_modified_ratio_composition() {
+        for n in ORDERS {
+            for (x1, x2, x3) in [(0.5, 1., 3.), (5., 10., 20.), (800., 850., 900.)] {
+                let i_composed = ratio_riccati_i(n, x1, x2) * ratio_riccati_i(n, x2, x3);
+                let k_composed = ratio_riccati_k(n, x1, x2) * ratio_riccati_k(n, x2, x3);
+
+                assert_approx_eq!(i_composed, ratio_riccati_i(n, x1, x3), 1e-12);
+                assert_approx_eq!(k_composed, ratio_riccati_k(n, x1, x3), 1e-12);
+            }
+        }
+    }
 
     #[test]
     fn test_bessel() {
