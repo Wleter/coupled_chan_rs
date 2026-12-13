@@ -112,4 +112,12 @@ issues, not bugs.
 | hilbert_space | `hilbert_space.md` |
 | spin_algebra | `spin_algebra.md` |
 | cc_propagator | `cc_propagator.md` |
-| all others | not yet generated |
+| cc_derive | `cc_derive.md` |
+| single_chan | `single_chan.md` |
+| coupled_chan | `coupled_chan.md` |
+| cc_system | `cc_system.md` |
+| atomic_systems | `atomic_systems.md` |
+| cc_calculations | `cc_calculations.md` |
+| cc_problems | `cc_problems.md` |
+| coupled_chan_cli | `coupled_chan_cli.md` |
+| benches | `benches.md` |

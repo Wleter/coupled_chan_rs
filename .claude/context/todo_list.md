@@ -68,6 +68,62 @@ Remove an entry once it is fixed (mention the fix in the change summary).
 - [ ] **hilbert_space** `src/operator.rs:123-129` — `cast_variants!` expands to
   `cast_variant!($args, $states)`, but `$states` is not a macro variable (the pattern binds
   `$type`), so any use fails to compile. Unused; fix or remove. (found: 3eb8131)
+- [ ] **coupled_chan** `src/coupling.rs:364-374,382-394`, `src/coupling/composite.rs:7-17` —
+  possible: `CollisionWMatrix::new` accepts a coupling of size 0 ("no coupling"), but `size()`
+  and `id` use the coupling's size, so the `W` matrix is 0×0 instead of the asymptote's size.
+  `cc_system::System::coupling` returns an empty `Composite` when every potential mask is zero
+  (`cc_system/src/lib.rs:101-110`). In addition, `Composite::value_inplace` with no components
+  does not zero the target matrix, unlike the trait default. (found: ee97779)
+- [ ] **single_chan** `src/interaction.rs:58-89` — `Pair`/`Composite::asymptote_dep` compare with
+  the partial order, where `Other`/`Unknown` are incomparable: `Pair(Const, Unknown)` and a
+  `Composite` containing an `Unknown` component report `Const`, so `scattering_suitable`
+  accepts them. (found: ee97779)
+- [ ] **single_chan** `src/interaction/scaled.rs:31-46` — possible: for negative scaling,
+  `ExpVanishing` and `PowerLawVanishing` map to `Growing`, although `-V` vanishes like `V`.
+  Confirm what `Growing` is meant to describe. (found: ee97779)
+- [ ] **single_chan** `src/interaction/dispersion.rs:30-35` — `PowerLaw::asymptote_dep` casts
+  `-n` to `u8`; for `n < -255` it wraps (`n = -256` gives `PowerLawVanishing(0)`). The
+  `i32::MIN..-255` arm repeats the cast instead of saturating. (found: ee97779)
+- [ ] **single_chan** `src/interaction.rs:23-47` — possible: `PartialOrd for AsymptoteDep` is not
+  consistent with the derived `PartialEq`: `PowerLawVanishing(0)` and `Growing` compare `Equal`
+  but are not `==`. (found: ee97779)
+- [ ] **coupled_chan** `src/coupling/composite.rs:38-40`, `src/coupling/diagonal.rs:57-59` —
+  `RCoupling::asymptote_dep` is `todo!()` for `Composite` and `Diagonal`; nothing calls it
+  outside the crate today, but any caller panics. (found: ee97779)
+- [ ] **atomic_systems** `src/lib.rs:31` — `HalfI32Scheme` (schema of signed projections) has
+  `range(min = 0)`, so the JSON schema rejects negative `projection` values
+  (`rotor_atom_basis.rs:82`, `cc_problems` `diatom_in_b_field.rs:77`). (found: ee97779)
+- [ ] **atomic_systems** `src/operator_mel.rs:200` — possible: `dipole_dipole_tram_mel` uses
+  `wigner_3j(n_tot.bra.s, 2, n_tot.bra.s, …)`; the analogous factor in `aniso_hifi_tram_mel` uses
+  `ket.s` as the third argument. The function is currently unused. (found: ee97779)
+- [ ] **cc_calculations** `src/calculations/bound_states.rs:633,669` — `bound_mismatch` and
+  `bound_wave` build the inward boundary from `input.boundaries.0`; `boundaries.1` is never
+  used. Same in `cc_problems` `single_chan.rs:729-730,761-762`. (found: ee97779)
+- [ ] **cc_calculations** `src/calculations/bound_states.rs:565` — `bisection_search` looks for
+  the upper bracket with `.skip(node_index + 1)` (Brent uses `.skip(node_index)`, and
+  `upper_bounds[k]` brackets state `k`). For the last state in range the iterator is empty and
+  `.unwrap()` panics; for others a looser bracket is used. Same in `cc_problems`
+  `single_chan.rs:662`. (found: ee97779)
+- [ ] **cc_calculations** `src/calculations/dependence.rs:140-146` — the `sort_by` comparator is
+  not a total order (`(CalcChange, CalcChange)` → `Greater`, `(BasisChange, BasisChange)` →
+  `Less`). Since Rust 1.81 `sort_by` may panic on such comparators; a key-based
+  `sort_by_key` on the variant rank would be stable and valid. (found: ee97779)
+- [ ] **cc_calculations** `src/calculations/dependence.rs:423-432` — integer `num_linspace`
+  truncates the step (`0..=10`, `n = 4` gives `0, 3, 6, 9`, never `end`), and when
+  `|step| < 1` it counts upwards from `start` even for decreasing ranges. (found: ee97779)
+- [ ] **cc_calculations** `src/calculations/scattering.rs:506-518` — possible: `VanishingWkb` sets
+  the derivative to `±√max(W, 0)`. Scattering asserts all channels closed (`W < 0`) at `r_min`,
+  so the boundary log-derivative is always `0`; the decaying WKB solution has `±√(−W)`. Same in
+  `cc_problems` `single_chan.rs:876-877`. Effect may be small because closed channels forget
+  the initial log-derivative. (found: ee97779)
+- [ ] **cc_calculations** `src/potential_scalings.rs:61-71` — possible: setting a PEC scaling
+  inserts a fresh `PecScaling::new(value, type)`, resetting the other scaling types of that
+  configuration to 1 (e.g. a `short_range` grid over a configuration with a fixed `long_range`
+  scaling loses the latter). Lines 64-65 then re-apply the same value. (found: ee97779)
+- [ ] **cc_calculations** `src/calculations/resonances.rs:123-157` — possible: the dependant
+  modifier is applied to `bound_input` only; if it is a calc-input change (e.g. `energy`), the
+  scattering evaluations do not see it. Works only for dependants that change the `System`.
+  (found: ee97779)
 
 ## Style / structure
 
@@ -176,3 +232,45 @@ Remove an entry once it is fixed (mention the fix in the change summary).
   `AiryLogDerivativeStep` is `pub` but internal. The diagonal helpers shared by three
   propagators live in `diabatic_log_derivative.rs`; `multi_channel.rs` would fit better.
   `average_wave_length` in `multi_channel/airy.rs:354` holds a wave vector. (found: 4eeed5f)
+- [ ] **coupled_chan** `src/s_matrix.rs:58-156,158-260` — `from_log_deriv` and `from_ratio`
+  duplicate the open/closed classification, momenta, reduction of `K` to the open–open block,
+  `S` construction and entrance lookup; only the matching functions differ. (found: ee97779)
+- [ ] **coupled_chan** `src/lib.rs:14-22` — `transform`/`transform_rev` duplicate
+  `hilbert_space::Operator::transform`/`transform_rev`. (found: ee97779)
+- [ ] **single_chan** — style: `lenard_jones` misspells Lennard-Jones
+  (`interaction/dispersion.rs:101`); `RedCentrifugal` is `pub` with a private field and no
+  constructor (`interaction.rs:102`); `MorseLongRangeBuilder::build` unwraps `p`, `q`, `r_ref`, so
+  forgetting `set_params` panics without a message (`interaction/morse_long_range.rs:57-60`).
+  (found: ee97779)
+- [ ] **cc_derive** `src/lib.rs` — `cc_problems_path` resolves `cc_system`, not `cc_problems`;
+  `is_nested` discards `parse_nested_meta` errors, so a typo like `#[parameter(nestd)]` is
+  silently treated as a plain field; a missing `cc_system` dependency panics instead of
+  emitting `compile_error!`. (found: ee97779)
+- [ ] **atomic_systems** `src/interactions.rs:340-349` — the `Spline` scaling asserts have swapped
+  messages (the `long_range` check says "short range" and vice versa). (found: ee97779)
+- [ ] **atomic_systems** — style: `operator_mel.rs` closed-form TRAM elements (`percival_coef*`,
+  `*_tram_mel`, `singlet/triplet_projection_uncoupled`) are unused, and `percival_coef` /
+  `percival_coef_tram_mel` duplicate each other; `diatom_operators.rs` repeats the Zeeman/hifi
+  closures per basis with only subsystem selectors changing; `CoupledDiatomBasis::new` warns with
+  `println!` from a library (`diatom_basis.rs:222`); `Analytic` derives `Parameters` without
+  needing it (`interactions.rs:90`); `SpinRotationSpec` builds the spin–spin dipolar + second-order
+  SO curve, so the name does not match. (found: ee97779)
+- [ ] **cc_calculations** — style: `src/calculations/modifications.rs:324-326` builds a `Scalar`
+  and discards it (no-op); the "rebuild `System` after basis change" code appears in
+  `ModifyParam::modify` and twice in `dependence.rs:155,166`; `ParallelExecutor::par_execute`
+  prints per-item errors and always returns `Ok`; `DependenceCalc::run` prints the basis with
+  `println!`; `brent_search`/`bisection_search` share the bracket-update block
+  (`bound_states.rs`); `GridParams::validate_grid` repeats the key lookup per variant
+  (`if let None = …find` instead of `contains_key`); `PesPolarizationScalingMod` repeats the
+  update block for the single and all-configuration cases. (found: ee97779)
+- [ ] **cc_problems** — duplication: `single_chan.rs` re-implements the bound-state search
+  (`BoundStateCalc`, `brent_search`, `bisection_search`, `bound_mismatch`, `bound_wave`,
+  `WaveFunction`) and the boundary/propagator enums of `cc_calculations` for the single-channel
+  `WFunction`; `*_params_search_mods` are identical to `*_params_mods` in both
+  `diatom_in_b_field.rs` and `rotor_atom_in_b_field.rs`; the two B-field problems repeat the
+  same six calc constructors. (found: ee97779)
+- [ ] **coupled_chan_cli** — style: `parse_input` panics (`unwrap`/`panic!`) although callers
+  return `anyhow::Result` (`src/problem.rs:82-96`); `merge` duplicates `merge_inplace`;
+  `ProgramInput` mirrors `ProblemInput` without the worker fields; the `--plugin` argument is
+  unused; `SchemeArgs` field docs both say "input file path" (`src/scheme.rs`); `clebsch-gordan`
+  and `coupled_chan` are declared dependencies but unused. (found: ee97779)

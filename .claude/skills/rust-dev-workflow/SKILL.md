@@ -137,8 +137,11 @@ gaps you covered and anything the tests revealed (new todo entries), not the tes
 The context lives in `.claude/context/`: `workspace.md` plus one `<crate>.md` per crate.
 Format and templates are in `references/context-format.md` — read it before writing.
 
-- Generating from scratch is large: do `workspace.md` first, then crates in dependency order,
-  a few at a time, and let the author review each batch.
+- The context files are Claude's own map of the workspace (what is where, what depends on
+  what), kept so the knowledge survives lost conversation memory. The author knows the code and
+  doesn't need to review them; keep them accurate, current and concise.
+- Generating from scratch: do `workspace.md` first, then crates bottom-up in dependency order,
+  so each crate's dependencies already have context. No review stop between crates is needed.
 - Describe what is actually there (read the code — don't infer from names). Keep entries one
   line each; this is a map for orientation, not a second copy of the docs.
 - On any code change, update the affected crate files in the same task.
