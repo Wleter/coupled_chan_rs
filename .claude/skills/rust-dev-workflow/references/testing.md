@@ -34,6 +34,27 @@ plausible bug (sign, factor, off-by-one, wrong branch, lost precision) would mak
 5. **Regressions.** Every bug fix comes with a test that fails without the fix. Check that it
    does (temporarily revert, or reason it through explicitly in the summary).
 
+## Angular-momentum operators
+
+Operators are composed from `spin_algebra::ops` theorem factors (see "Angular-momentum matrix
+elements" in `SKILL.md`), so test in two layers:
+
+1. **Theorem helpers** (`spin_algebra`): check each factor once against an elementary definition
+   — `proj_z`/`ladder_*`/`dot`, closed-form `⟨l'm|cos θ|l m⟩`, or the operator built in an
+   uncoupled basis and transformed to the coupled basis with Clebsch–Gordan coefficients
+   (`hilbert_space::operator_transform_mel!`).
+2. **Operators** (`atomic_systems`): check assembly (subsystem, rank, selection-rule conditions,
+   prefactors) by
+   - comparing the operator matrix element by element with a reference built in an uncoupled
+     basis spanning the same space, after the Clebsch–Gordan transformation (stronger than
+     comparing spectra, which miss relative signs);
+   - rotational invariance: every scalar operator has the spectrum of each total-M block
+     contained, with multiplicity, in the neighbouring blocks;
+   - physics prefactors against the Cartesian definition (products of `n̂`/`R̂` matrices built in
+     a basis enlarged by one, then truncated) or known analytic eigenvalues.
+
+The references use theorem factors as well, never hand-expanded phase formulas.
+
 ## Tolerances
 
 - Use `cc_math_utils::assert_approx_eq!` (relative error measured against the *first* argument,

@@ -82,9 +82,11 @@ elements), `unit_systems` (`Scalar`, converter, `CODATA_2022`), `cc_qol_utils` (
 - Matrix-element helpers: `dot_coupled` (`s1·s2` in coupled basis),
   `spin_sum_projection_uncoupled` (projector on total spin), `spin_projection_term_coupled`,
   `p1_factor`, `p3_factor`, `spin_phase_factor`.
-- Older closed-form TRAM elements, not used in the workspace: `percival_coef`,
-  `percival_coef_tram_mel`, `singlet/triplet_projection_uncoupled`, `spin_rot_tram_mel`,
-  `aniso_hifi_tram_mel`, `dipole_dipole_tram_mel`.
+- Older hand-expanded TRAM elements (explicit phases and Wigner products), not used in the
+  workspace and not to be used as references: `percival_coef`, `percival_coef_tram_mel`,
+  `singlet/triplet_projection_uncoupled`, `spin_rot_tram_mel`, `aniso_hifi_tram_mel`,
+  `dipole_dipole_tram_mel`; `p1_factor`, `p3_factor`, `spin_phase_factor` serve only them.
+  Current operators are composed from `spin_algebra::ops` theorem factors.
 
 ### `src/interactions.rs`
 - Serde curve components → `coupled_chan` interactions: `C_N` (`d (r_e/r)^n`), `Exp`,

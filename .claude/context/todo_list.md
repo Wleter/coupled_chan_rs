@@ -93,9 +93,11 @@ Remove an entry once it is fixed (mention the fix in the change summary).
 - [ ] **atomic_systems** `src/lib.rs:31` — `HalfI32Scheme` (schema of signed projections) has
   `range(min = 0)`, so the JSON schema rejects negative `projection` values
   (`rotor_atom_basis.rs:82`, `cc_problems` `diatom_in_b_field.rs:77`). (found: ee97779)
-- [ ] **atomic_systems** `src/operator_mel.rs:200` — possible: `dipole_dipole_tram_mel` uses
-  `wigner_3j(n_tot.bra.s, 2, n_tot.bra.s, …)`; the analogous factor in `aniso_hifi_tram_mel` uses
-  `ket.s` as the third argument. The function is currently unused. (found: ee97779)
+- [ ] **atomic_systems** `src/operator_mel.rs:200` — `dipole_dipole_tram_mel` uses
+  `wigner_3j(n_tot.bra.s, 2, n_tot.bra.s, …)` for the Wigner–Eckart factor of `N_tot`, which must
+  be `(N' 2 N; −M' q M)`. Elements with `N' ≠ N` (the dipolar term couples `l` to `l ± 2` and
+  so changes `N`) are wrong; `aniso_hifi_tram_mel` has the correct `ket.s`. The function is
+  currently unused. (found: ee97779)
 - [ ] **cc_calculations** `src/calculations/bound_states.rs:633,669` — `bound_mismatch` and
   `bound_wave` build the inward boundary from `input.boundaries.0`; `boundaries.1` is never
   used. Same in `cc_problems` `single_chan.rs:729-730,761-762`. (found: ee97779)
