@@ -1,4 +1,4 @@
-<!-- synced: b4dcc23 -->
+<!-- synced: 4cdbcd1 -->
 # unit_systems
 
 Physical dimensions, unit conversion and unit-tagged input values. A `Dimension` is a vector of
@@ -10,7 +10,7 @@ through a `UnitRegistry` of named units.
 
 **Depends on (internal):** none (dev: `cc_math_utils`) · **Used by:** `atomic_systems`,
 `cc_calculations`, `cc_problems` (all via the workspace dependency with `au`, `serde`, `schemars`).
-External: `num-rational`, `num-traits`, optional `serde`, `schemars`.
+External: `num-rational`, `num-traits`, `thiserror`, optional `serde`, `schemars`.
 
 **Features:** `au` — `atomic_units` module (re-exported at crate root); `serde` — (de)serialize
 `Scalar`; `schemars` — `JsonSchema` for `Scalar` (implemented inside `atomic_units`, so it is
@@ -43,24 +43,36 @@ Unit-system tables and fundamental constants.
 ### `src/quantities.rs`
 Type-level quantities, unit registry and tagged scalars.
 - `PhysQuantity` (trait) — `dimension()`, `dimension_self(self)`, and
-  `to_unit_system_logic(unit, registry, system)`: factor converting a value in `unit` to `system`
-  (default: registry `to_si` × `system.from_si(dim)`; overridable for quantities without own units).
+  `to_unit_system_logic(unit, registry, system) -> Result<f64, UnitError>`: factor converting a
+  value in `unit` to `system` (default: registry `to_si` × `system.from_si(dim)`; overridable for
+  quantities without own units).
+- Private parsing helpers: `strip_outer_parens`, `split_top_level` (last operator outside
+  parentheses), `parse_exponent` (`n`, `n/m`, optionally parenthesised).
 - `phys_quantity!(Name, DIM)` (macro, exported) — defines a unit struct implementing `PhysQuantity`
   plus `*`/`/` operators.
 - `phys_quantity_ops!(Name)` (macro, exported) — only the `*`/`/` operators producing `Prod`/`Frac`.
 - `phys_quantities` (mod) — `Dimensionless`, `Mass`, `Length`, `Time`, `Charge`, `Energy`, `Action`,
   `MagneticField`, `ElectricField`, `MagneticDipole`, `ElectricDipole`.
 - `Prod<L, R>` / `Frac<L, R>` (structs) — product/quotient quantities; unit strings are split at the
-  last `*` / `/` (left-associative, in the order of the type).
-- `Power<L, N, M = 1>` (struct) — `L^(N/M)`; unit string `"<unit>^N"` or `"<unit>^N/M"`, exponent must
-  match the type exactly. `Inv<L>` (type) = `Power<L, -1>`.
+  last `*` / `/` outside parentheses (left-associative, in the order of the type; a compound right
+  operand needs parentheses, `a/(b/c)`).
+- `Power<L, N, M = 1>` (struct) — `L^(N/M)`; unit string `"<unit>^N"`, `"<unit>^N/M"` or
+  `"<unit>^(N/M)"`; the exponent must equal `N/M` as a fraction. `Inv<L>` (type) = `Power<L, -1>`.
 - `Scalar<Q>` (struct) — `(value, unit name, Q)`; serde as a 2-element array `[value, "unit"]`.
-  - `new`, `in_unit_system(registry, system)` (0.0 short-circuits), `scale`, `is_positive`,
+  - `new`, `try_in_unit_system(registry, system)` / panicking `in_unit_system` (0.0
+    short-circuits without resolving the unit — inputs use `[0.0, ""]`), `scale`, `is_positive`,
     `is_negative`, `is_zero`, `unit_name`. `PartialEq` compares value and unit string literally.
 - `Unit { name, to_si }` (struct) — a named unit and its SI size.
 - `UnitRegistry` (struct) — `TypeId` of quantity → list of `Unit`s; `insert`, `extend`, `get`
-  (panics if none), `get_checked`, `get_unit` (case-insensitive name lookup, panics if missing).
-- `UnitsConverter { registry, target_unit_system }` (struct) — `scalar_value(&Scalar)`.
+  (panics if none), `get_checked`, `try_get_unit` / panicking `get_unit` (case-insensitive name
+  lookup).
+- `UnitsConverter { registry, target_unit_system }` (struct) — `try_scalar_value(&Scalar)` /
+  panicking `scalar_value`.
+
+### `src/error.rs`
+- `UnitError` (enum, `thiserror`, `#[non_exhaustive]`, re-exported at crate root) — `NoUnits`,
+  `UnknownUnit` (lists known names), `Malformed`, `ExponentMismatch`; carries the quantity's
+  `Debug` name and the offending unit substring.
 
 ### `src/atomic_units.rs` (feature `au`)
 - `atomic_units_table(constants)` (const fn) — Hartree atomic units derived from ħ, e, m_e, 4πε0.
@@ -79,9 +91,9 @@ Type-level quantities, unit registry and tagged scalars.
 
 Intended as a general-purpose, standalone units crate. In practice it is shaped around
 `coupled_chan_cli`: the `JsonSchema` impl for `Scalar` lives in `atomic_units` and reads the
-global `UNITS_CONVERTER` (so `schemars` silently requires `au`), unit names are tied to the CLI
-input format, and parsing errors panic instead of returning errors. See the error handling policy
-in `workspace.md` and the related todo entries.
+global `UNITS_CONVERTER` (so `schemars` silently requires `au`) and unit names are tied to the CLI
+input format. Unit resolution follows the error handling policy in `workspace.md` (`try_*` plus
+panicking wrappers), but downstream crates still call the panicking wrappers.
 
 ## Conventions and invariants
 
@@ -92,4 +104,6 @@ in `workspace.md` and the related todo entries.
   (`Prod`, `Frac`, `Power`) are parsed from the string structurally and resolved component-wise.
 - Compound quantities used in input elsewhere: `Inv<Length>`, `Power<Length, -1, 2>`,
   `Power<Length, -3, 2>`.
-- Unit and parse errors panic (no `Result` in the conversion API).
+- Unit and parse errors are `UnitError`s; the non-`try_` methods panic with the error's message.
+- `"au"`, `"Hartree"`, `"bohr"`, `"m_e"`, `"eV"` are derived from `CODATA_2022`/`ATOMIC_UNITS_TABLE`
+  so the atomic units convert to exactly 1; `reduced_planck` is `h / 2π` with exact `h`.

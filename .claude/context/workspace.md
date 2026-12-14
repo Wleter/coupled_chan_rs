@@ -65,7 +65,7 @@ Bottom-up; internal dependencies only (dev-deps in parentheses).
   scratch) supports that. See `cc_matrix_utils.md`.
 - Units: `unit_systems` is a workspace dependency with `au`, `serde`, `schemars` enabled.
 - Errors: `anyhow` in application-level crates; small typed errors in foundations
-  (e.g. `cc_math_utils::RootError`). Overall handling is inconsistent — see "Error handling policy".
+  (e.g. `cc_math_utils::RootError`, `unit_systems::UnitError` via `thiserror`, a workspace dependency). Overall handling is inconsistent — see "Error handling policy".
 - Input: problems/calculations deserialize with `serde` and publish JSON schemas via `schemars`
   (`deny_unknown_fields` is common); `cc_calculations` validates input against the schema.
 - Tests: `#[cfg(test)] mod tests` in the same file; floating-point checks with
