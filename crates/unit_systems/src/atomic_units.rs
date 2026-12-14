@@ -8,6 +8,7 @@ use std::sync::{
     RwLockReadGuard,
 };
 
+use crate::dimension::Dimension;
 use crate::quantities::phys_quantities::*;
 use crate::quantities::{
     Unit,
@@ -48,13 +49,14 @@ pub fn energy_units() -> Vec<Unit> {
     let kelvin = CODATA_2022.boltzmann_constant;
     let hz = TAU * CODATA_2022.reduced_planck;
     let cm_inv = 100.0 * hz * CODATA_2022.speed_of_light;
-    let hartree = 4.359_744_722_206_0e-18;
+    // derived from the same constants as ATOMIC_UNITS_TABLE, so that "au" converts to exactly 1
+    let hartree = ATOMIC_UNITS_TABLE.as_si(Dimension::ENERGY);
 
     vec![
         Unit::new("au", hartree),
         Unit::new("Hartree", hartree),
         Unit::new("Kelvin", kelvin),
-        Unit::new("eV", 1.602_176_634e-19),
+        Unit::new("eV", CODATA_2022.elementary_charge),
         Unit::new("cm_inv", cm_inv),
         Unit::new("Hz", hz),
         Unit::new("kHz", 1e3 * hz),
@@ -65,14 +67,17 @@ pub fn energy_units() -> Vec<Unit> {
 }
 
 pub fn mass_units() -> Vec<Unit> {
-    vec![Unit::new("m_e", 9.109_383_713_9e-31), Unit::new("u", 1.660_539_068_92e-27)]
+    vec![
+        Unit::new("m_e", CODATA_2022.electron_mass),
+        Unit::new("u", 1.660_539_068_92e-27),
+    ]
 }
 
 pub fn length_units() -> Vec<Unit> {
     vec![
         Unit::new("nm", 1e-9),
         Unit::new("pm", 1e-12),
-        Unit::new("bohr", 5.291_772_105_44e-11),
+        Unit::new("bohr", ATOMIC_UNITS_TABLE.length_m),
         Unit::new("Angstrom", 1e-10),
     ]
 }
@@ -93,7 +98,7 @@ pub fn e_field_units() -> Vec<Unit> {
 }
 
 pub fn electric_dipole_units() -> Vec<Unit> {
-    let debye = 1e-21 / 299_792_458.0;
+    let debye = 1e-21 / CODATA_2022.speed_of_light;
 
     vec![Unit::new("D", debye), Unit::new("Debye", debye)]
 }
@@ -200,11 +205,53 @@ mod tests {
         let system = &ATOMIC_UNITS_TABLE;
 
         let energy_cm_inv = Scalar::new(val, Energy, "cm_inv");
-        let energy_hartree = energy_cm_inv.in_unit_system(&registry, &system);
+        let energy_hartree = energy_cm_inv.in_unit_system(&registry, system);
         assert_approx_eq!(energy_hartree, val * 4.5563352529132e-6, 1e-5);
 
         let c6_au = Scalar::new(val, Energy * Power::<_, 6>(Length), "au * bohr^6");
         println!("{c6_au:?}");
-        assert_approx_eq!(val, c6_au.in_unit_system(&registry, &system), 1e-5);
+        assert_approx_eq!(val, c6_au.in_unit_system(&registry, system), 1e-5);
+    }
+
+    #[test]
+    fn test_atomic_units_consistency() {
+        let registry = unit_registry();
+        let system = &ATOMIC_UNITS_TABLE;
+
+        // the atomic units of the registry are the units of the table
+        assert_approx_eq!(Scalar::new(1.0, Energy, "au").in_unit_system(&registry, system), 1.0, 1e-14);
+        assert_approx_eq!(Scalar::new(1.0, Length, "bohr").in_unit_system(&registry, system), 1.0, 1e-14);
+        assert_approx_eq!(Scalar::new(1.0, Mass, "m_e").in_unit_system(&registry, system), 1.0, 1e-14);
+
+        // CODATA 2022 recommended values, https://physics.nist.gov/cuu/Constants/
+        assert_approx_eq!(system.as_si(Dimension::ENERGY), 4.359_744_722_206_0e-18, 1e-9);
+        assert_approx_eq!(system.length_m, 5.291_772_105_44e-11, 1e-9);
+        assert_approx_eq!(system.time_s, 2.418_884_326_585_7e-17, 1e-9);
+        // eV-hartree and kelvin-hartree relationships
+        assert_approx_eq!(
+            Scalar::new(1.0, Energy, "eV").in_unit_system(&registry, system),
+            3.674_932_217_566_5e-2,
+            1e-9
+        );
+        assert_approx_eq!(
+            Scalar::new(1.0, Energy, "Kelvin").in_unit_system(&registry, system),
+            3.166_811_563_455_6e-6,
+            1e-9
+        );
+    }
+
+    #[test]
+    fn test_fractional_power_units() {
+        let registry = unit_registry();
+        let system = &ATOMIC_UNITS_TABLE;
+
+        // the form printed by `Debug` of `Power<Length, -1, 2>` and used in schema names
+        let scalar = Scalar::new(2.0, Power::<_, -1, 2>(Length), "bohr^(-1/2)");
+        assert_approx_eq!(scalar.in_unit_system(&registry, system), 2.0, 1e-14);
+
+        // 1 Angstrom^(-3/2) = (1e-10 / a_0)^(-3/2) bohr^(-3/2)
+        let scalar = Scalar::new(1.0, Power::<_, -3, 2>(Length), "Angstrom^-3/2");
+        let expected = (1e-10 / 5.291_772_105_44e-11f64).powf(-1.5);
+        assert_approx_eq!(scalar.in_unit_system(&registry, system), expected, 1e-9);
     }
 }
