@@ -204,5 +204,45 @@ mod tests {
         assert_eq!(electric_dipole, Dimension::ELECTRIC_DIPOLE);
         let magnetic_dipole = Dimension::ENERGY / Dimension::MAGNETIC_FIELD;
         assert_eq!(magnetic_dipole, Dimension::MAGNETIC_DIPOLE);
+        let action = Dimension::ENERGY * Dimension::TIME;
+        assert_eq!(action, Dimension::ACTION);
+    }
+
+    #[test]
+    fn test_fractional_dimensions() {
+        let half = Ratio8::new(1, 2);
+        let sqrt_energy = Dimension::ENERGY.pow(half);
+        let expected = Dimension::new_fractional(
+            half,
+            Ratio8::from_integer(1),
+            Ratio8::from_integer(-1),
+            Ratio8::from_integer(0),
+            Ratio8::from_integer(0),
+            Ratio8::from_integer(0),
+            Ratio8::from_integer(0),
+        );
+        assert_eq!(sqrt_energy, expected);
+        assert_eq!(sqrt_energy * sqrt_energy, Dimension::ENERGY);
+
+        // wave vector sqrt(M E) / hbar is an inverse length
+        let k = (Dimension::MASS * Dimension::ENERGY).pow(half) / Dimension::ACTION;
+        assert_eq!(k, Dimension::ONE / Dimension::LENGTH);
+
+        // integer and ratio powers agree, including negative ones
+        assert_eq!(
+            Dimension::VELOCITY.pow(-2i8),
+            Dimension::VELOCITY.pow(Ratio8::from_integer(-2))
+        );
+        assert_eq!(Dimension::VELOCITY.pow(-1i8), Dimension::TIME / Dimension::LENGTH);
+        assert_eq!(Dimension::FORCE.pow(0i8), Dimension::DIMENSIONLESS);
+    }
+
+    #[test]
+    fn test_dimension_format() {
+        assert_eq!(Dimension::ENERGY.to_string(), "{[M^1 L^2 t^-2 e^0 T^0 N^0 J^0]}");
+        assert_eq!(
+            format!("{:?}", Dimension::LENGTH.pow(Ratio8::new(-3, 2))),
+            "Dimension {[M^0 L^-3/2 t^0 e^0 T^0 N^0 J^0]}"
+        );
     }
 }

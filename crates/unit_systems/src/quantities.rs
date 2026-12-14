@@ -662,4 +662,122 @@ mod tests {
     fn test_scalar_conversion_panics() {
         Scalar::new(1.0, Length, "km").in_unit_system(&test_registry(), &SI_TABLE);
     }
+
+    #[test]
+    fn test_compound_dimensions() {
+        assert_eq!(Prod::<Energy, Length>::dimension(), Dimension::ENERGY * Dimension::LENGTH);
+        assert_eq!(Frac::<Energy, Length>::dimension(), Dimension::ENERGY / Dimension::LENGTH);
+        assert_eq!(Inv::<Length>::dimension(), Dimension::ONE / Dimension::LENGTH);
+        assert_eq!(Power::<Length, -3, 2>::dimension(), Dimension::LENGTH.pow(Ratio8::new(-3, 2)));
+        // N/M is reduced: Length^(2/4) == Length^(1/2)
+        assert_eq!(Power::<Length, 2, 4>::dimension(), Power::<Length, 1, 2>::dimension());
+    }
+
+    #[test]
+    fn test_quantity_debug_names() {
+        // these names appear in `UnitError` messages and JSON schema names
+        assert_eq!(format!("{:?}", Energy * Power::<_, 6>(Length)), "Energy*Length^6");
+        assert_eq!(format!("{:?}", Energy / Length / Time), "Energy/Length/Time");
+        assert_eq!(format!("{:?}", Power::<_, -1, 2>(Length)), "(Length)^(-1/2)");
+    }
+
+    #[test]
+    fn test_scalar_methods() {
+        let mut scalar = Scalar::new(-2.0, Length, "cm");
+        assert!(scalar.is_negative() && !scalar.is_positive() && !scalar.is_zero());
+        assert_eq!(scalar.unit_name(), "cm");
+
+        scalar.scale(-1.5);
+        assert_eq!(scalar, Scalar::new(3.0, Length, "cm"));
+        assert!(scalar.is_positive());
+        assert_eq!(scalar.clone(), scalar);
+
+        let zero = Scalar::new(-0.0, Length, "cm");
+        assert!(zero.is_zero() && !zero.is_negative() && !zero.is_positive());
+
+        // equality compares unit strings literally, not the units they name
+        assert_ne!(Scalar::new(1.0, Length, "cm"), Scalar::new(1.0, Length, "CM"));
+    }
+
+    #[test]
+    fn test_unit_registry() {
+        let mut registry = test_registry();
+        registry.insert(Length, Unit::new("km", 1e3));
+
+        let names: Vec<_> = registry.get::<Length>().iter().map(|u| u.name).collect();
+        assert_eq!(names, ["m", "cm", "km"]);
+        assert!(registry.get_checked::<Time>().is_none());
+
+        assert_eq!(registry.get_unit::<Length>("Km").to_si, 1e3);
+        assert_eq!(registry.try_get_unit::<Length>("km").map(|u| u.to_si), Ok(1e3));
+        assert!(matches!(registry.try_get_unit::<Time>("s"), Err(UnitError::NoUnits { .. })));
+    }
+
+    #[test]
+    #[should_panic(expected = "No units defined for physical quantity")]
+    fn test_unit_registry_get_panics() {
+        test_registry().get::<Time>();
+    }
+
+    #[test]
+    #[should_panic(expected = "no units registered for quantity Time")]
+    fn test_unit_registry_get_unit_panics() {
+        test_registry().get_unit::<Time>("s");
+    }
+
+    #[test]
+    fn test_units_converter() {
+        // a centimetre-based system: 1 J = 1 kg m^2 / s^2 = 1e4 system units of energy
+        let converter = UnitsConverter {
+            registry: test_registry(),
+            target_unit_system: UnitSystemTable {
+                length_m: 1e-2,
+                ..SI_TABLE
+            },
+        };
+
+        let energy = Scalar::new(2.0, Energy, "J");
+        assert_approx_eq!(converter.scalar_value(&energy), 2e4, 1e-14);
+        // 1 m^-1 = 1e-2 cm^-1
+        let wave_number = Scalar::new(3.0, Inv::<Length>::default(), "m^-1");
+        assert_approx_eq!(converter.scalar_value(&wave_number), 3e-2, 1e-14);
+        // 1 J m^2 = 1e4 * 1e4 system units
+        let c2 = Scalar::new(2.0, Energy * Power::<_, 2>(Length), "J * m^2");
+        assert_approx_eq!(converter.try_scalar_value(&c2).unwrap(), 2e8, 1e-14);
+        // 1 m^(-1/2) = 0.1 cm^(-1/2)
+        let root = Scalar::new(1.0, Power::<_, -1, 2>(Length), "m^(-1/2)");
+        assert_approx_eq!(converter.scalar_value(&root), 0.1, 1e-14);
+
+        assert!(converter.try_scalar_value(&Scalar::new(1.0, Time, "s")).is_err());
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn test_scalar_serde() {
+        // input format: a two-element array `[value, "unit"]`
+        let scalar = Scalar::new(2.5, Length, "cm");
+        assert_eq!(serde_json::to_string(&scalar).unwrap(), r#"[2.5,"cm"]"#);
+
+        let parsed: Scalar<Length> = serde_json::from_str(r#"[2.5, "cm"]"#).unwrap();
+        assert_eq!(parsed, scalar);
+
+        let parsed: Scalar<Power<Length, -1, 2>> = serde_json::from_str(r#"[-1e-3, "cm^(-1/2)"]"#).unwrap();
+        assert_eq!(parsed, Scalar::new(-1e-3, Power::<_, -1, 2>(Length), "cm^(-1/2)"));
+
+        // zero values may leave the unit empty
+        let parsed: Scalar<Energy> = serde_json::from_str(r#"[0, ""]"#).unwrap();
+        assert!(parsed.is_zero());
+        assert_eq!(parsed.unit_name(), "");
+
+        let invalid = [
+            r#"[2.5]"#,
+            r#"[2.5, "cm", 1]"#,
+            r#"["cm", 2.5]"#,
+            r#"2.5"#,
+            r#"{"0": 2.5, "1": "cm"}"#,
+        ];
+        for json in invalid {
+            assert!(serde_json::from_str::<Scalar<Length>>(json).is_err(), "json = {json}");
+        }
+    }
 }

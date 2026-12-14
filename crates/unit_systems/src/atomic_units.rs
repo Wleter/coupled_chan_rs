@@ -193,7 +193,10 @@ mod tests {
     use cc_math_utils::assert_approx_eq;
 
     use super::*;
+    #[cfg(feature = "schemars")]
+    use crate::quantities::Inv;
     use crate::quantities::{
+        PhysQuantity,
         Power,
         Scalar,
     };
@@ -253,5 +256,88 @@ mod tests {
         let scalar = Scalar::new(1.0, Power::<_, -3, 2>(Length), "Angstrom^-3/2");
         let expected = (1e-10 / 5.291_772_105_44e-11f64).powf(-1.5);
         assert_approx_eq!(scalar.in_unit_system(&registry, system), expected, 1e-9);
+    }
+
+    /// Returns the atomic-unit value of one `unit` of `Q`.
+    fn one_in_au<Q: PhysQuantity>(quantity: Q, unit: &str) -> f64 {
+        Scalar::new(1.0, quantity, unit).in_unit_system(&unit_registry(), &ATOMIC_UNITS_TABLE)
+    }
+
+    #[test]
+    fn test_registered_units() {
+        // CODATA 2022 recommended values, https://physics.nist.gov/cuu/Constants/
+        let bohr_m = 5.291_772_105_44e-11;
+        let hartree_hz = 6.579_683_920_499_9e15;
+        let au_magnetic_field_t = 2.350_517_570_77e5;
+        let au_electric_field_v_m = 5.142_206_751_12e11;
+        let au_electric_dipole_c_m = 8.478_353_619_8e-30;
+        let bohr_magneton_au = 0.5;
+        let proton_electron_mass_ratio = 1_836.152_673_426;
+        let atomic_mass_unit_m_e = 1_822.888_486;
+
+        let cases = [
+            (one_in_au(Energy, "Hartree"), 1.0),
+            (one_in_au(Energy, "Hz"), 1.0 / hartree_hz),
+            (one_in_au(Energy, "kHz"), 1e3 / hartree_hz),
+            (one_in_au(Energy, "MHz"), 1e6 / hartree_hz),
+            (one_in_au(Energy, "GHz"), 1e9 / hartree_hz),
+            (one_in_au(Energy, "THz"), 1e12 / hartree_hz),
+            (one_in_au(Mass, "u"), atomic_mass_unit_m_e),
+            (one_in_au(Length, "nm"), 1e-9 / bohr_m),
+            (one_in_au(Length, "pm"), 1e-12 / bohr_m),
+            (one_in_au(Length, "Angstrom"), 1e-10 / bohr_m),
+            (one_in_au(MagneticField, "Tesla"), 1.0 / au_magnetic_field_t),
+            (one_in_au(MagneticField, "Gauss"), 1e-4 / au_magnetic_field_t),
+            (one_in_au(MagneticDipole, "mu_bohr"), bohr_magneton_au),
+            (
+                one_in_au(MagneticDipole, "mu_nuclear"),
+                bohr_magneton_au / proton_electron_mass_ratio,
+            ),
+            (one_in_au(ElectricField, "V/m"), 1.0 / au_electric_field_v_m),
+            (one_in_au(ElectricField, "V/cm"), 1e2 / au_electric_field_v_m),
+            (one_in_au(ElectricField, "kV/cm"), 1e5 / au_electric_field_v_m),
+            // 1 D = 1e-21 / c C m (definition)
+            (
+                one_in_au(ElectricDipole, "Debye"),
+                1e-21 / 299_792_458.0 / au_electric_dipole_c_m,
+            ),
+            (one_in_au(ElectricDipole, "D"), 1e-21 / 299_792_458.0 / au_electric_dipole_c_m),
+        ];
+        for (i, (value, expected)) in cases.into_iter().enumerate() {
+            assert_approx_eq!(value, expected, 1e-9, "case {i}");
+        }
+    }
+
+    #[test]
+    fn test_compound_units_in_au() {
+        // each factor converts independently: K * Angstrom^6 = (K in au) * (Angstrom in au)^6
+        let kelvin_au = 3.166_811_563_455_6e-6;
+        let angstrom_au: f64 = 1e-10 / 5.291_772_105_44e-11;
+        let c6 = Scalar::new(2.0, Energy * Power::<_, 6>(Length), "Kelvin * Angstrom^6");
+        let expected = 2.0 * kelvin_au * angstrom_au.powi(6);
+        assert_approx_eq!(units_converter().scalar_value(&c6), expected, 1e-9);
+
+        // mu_bohr / Gauss is an energy per field over field: (0.5 au) / (1e-4 T in au)
+        let ratio = Scalar::new(1.0, MagneticDipole / MagneticField, "mu_bohr / Gauss");
+        let expected = 0.5 / (1e-4 / 2.350_517_570_77e5);
+        assert_approx_eq!(units_converter().scalar_value(&ratio), expected, 1e-9);
+    }
+
+    #[cfg(feature = "schemars")]
+    #[test]
+    fn test_scalar_schema() {
+        let schema = ::schemars::schema_for!(Scalar<Length>);
+        let units = &schema.get("prefixItems").expect("prefixItems")[1]["enum"];
+        let expected: Vec<_> = length_units().iter().map(|u| u.name).collect();
+        assert_eq!(units.as_array().map(|a| a.len()), Some(expected.len()));
+        for (unit, expected) in units.as_array().unwrap().iter().zip(expected) {
+            assert_eq!(unit.as_str(), Some(expected));
+        }
+
+        // compound quantities have no registered units, so any string is accepted
+        let schema = ::schemars::schema_for!(Scalar<Inv<Length>>);
+        let unit = &schema.get("prefixItems").expect("prefixItems")[1];
+        assert!(unit.get("enum").is_none());
+        assert_eq!(unit["type"].as_str(), Some("string"));
     }
 }
