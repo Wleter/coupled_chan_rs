@@ -20,11 +20,7 @@ pub struct Dimension {
 
 impl std::fmt::Debug for Dimension {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "Dimension {{[M^{} L^{} t^{} e^{} T^{} N^{} J^{}]}}",
-            self.mass, self.length, self.time, self.charge, self.temperature, self.amount, self.luminous_intensity
-        )
+        write!(f, "Dimension {self}")
     }
 }
 
@@ -40,7 +36,8 @@ impl std::fmt::Display for Dimension {
 
 impl Dimension {
     pub const DIMENSIONLESS: Self = Self::new(0, 0, 0, 0, 0, 0, 0);
-    pub const ONE: Self = Self::new(0, 0, 0, 0, 0, 0, 0);
+    /// Alias of [`Self::DIMENSIONLESS`].
+    pub const ONE: Self = Self::DIMENSIONLESS;
 
     pub const MASS: Self = Self::new(1, 0, 0, 0, 0, 0, 0);
     pub const LENGTH: Self = Self::new(0, 1, 0, 0, 0, 0, 0);

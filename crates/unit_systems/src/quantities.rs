@@ -3,10 +3,13 @@ use std::collections::HashMap;
 
 use num_traits::Pow;
 
-use crate::UnitSystemTable;
 use crate::dimension::{
     Dimension,
     Ratio8,
+};
+use crate::{
+    UnitError,
+    UnitSystemTable,
 };
 
 pub trait PhysQuantity: std::fmt::Debug + Default + 'static {
@@ -16,10 +19,17 @@ pub trait PhysQuantity: std::fmt::Debug + Default + 'static {
         Self::dimension()
     }
 
-    /// Logic for converting units to wanted unit system,
-    /// Used for physical quantities, which do not have their own units.
-    /// Consider using [`Prod`], [`Frac`], [`Power`] for such cases:
-    /// `let c6_quantity: Prod<Energy, Power<Length, 6>> = Energy * Power::<_, 6>(Length)`
+    /// Returns the factor converting a value given in `unit` to the unit system `system`.
+    ///
+    /// The default implementation looks `unit` up among the units registered for `Self` in
+    /// `registry`. Override it for quantities without units of their own, typically by
+    /// delegating to a compound quantity ([`Prod`], [`Frac`], [`Power`]), e.g.
+    /// `Energy * Power::<_, 6>(Length)` for a C6 coefficient.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`UnitError`] if `unit` cannot be resolved: no units are registered for the
+    /// quantity, the name is unknown, or a compound unit string is malformed.
     ///
     /// # Examples
     ///
@@ -32,6 +42,7 @@ pub trait PhysQuantity: std::fmt::Debug + Default + 'static {
     ///     phys_quantities,
     /// };
     /// use unit_systems::{
+    ///     UnitError,
     ///     UnitSystemTable,
     ///     phys_quantity,
     ///     phys_quantity_ops,
@@ -51,7 +62,7 @@ pub trait PhysQuantity: std::fmt::Debug + Default + 'static {
     ///         unit: impl AsRef<str>,
     ///         registry: &UnitRegistry,
     ///         system: &UnitSystemTable,
-    ///     ) -> f64 {
+    ///     ) -> Result<f64, UnitError> {
     ///         // treat electric field as voltage / length, when converting to unit_system
     ///         Frac::<Voltage, phys_quantities::Length>::to_unit_system_logic(unit, registry, system)
     ///     }
@@ -59,13 +70,14 @@ pub trait PhysQuantity: std::fmt::Debug + Default + 'static {
     ///
     /// phys_quantity_ops!(ElectricField);
     /// ```
-    fn to_unit_system_logic(unit: impl AsRef<str>, registry: &UnitRegistry, system: &UnitSystemTable) -> f64 {
-        let dim = Self::dimension();
-        let from_si = system.from_si(dim);
+    fn to_unit_system_logic(
+        unit: impl AsRef<str>,
+        registry: &UnitRegistry,
+        system: &UnitSystemTable,
+    ) -> Result<f64, UnitError> {
+        let to_si = registry.try_get_unit::<Self>(unit.as_ref())?.to_si;
 
-        let to_si = registry.get_unit::<Self>(unit.as_ref()).to_si;
-
-        to_si * from_si
+        Ok(to_si * system.from_si(Self::dimension()))
     }
 }
 
@@ -122,7 +134,89 @@ pub mod phys_quantities {
     phys_quantity!(ElectricDipole, Dimension::ELECTRIC_DIPOLE);
 }
 
-const COMPOUND_ERROR_MSG: &str = "Expected unit of type: \"A * B^n / C^(n/m)\" in order specified by the quantity";
+fn quantity_name<Q: PhysQuantity>() -> String {
+    format!("{:?}", Q::default())
+}
+
+fn malformed<Q: PhysQuantity>(unit: &str) -> UnitError {
+    UnitError::Malformed {
+        quantity: quantity_name::<Q>(),
+        unit: unit.to_owned(),
+        expected: "a unit of the form \"A * B^n / C^(n/m)\" in the order of the quantity type",
+    }
+}
+
+/// Returns whether the parentheses in `unit` are balanced, with no `)` closing more than was
+/// opened at any point.
+fn parens_balanced(unit: &str) -> bool {
+    let mut depth = 0i32;
+    for c in unit.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        if depth < 0 {
+            return false;
+        }
+    }
+
+    depth == 0
+}
+
+/// Trims whitespace and every pair of parentheses that encloses the whole of `unit`.
+///
+/// `"(a)*(b)"` is returned unchanged: its first and last parentheses belong to different pairs,
+/// which shows up as `"a)*(b"` being unbalanced.
+fn strip_outer_parens(unit: &str) -> &str {
+    let mut unit = unit.trim();
+    while let Some(inner) = unit.strip_prefix('(').and_then(|u| u.strip_suffix(')'))
+        && parens_balanced(inner)
+    {
+        unit = inner.trim();
+    }
+
+    unit
+}
+
+/// Splits `unit` at the last occurrence of `op` outside parentheses.
+///
+/// The last occurrence is used so that `a * b * c` splits into `a * b` and `c`, matching the
+/// left-associative nesting `Prod<Prod<A, B>, C>` produced by `A * B * C`. Returns `None` if
+/// there is no such occurrence or the parentheses are unbalanced.
+fn split_top_level(unit: &str, op: char) -> Option<(&str, &str)> {
+    if !parens_balanced(unit) {
+        return None;
+    }
+
+    let mut depth = 0;
+    let mut split = None;
+    for (i, c) in unit.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            c if c == op && depth == 0 => split = Some(i),
+            _ => {}
+        }
+    }
+
+    split.map(|i| (&unit[..i], &unit[i + op.len_utf8()..]))
+}
+
+/// Parses an exponent written as `n`, `n/m`, `(n)` or `(n/m)`.
+fn parse_exponent(exponent: &str) -> Option<Ratio8> {
+    let exponent = strip_outer_parens(exponent);
+
+    match exponent.split_once('/') {
+        Some((n, m)) => {
+            let n = n.trim().parse::<i8>().ok()?;
+            let m = m.trim().parse::<i8>().ok()?;
+
+            (m != 0).then(|| Ratio8::new(n, m))
+        }
+        None => exponent.parse::<i8>().ok().map(Ratio8::from_integer),
+    }
+}
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub struct Prod<L: PhysQuantity, R: PhysQuantity>(pub L, pub R);
@@ -138,15 +232,17 @@ impl<L: PhysQuantity, R: PhysQuantity> PhysQuantity for Prod<L, R> {
         L::dimension() * R::dimension()
     }
 
-    // Relies on associativity rule a * b / c == (a * b) / c
-    fn to_unit_system_logic(unit: impl AsRef<str>, registry: &UnitRegistry, system: &UnitSystemTable) -> f64 {
-        let unit = unit.as_ref().trim_matches(['(', ')', ' ']);
+    /// Splits `unit` at its last `*` outside parentheses into the units of `L` and `R`.
+    fn to_unit_system_logic(
+        unit: impl AsRef<str>,
+        registry: &UnitRegistry,
+        system: &UnitSystemTable,
+    ) -> Result<f64, UnitError> {
+        let unit = unit.as_ref();
+        let (a, b) = split_top_level(strip_outer_parens(unit), '*').ok_or_else(|| malformed::<Self>(unit))?;
 
-        if let Some((a, b)) = unit.rsplit_once("*") {
-            L::to_unit_system_logic(a, registry, system) * R::to_unit_system_logic(b, registry, system)
-        } else {
-            panic!("{COMPOUND_ERROR_MSG} {:?}", Self::default())
-        }
+        Ok(L::to_unit_system_logic(strip_outer_parens(a), registry, system)?
+            * R::to_unit_system_logic(strip_outer_parens(b), registry, system)?)
     }
 }
 
@@ -180,15 +276,18 @@ impl<L: PhysQuantity, R: PhysQuantity> PhysQuantity for Frac<L, R> {
         L::dimension() / R::dimension()
     }
 
-    // Relies on associativity rule a * b / c == (a * b) / c
-    fn to_unit_system_logic(unit: impl AsRef<str>, registry: &UnitRegistry, system: &UnitSystemTable) -> f64 {
-        let unit = unit.as_ref().trim_matches(['(', ')', ' ']);
+    /// Splits `unit` at its last `/` outside parentheses into the units of `L` and `R`, so
+    /// `a / b / c` is `(a / b) / c`; a compound denominator must be parenthesised, `a / (b / c)`.
+    fn to_unit_system_logic(
+        unit: impl AsRef<str>,
+        registry: &UnitRegistry,
+        system: &UnitSystemTable,
+    ) -> Result<f64, UnitError> {
+        let unit = unit.as_ref();
+        let (a, b) = split_top_level(strip_outer_parens(unit), '/').ok_or_else(|| malformed::<Self>(unit))?;
 
-        if let Some((a, b)) = unit.rsplit_once("/") {
-            L::to_unit_system_logic(a, registry, system) / R::to_unit_system_logic(b, registry, system)
-        } else {
-            panic!("{COMPOUND_ERROR_MSG} {:?}", Self::default())
-        }
+        Ok(L::to_unit_system_logic(strip_outer_parens(a), registry, system)?
+            / R::to_unit_system_logic(strip_outer_parens(b), registry, system)?)
     }
 }
 
@@ -228,32 +327,27 @@ impl<L: PhysQuantity, const N: i8, const M: i8> PhysQuantity for Power<L, N, M> 
         L::dimension().pow(Ratio8::new(N, M))
     }
 
-    /// Relies on associativity rule a * b ^ c == (a * b)^c
-    fn to_unit_system_logic(unit: impl AsRef<str>, registry: &UnitRegistry, system: &UnitSystemTable) -> f64 {
-        let unit = unit.as_ref().trim_matches(['(', ')', ' ']);
+    /// Splits `unit` at its last `^` outside parentheses into the unit of `L` and an exponent
+    /// `n`, `n/m`, `(n)` or `(n/m)`, which must equal `N/M` as a fraction (`2/4` matches
+    /// `1/2`). Everything left of that `^` is the unit of `L`.
+    fn to_unit_system_logic(
+        unit: impl AsRef<str>,
+        registry: &UnitRegistry,
+        system: &UnitSystemTable,
+    ) -> Result<f64, UnitError> {
+        let unit = unit.as_ref();
+        let (base, exponent) = split_top_level(strip_outer_parens(unit), '^').ok_or_else(|| malformed::<Self>(unit))?;
+        let found = parse_exponent(exponent).ok_or_else(|| malformed::<Self>(unit))?;
 
-        if let Some((a, n)) = unit.rsplit_once("^") {
-            if let Some(i) = n.find("/") {
-                let (n, m) = n.split_at(i);
-                let n = n
-                    .parse::<i8>()
-                    .unwrap_or_else(|_| panic!("{COMPOUND_ERROR_MSG} {:?}", Self::default()));
-                let m = m[1..]
-                    .parse::<i8>()
-                    .unwrap_or_else(|_| panic!("{COMPOUND_ERROR_MSG} {:?}", Self::default()));
-                assert_eq!(n, N, "{COMPOUND_ERROR_MSG} {:?}", Self::default());
-                assert_eq!(m, M, "{COMPOUND_ERROR_MSG} {:?}", Self::default());
-            } else {
-                let n = n
-                    .parse::<i8>()
-                    .unwrap_or_else(|_| panic!("{COMPOUND_ERROR_MSG} {:?}", Self::default()));
-                assert_eq!(n, N, "{COMPOUND_ERROR_MSG} {:?}", Self::default());
-            }
-
-            L::to_unit_system_logic(a, registry, system).powf(N as f64 / M as f64)
-        } else {
-            panic!("{COMPOUND_ERROR_MSG} {:?}", Self::default())
+        if found != Ratio8::new(N, M) {
+            return Err(UnitError::ExponentMismatch {
+                quantity: quantity_name::<Self>(),
+                unit: unit.to_owned(),
+                found,
+            });
         }
+
+        Ok(L::to_unit_system_logic(strip_outer_parens(base), registry, system)?.powf(N as f64 / M as f64))
     }
 }
 
@@ -294,12 +388,33 @@ impl<Q: PhysQuantity> Scalar<Q> {
         Self(value, unit.as_ref().into(), quantity)
     }
 
-    pub fn in_unit_system(&self, registry: &UnitRegistry, system: &UnitSystemTable) -> f64 {
+    /// Returns the value converted to the unit system `system`.
+    ///
+    /// A zero value converts to `0.0` without resolving the unit, so the unit of a zero may be
+    /// left empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`UnitError`] if the value is nonzero and its unit cannot be resolved by
+    /// [`PhysQuantity::to_unit_system_logic`].
+    pub fn try_in_unit_system(&self, registry: &UnitRegistry, system: &UnitSystemTable) -> Result<f64, UnitError> {
         if self.0 == 0.0 {
-            return 0.0;
+            return Ok(0.0);
         }
 
-        self.0 * Q::to_unit_system_logic(&self.1, registry, system)
+        Ok(self.0 * Q::to_unit_system_logic(&self.1, registry, system)?)
+    }
+
+    /// Returns the value converted to the unit system `system`.
+    ///
+    /// Panicking version of [`Self::try_in_unit_system`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if the value is nonzero and its unit cannot be resolved.
+    pub fn in_unit_system(&self, registry: &UnitRegistry, system: &UnitSystemTable) -> f64 {
+        self.try_in_unit_system(registry, system)
+            .unwrap_or_else(|err| panic!("{err}"))
     }
 
     pub fn scale(&mut self, scaling: f64) {
@@ -340,21 +455,11 @@ pub struct UnitRegistry(HashMap<TypeId, Vec<Unit>>);
 
 impl UnitRegistry {
     pub fn insert<Q: PhysQuantity + 'static>(&mut self, _quantity: Q, unit: Unit) {
-        let id = TypeId::of::<Q>();
-        if let Some(v) = self.0.get_mut(&id) {
-            v.push(unit);
-        } else {
-            self.0.insert(id, vec![unit]);
-        }
+        self.0.entry(TypeId::of::<Q>()).or_default().push(unit);
     }
 
     pub fn extend<Q: PhysQuantity + 'static>(&mut self, _quantity: Q, units: &[Unit]) {
-        let id = TypeId::of::<Q>();
-        if let Some(v) = self.0.get_mut(&id) {
-            v.extend_from_slice(units);
-        } else {
-            self.0.insert(id, units.to_owned());
-        }
+        self.0.entry(TypeId::of::<Q>()).or_default().extend_from_slice(units);
     }
 
     pub fn get<Q: PhysQuantity + 'static>(&self) -> &[Unit] {
@@ -367,12 +472,39 @@ impl UnitRegistry {
         self.0.get(&TypeId::of::<Q>()).map(|x| x.as_ref())
     }
 
-    pub fn get_unit<Q: PhysQuantity + 'static>(&self, name: &str) -> Unit {
-        *self
-            .get::<Q>()
+    /// Returns the unit of `Q` named `name`, compared case-insensitively and ignoring surrounding
+    /// whitespace.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnitError::NoUnits`] if no units are registered for `Q`, and
+    /// [`UnitError::UnknownUnit`] if none of them is named `name`.
+    pub fn try_get_unit<Q: PhysQuantity + 'static>(&self, name: &str) -> Result<Unit, UnitError> {
+        let units = self.get_checked::<Q>().ok_or_else(|| UnitError::NoUnits {
+            quantity: quantity_name::<Q>(),
+        })?;
+
+        let lowercase = name.trim().to_lowercase();
+        units
             .iter()
-            .find(|&x| x.name.trim().to_lowercase() == name.trim().to_lowercase())
-            .unwrap_or_else(|| panic!("Could not find unit {name} in UnitRegistry"))
+            .find(|x| x.name.trim().to_lowercase() == lowercase)
+            .copied()
+            .ok_or_else(|| UnitError::UnknownUnit {
+                quantity: quantity_name::<Q>(),
+                unit: name.to_owned(),
+                known: units.iter().map(|x| x.name).collect(),
+            })
+    }
+
+    /// Returns the unit of `Q` named `name`.
+    ///
+    /// Panicking version of [`Self::try_get_unit`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if no units are registered for `Q` or none of them is named `name`.
+    pub fn get_unit<Q: PhysQuantity + 'static>(&self, name: &str) -> Unit {
+        self.try_get_unit::<Q>(name).unwrap_or_else(|err| panic!("{err}"))
     }
 }
 
@@ -382,6 +514,23 @@ pub struct UnitsConverter {
 }
 
 impl UnitsConverter {
+    /// Returns the value of `scalar` in the target unit system.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`UnitError`] if the unit of `scalar` cannot be resolved, see
+    /// [`Scalar::try_in_unit_system`].
+    pub fn try_scalar_value<Q: PhysQuantity>(&self, scalar: &Scalar<Q>) -> Result<f64, UnitError> {
+        scalar.try_in_unit_system(&self.registry, &self.target_unit_system)
+    }
+
+    /// Returns the value of `scalar` in the target unit system.
+    ///
+    /// Panicking version of [`Self::try_scalar_value`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if the unit of `scalar` cannot be resolved.
     pub fn scalar_value<Q: PhysQuantity>(&self, scalar: &Scalar<Q>) -> f64 {
         scalar.in_unit_system(&self.registry, &self.target_unit_system)
     }
@@ -392,9 +541,125 @@ mod tests {
     use super::phys_quantities::*;
     use super::*;
 
+    use cc_math_utils::assert_approx_eq;
+
+    use crate::SI_TABLE;
+
+    /// Registry with `J` for energy and `m`, `cm` for length; time has no units.
+    fn test_registry() -> UnitRegistry {
+        let mut registry = UnitRegistry::default();
+        registry.insert(Energy, Unit::new("J", 1.0));
+        registry.extend(Length, &[Unit::new("m", 1.0), Unit::new("cm", 1e-2)]);
+
+        registry
+    }
+
+    fn convert<Q: PhysQuantity>(unit: &str) -> Result<f64, UnitError> {
+        Q::to_unit_system_logic(unit, &test_registry(), &SI_TABLE)
+    }
+
     #[test]
     pub fn test_quantities() {
         let k_vector = Power::<_, 1, 2>(Mass * Energy / Power::<_, 2>(Action));
         assert_eq!(k_vector.dimension_self(), Dimension::ONE / Dimension::LENGTH);
+    }
+
+    #[test]
+    fn test_registered_units() {
+        assert_approx_eq!(convert::<Length>("cm").unwrap(), 1e-2, 1e-15);
+        assert_approx_eq!(convert::<Length>("  CM ").unwrap(), 1e-2, 1e-15);
+    }
+
+    #[test]
+    fn test_compound_units() {
+        // 1 J cm^2 = 1e-4 J m^2
+        assert_approx_eq!(convert::<Prod<Energy, Power<Length, 2>>>("J * cm^2").unwrap(), 1e-4, 1e-14);
+        // 1 J / (cm / m) = 100 J
+        assert_approx_eq!(
+            convert::<Frac<Energy, Frac<Length, Length>>>("J/(cm/m)").unwrap(),
+            100.0,
+            1e-14
+        );
+        // 1 J m / cm = 100 J
+        assert_approx_eq!(convert::<Frac<Prod<Energy, Length>, Length>>("J*m/cm").unwrap(), 100.0, 1e-14);
+        assert_approx_eq!(convert::<Inv<Length>>("cm^-1").unwrap(), 100.0, 1e-14);
+
+        // 1 cm^(-1/2) = (1e-2)^(-1/2) m^(-1/2) = 10 m^(-1/2)
+        for unit in ["cm^(-1/2)", "cm^-1/2", "(cm)^(-1/2)", "cm ^ ( -1 / 2 )", "cm^-2/4"] {
+            assert_approx_eq!(convert::<Power<Length, -1, 2>>(unit).unwrap(), 10.0, 1e-14, "unit = {unit}");
+        }
+        assert_approx_eq!(
+            convert::<Prod<Energy, Power<Length, -1, 2>>>("J * cm^(-1/2)").unwrap(),
+            10.0,
+            1e-14
+        );
+        assert_approx_eq!(
+            convert::<Prod<Energy, Power<Length, -1, 2>>>("(J) * (cm^(-1/2))").unwrap(),
+            10.0,
+            1e-14
+        );
+    }
+
+    #[test]
+    fn test_unit_errors() {
+        assert_eq!(
+            convert::<Time>("s"),
+            Err(UnitError::NoUnits {
+                quantity: "Time".to_owned()
+            })
+        );
+        assert_eq!(
+            convert::<Prod<Energy, Power<Length, 2>>>("J * cmm^2"),
+            Err(UnitError::UnknownUnit {
+                quantity: "Length".to_owned(),
+                unit: "cmm".to_owned(),
+                known: vec!["m", "cm"],
+            })
+        );
+        assert_eq!(
+            convert::<Power<Length, 2>>("cm^3"),
+            Err(UnitError::ExponentMismatch {
+                quantity: "Length^2".to_owned(),
+                unit: "cm^3".to_owned(),
+                found: Ratio8::from_integer(3),
+            })
+        );
+
+        let malformed = [
+            "J cm^2",    // missing `*`
+            "(J * cm^2", // unbalanced parentheses
+            "J * cm^x",  // exponent is not a number
+            "J * cm^1/0",
+        ];
+        for unit in malformed {
+            assert!(
+                matches!(
+                    convert::<Prod<Energy, Power<Length, 2>>>(unit),
+                    Err(UnitError::Malformed { .. })
+                ),
+                "unit = {unit}"
+            );
+        }
+        // without parentheses the last `/` splits "J/cm" from "m"
+        assert!(convert::<Frac<Energy, Frac<Length, Length>>>("J/cm/m").is_err());
+    }
+
+    #[test]
+    fn test_scalar_conversion() {
+        let registry = test_registry();
+
+        assert_eq!(Scalar::new(0.0, Energy, "").try_in_unit_system(&registry, &SI_TABLE), Ok(0.0));
+        assert!(Scalar::new(1.0, Energy, "").try_in_unit_system(&registry, &SI_TABLE).is_err());
+        assert_approx_eq!(
+            Scalar::new(3.0, Length, "cm").in_unit_system(&registry, &SI_TABLE),
+            3e-2,
+            1e-15
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "unknown unit \"km\" for quantity Length")]
+    fn test_scalar_conversion_panics() {
+        Scalar::new(1.0, Length, "km").in_unit_system(&test_registry(), &SI_TABLE);
     }
 }

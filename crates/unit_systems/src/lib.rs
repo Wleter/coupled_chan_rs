@@ -7,6 +7,8 @@ use crate::dimension::{
 pub mod atomic_units;
 pub mod dimension;
 pub mod quantities;
+mod error;
+pub use error::UnitError;
 #[cfg(feature = "au")]
 pub use atomic_units::*;
 
@@ -14,29 +16,31 @@ pub fn pow_ratio(value: f64, exp: Ratio8) -> f64 {
     value.powf(*exp.numer() as f64 / *exp.denom() as f64)
 }
 
+/// A unit system, defined by the SI size of each of its base units.
+///
+/// For atomic units, `mass_kg` is the electron mass in kilograms and `length_m` the Bohr radius
+/// in meters.
 #[derive(Clone, Copy, Debug)]
-/// Unit system definition through conversion
-/// table to the SI unit system
 pub struct UnitSystemTable {
-    /// mass of 1 kilogram
+    /// Base unit of mass, in kilograms.
     pub mass_kg: f64,
 
-    /// length of 1 meter
+    /// Base unit of length, in meters.
     pub length_m: f64,
 
-    /// time of 1 second
+    /// Base unit of time, in seconds.
     pub time_s: f64,
 
-    /// Charge of 1 Coulomb
+    /// Base unit of charge, in coulombs.
     pub charge_c: f64,
 
-    /// Temperature of 1 Kelvin
+    /// Base unit of temperature, in kelvins.
     pub temperature_k: f64,
 
-    /// Amount of 1 mol of matter
+    /// Base unit of amount of substance, in moles.
     pub amount_mol: f64,
 
-    /// Luminous-intensity of 1 Candela.
+    /// Base unit of luminous intensity, in candelas.
     pub luminous_intensity_cd: f64,
 }
 
@@ -59,15 +63,7 @@ impl UnitSystemTable {
 impl Default for UnitSystemTable {
     /// Default conversion from SI to SI
     fn default() -> Self {
-        Self {
-            mass_kg: 1.,
-            length_m: 1.,
-            time_s: 1.,
-            charge_c: 1.,
-            temperature_k: 1.,
-            amount_mol: 1.,
-            luminous_intensity_cd: 1.,
-        }
+        SI_TABLE
     }
 }
 
@@ -94,7 +90,7 @@ pub struct FundamentalConstantsSI {
 
 pub const CODATA_2022: FundamentalConstantsSI = FundamentalConstantsSI {
     speed_of_light: 299_792_458.0,
-    reduced_planck: 1.054_571_817e-34,
+    reduced_planck: 6.626_070_15e-34 / std::f64::consts::TAU,
     elementary_charge: 1.602_176_634e-19,
     electron_mass: 9.109_383_713_9e-31,
     electric_vacuum_permittivity: 8.854_187_818_8e-12,

@@ -329,7 +329,9 @@ pub fn scalar_from_f64_inplace<Q: PhysQuantity>(out: &mut Scalar<Q>, value: f64)
     // first unit encountered
 
     let unit = out.unit_name();
-    let value_in_unit = value / Q::to_unit_system_logic(unit, &converter.registry, &converter.target_unit_system);
+    let conversion = Q::to_unit_system_logic(unit, &converter.registry, &converter.target_unit_system)
+        .unwrap_or_else(|err| panic!("{err}"));
+    let value_in_unit = value / conversion;
 
     *out = Scalar::new(value_in_unit, Q::default(), unit);
 }
