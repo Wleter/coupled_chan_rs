@@ -13,17 +13,7 @@ Remove an entry once it is fixed (mention the fix in the change summary).
   assignment, no return), so it does nothing. A scalar whose unit is `""` (allowed for zero inputs,
   e.g. `energy: [0.0, ""]`) then panics on the unit lookup once a nonzero value is set. Probably
   meant `*out = …; return;`, but that still leaves `""` units for nonzero values. (found: 4cdbcd1)
-- [ ] **cc_matrix_utils** `src/faer.rs:240-265` — `inverse_lblt_inplace_nodes` miscounts negative
-  eigenvalues. faer stores a 2×2 block at `k` as `subdiag[k] = b`, `subdiag[k+1] = 0`, but the
-  `else if block` branch uses the current `s` (= 0), not `b`. The second diagonal entry is counted
-  both by `s == 0 && d < 0` and by the block test. `block` is never reset, so every later entry goes
-  through the block branch with a stale `a`. Currently unused, but `pub`. (found: 3eb8131)
-- [ ] **cc_matrix_utils** `src/faer.rs:117-120,149-152,201-204` — possible unsoundness: an
-  `&mut [usize]` is built with `from_raw_parts_mut` over uninitialised `MaybeUninit<usize>` memory.
-  A reference to uninitialised integers is UB under current rules, even if faer only writes to it.
-  `stack.make_raw::<usize>(dim)` (dyn-stack 0.13, `Pod`) gives an initialised slice without
-  `unsafe`. (found: 3eb8131)
-- [ ] **cc_matrix_utils** `src/faer.rs:283,312` — possible numerical issue: the propagators invert
+- [ ] **cc_matrix_utils** `src/faer.rs` (`inverse_ldlt_inplace_nodes`) — possible numerical issue: the propagators invert
   symmetric *indefinite* matrices (open and closed channels) with unpivoted LDLᵀ. Without
   pivoting, LDLᵀ is not backward-stable for indefinite matrices, and a (near-)zero pivot panics.
   Pivoted LBLᵀ exists but is unused because it was not faster. To confirm: compare
@@ -141,16 +131,9 @@ Remove an entry once it is fixed (mention the fix in the change summary).
 - [ ] **unit_systems** `src/atomic_units.rs:119` — possible: `UNITS_CONVERTER` is wrapped in
   `RwLock` but nothing in the workspace writes to it; if runtime switching of the target system
   is not planned, a plain `LazyLock<UnitsConverter>` avoids lock handling. (found: b4dcc23)
-- [ ] **cc_matrix_utils** `src/faer.rs:136-335` — `inverse_lblt_inplace`/`_nodes` and
-  `inverse_ldlt_inplace`/`_nodes` are near-copies (only the node count differs), and the
-  "copy lower to upper triangle" loop appears four times. Each `_nodes` variant could call a shared
-  factor+inverse helper. (found: 3eb8131)
-- [ ] **cc_matrix_utils** `src/faer.rs:284,313,340,44` — failed factorisations/EVDs panic. The
-  messages are inconsistent (one drops the faer error, `self_adjoint_evd_inplace` uses bare
-  `unwrap`). Under the proposed policy these are numerical outcomes and would return `Result`.
-  (found: 3eb8131)
-- [ ] **cc_matrix_utils** `src/faer.rs:50-60` — `get_ldlt_inverse_buffer` reserves `2 * size`
-  `usize` for permutations that LDLᵀ never uses; harmless over-allocation. (found: 3eb8131)
+- [ ] **cc_matrix_utils** `src/faer.rs` — failed LDLᵀ factorisations and EVDs panic (with the
+  faer error and the matrix in the message). Under the proposed policy these are numerical
+  outcomes and would return `Result`; changing that breaks the API. (found: 3eb8131)
 - [ ] **cc_matrix_utils** — `nalgebra`/`ndarray` modules are never enabled by any crate and there
   are no tests, so they are only compiled with `--all-features`. Consider a CI/`cargo hack` check
   until the backend-trait design is settled. (found: 3eb8131)

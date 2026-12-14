@@ -1,4 +1,4 @@
-<!-- synced: 3eb8131 -->
+<!-- synced: f9c761a -->
 # cc_matrix_utils
 
 Foundation crate for dense linear algebra. Holds two minimal backend traits (`MatrixLike`,
@@ -17,7 +17,9 @@ propagators), `coupled_chan` (`diagonalize` in `coupling.rs`).
 the module with the same name. `cc_propagator` and `coupled_chan` enable `faer`. `nalgebra` and
 `ndarray` can only be enabled through `hilbert_space`'s features of the same name, and no crate in
 the workspace enables those, so these modules are only compiled with
-`cargo check -p cc_matrix_utils --all-features`. That build passes. The crate has no tests.
+`cargo check -p cc_matrix_utils --all-features`. That build passes. Tests (dev-dep
+`cc_math_utils`) cover the faer routines only: inverses checked as `A · A⁻¹ ≈ I`, node counts and
+EVDs against matrices `Q diag(λ) Qᵀ` with known eigenvalues.
 
 ## Files
 
@@ -39,16 +41,19 @@ built on faer's low-level API (`linalg::cholesky`, `linalg::lu`, `linalg::evd`, 
   dimension `size`.
 - `get_self_adjoint_evd_buffer(size)` (fn) — `MemBuffer` for `self_adjoint_evd_inplace` with
   eigenvectors.
-- `inverse_ldlt_inplace(mat, out, buffer)` (fn) — `out = mat⁻¹` for symmetric `mat` through
-  unpivoted LDLᵀ. Copies the lower triangle of the result to the upper one. Panics if the
-  factorisation fails. This is the variant the propagators use.
-- `inverse_ldlt_inplace_nodes(..) -> u64` (fn) — same, and also returns the number of negative
-  entries of `D`. By Sylvester's law of inertia this is the number of negative eigenvalues of
-  `mat`, which the propagators use for node counting.
-- `inverse_lblt_inplace(mat, out, buffer)` (fn) — symmetric inverse through Bunch–Kaufman LBLᵀ
-  (pivoted, 1×1/2×2 blocks). Unused. Its doc comment says it was not observed to be faster.
-- `inverse_lblt_inplace_nodes(..) -> u64` (fn) — LBLᵀ inverse plus a negative-eigenvalue count
-  from the block diagonal. Unused; see todo list (the count is wrong).
+- `inverse_ldlt_inplace_nodes(mat, out, buffer) -> u64` (fn) — `out = mat⁻¹` for symmetric `mat`
+  through unpivoted LDLᵀ, returning the number of negative entries of `D`. By Sylvester's law of
+  inertia this is the number of negative eigenvalues of `mat`, which the propagators use for node
+  counting. Panics if the factorisation fails.
+- `inverse_ldlt_inplace(mat, out, buffer)` (fn) — same, discarding the count. This is the variant
+  the propagators use.
+- `inverse_lblt_inplace_nodes(..) -> u64` (fn) — symmetric inverse through Bunch–Kaufman LBLᵀ
+  (pivoted, 1×1/2×2 blocks) plus the negative-eigenvalue count of the block diagonal
+  (`lblt_negative_count`). Unused.
+- `inverse_lblt_inplace(..)` (fn) — same, discarding the count. Unused. Its doc comment says it
+  was not observed to be faster than LDLᵀ.
+- Private: `lblt_negative_count(diag, sub_diag)` (inertia of faer's block-diagonal storage),
+  `copy_lower_to_upper(mat)`.
 - `inverse_lu_inplace(mat, out, buffer)` (fn) — general inverse through partial-pivoting LU.
   Asserts `mat` is square. Unused.
 - `self_adjoint_evd_inplace(mat, s, u, buffer)` (fn) — symmetric EVD into the caller's
@@ -80,3 +85,7 @@ built on faer's low-level API (`linalg::cholesky`, `linalg::lu`, `linalg::evd`, 
 - Errors: failed factorisations/EVDs panic. Under the proposed error-handling policy
   (`workspace.md`) these failures are numerical outcomes, so they would return `Result`.
 - `mat` and `out` must not alias. The signatures (`MatRef` + `MatMut`) enforce this.
+- Scratch from the buffer: float temporaries that are fully written before being read use
+  `temp_mat_uninit`; anything faer may leave partly unwritten (LBLᵀ `sub_diag`) is
+  `temp_mat_zeroed`; permutation index arrays use `stack.make_with(dim, |_| 0)`, as faer does
+  internally. No `slice::from_raw_parts_mut` over uninitialised memory.
