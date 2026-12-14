@@ -322,7 +322,8 @@ where
 
 pub fn scalar_from_f64_inplace<Q: PhysQuantity>(out: &mut Scalar<Q>, value: f64) {
     if value == 0.0 {
-        Scalar::new(0.0, Q::default(), "");
+        *out = Scalar::new(0.0, Q::default(), "");
+        return
     }
 
     let converter = atomic_units::units_converter();
