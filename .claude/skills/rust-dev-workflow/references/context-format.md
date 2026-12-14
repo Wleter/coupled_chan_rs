@@ -16,7 +16,8 @@ Every file starts with a sync marker so staleness can be detected with
 <!-- synced: <short commit hash> -->
 ```
 
-Update the hash whenever you bring the file up to date with the code.
+The hash is a commit of the code repo (`coupled_chan_rs`), not of the `claude_config` branch
+these files are tracked on. Update it whenever you bring the file up to date with the code.
 
 ## workspace.md template
 
