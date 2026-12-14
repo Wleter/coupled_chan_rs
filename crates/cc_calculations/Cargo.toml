@@ -9,7 +9,6 @@ cc_qol_utils = { path = "../cc_qol_utils" }
 
 coupled_chan = {path = "../coupled_chan"}
 hilbert_space = {path = "../hilbert_space", features = ["faer"]}
-spin_algebra = {path = "../spin_algebra"}
 cc_system = { path = "../cc_system" }
 atomic_systems = { path = "../atomic_systems" }
 

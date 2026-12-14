@@ -12,7 +12,6 @@ hilbert_space = {path = "../hilbert_space", features = ["faer"]}
 spin_algebra = {path = "../spin_algebra"}
 cc_system = { path = "../cc_system" }
 
-anyhow = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 schemars = { workspace = true }
