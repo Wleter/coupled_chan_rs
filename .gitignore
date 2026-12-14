@@ -17,3 +17,6 @@ dist/
 /uv.lock
 inputs
 rsync.sh
+
+.claude
+CLAUDE.md
