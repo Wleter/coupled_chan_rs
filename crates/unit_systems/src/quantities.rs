@@ -156,7 +156,7 @@ pub trait PhysQuantity: std::fmt::Debug + Default + 'static {
 #[macro_export]
 macro_rules! phys_quantity_ops {
     ($name:ident) => {
-        impl<V: $crate::quantities::PhysQuantity> std::ops::Mul<V> for $name {
+        impl<V: $crate::quantities::PhysQuantity> ::core::ops::Mul<V> for $name {
             type Output = $crate::quantities::Prod<$name, V>;
 
             fn mul(self, rhs: V) -> Self::Output {
@@ -164,7 +164,7 @@ macro_rules! phys_quantity_ops {
             }
         }
 
-        impl<V: $crate::quantities::PhysQuantity> std::ops::Div<V> for $name {
+        impl<V: $crate::quantities::PhysQuantity> ::core::ops::Div<V> for $name {
             type Output = $crate::quantities::Frac<$name, V>;
 
             fn div(self, rhs: V) -> Self::Output {
@@ -177,7 +177,6 @@ macro_rules! phys_quantity_ops {
 /// Defines a public quantity type `$name` with dimension `$dimension`.
 ///
 /// The new type looks its units up by name in a [`UnitRegistry`] and supports `*` and `/`.
-/// [`Dimension`] must be in scope where the macro is used.
 ///
 /// # Examples
 ///
@@ -197,7 +196,7 @@ macro_rules! phys_quantity {
         pub struct $name;
 
         impl $crate::quantities::PhysQuantity for $name {
-            fn dimension() -> Dimension {
+            fn dimension() -> $crate::dimension::Dimension {
                 $dimension
             }
         }
