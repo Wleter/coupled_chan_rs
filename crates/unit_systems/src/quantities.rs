@@ -1,3 +1,57 @@
+//! Physical quantities, their units, and values with units.
+//!
+//! # Quantities
+//!
+//! A quantity is a type implementing [`PhysQuantity`]. It carries no data; it only states which
+//! quantity a value is, so that the compiler keeps energies and lengths apart.
+//!
+//! - **Predefined quantities** are in [`phys_quantities`] (`Energy`, `Length`, ...).
+//! - **New quantities** are defined with [`phys_quantity!`](crate::phys_quantity).
+//! - **Compound quantities** are built from others with operators:
+//!
+//! | Expression                          | Type                          |
+//! |-------------------------------------|-------------------------------|
+//! | `Energy * Length`                   | [`Prod<Energy, Length>`](Prod) |
+//! | `Energy / Length`                   | [`Frac<Energy, Length>`](Frac) |
+//! | `Power::<_, 6>(Length)`             | [`Power<Length, 6>`](Power)   |
+//! | `Power::<_, -1, 2>(Length)`         | `Power<Length, -1, 2>`, i.e. `Length^(-1/2)` |
+//! | `Inv::<Length>::default()`          | [`Inv<Length>`](Inv) = `Power<Length, -1>` |
+//!
+//! # Unit strings
+//!
+//! A value's unit is a string. How it is read depends on the quantity.
+//!
+//! **Quantities with their own units** (those in a [`UnitRegistry`]) take the name of one of
+//! their units, e.g. `"eV"` for `Energy`. Names are compared ignoring case and surrounding
+//! whitespace. A name may contain operator characters, like `"V/cm"`; it is still one name.
+//!
+//! **Compound quantities** take a formula that mirrors their type:
+//!
+//! | Type              | Unit string                       | Example                |
+//! |-------------------|-----------------------------------|------------------------|
+//! | `Prod<L, R>`      | `"<unit of L> * <unit of R>"`     | `"Kelvin * Angstrom"`  |
+//! | `Frac<L, R>`      | `"<unit of L> / <unit of R>"`     | `"eV / Gauss"`         |
+//! | `Power<L, N, M>`  | `"<unit of L>^<exponent>"`        | `"bohr^(-1/2)"`        |
+//!
+//! The formula is read with these rules:
+//!
+//! 1. It is split at the **last** `*`, `/` or `^` outside parentheses. Chains therefore group from
+//!    the left: `"a * b * c"` is `(a * b) * c`, matching the type of `A * B * C`.
+//! 2. **Parentheses** group a part: `"J / (cm / m)"` is the unit of `Frac<Energy, Frac<Length,
+//!    Length>>`. Parentheses around a whole part are ignored.
+//! 3. The **exponent** of a power is written `n`, `n/m`, `(n)` or `(n/m)` and must equal the
+//!    exponent of the type as a fraction: `"bohr^-2/4"` is accepted for `Length^(-1/2)`.
+//!
+//! # Values
+//!
+//! A [`Scalar`] is a number together with its unit string. Converting it needs two things:
+//!
+//! - a [`UnitRegistry`], to look units up by name, and
+//! - a target [`UnitSystemTable`], the unit system to express the value in.
+//!
+//! [`UnitsConverter`] bundles the two. A zero value converts to `0.0` without looking at its
+//! unit, so zeros may be written with an empty unit, `[0.0, ""]`.
+
 use std::any::TypeId;
 use std::collections::HashMap;
 
@@ -12,26 +66,40 @@ use crate::{
     UnitSystemTable,
 };
 
+/// A physical quantity.
+///
+/// Implementors are data-free marker types; see the [module docs](self#quantities) for the
+/// predefined ones and how to build new ones. An implementation provides:
+///
+/// - [`dimension`](Self::dimension) — the dimension of the quantity (required);
+/// - [`to_unit_system_logic`](Self::to_unit_system_logic) — how a unit string is converted
+///   (provided: lookup by name in a [`UnitRegistry`]).
+///
+/// The `Debug` output of the type names the quantity in error messages.
 pub trait PhysQuantity: std::fmt::Debug + Default + 'static {
+    /// Returns the dimension of the quantity.
     fn dimension() -> Dimension;
 
+    /// Returns the dimension of the quantity, called on a value.
+    ///
+    /// Useful when the type is written as an expression: `(Energy * Length).dimension_self()`.
     fn dimension_self(self) -> Dimension {
         Self::dimension()
     }
 
-    /// Returns the factor converting a value given in `unit` to the unit system `system`.
+    /// Returns the factor converting a value in `unit` to the unit system `system`.
     ///
-    /// The default implementation looks `unit` up among the units registered for `Self` in
-    /// `registry`. Override it for quantities without units of their own, typically by
-    /// delegating to a compound quantity ([`Prod`], [`Frac`], [`Power`]), e.g.
-    /// `Energy * Power::<_, 6>(Length)` for a C6 coefficient.
+    /// The provided implementation looks `unit` up by name among the units of `Self` in
+    /// `registry`. Override it for a quantity that has no units of its own but can be written as
+    /// a compound quantity, as in the example below.
     ///
     /// # Errors
     ///
-    /// Returns a [`UnitError`] if `unit` cannot be resolved: no units are registered for the
-    /// quantity, the name is unknown, or a compound unit string is malformed.
+    /// Returns a [`UnitError`] if `unit` cannot be resolved.
     ///
     /// # Examples
+    ///
+    /// An electric field with units read as voltage per length:
     ///
     /// ```
     /// use unit_systems::dimension::Dimension;
@@ -63,7 +131,6 @@ pub trait PhysQuantity: std::fmt::Debug + Default + 'static {
     ///         registry: &UnitRegistry,
     ///         system: &UnitSystemTable,
     ///     ) -> Result<f64, UnitError> {
-    ///         // treat electric field as voltage / length, when converting to unit_system
     ///         Frac::<Voltage, phys_quantities::Length>::to_unit_system_logic(unit, registry, system)
     ///     }
     /// }
@@ -81,6 +148,11 @@ pub trait PhysQuantity: std::fmt::Debug + Default + 'static {
     }
 }
 
+/// Implements `*` and `/` for the quantity type `$name`.
+///
+/// Needed only for quantities with a hand-written [`PhysQuantity`] impl;
+/// [`phys_quantity!`](crate::phys_quantity) already includes it. See the example of
+/// [`PhysQuantity::to_unit_system_logic`].
 #[macro_export]
 macro_rules! phys_quantity_ops {
     ($name:ident) => {
@@ -102,6 +174,22 @@ macro_rules! phys_quantity_ops {
     };
 }
 
+/// Defines a public quantity type `$name` with dimension `$dimension`.
+///
+/// The new type looks its units up by name in a [`UnitRegistry`] and supports `*` and `/`.
+/// [`Dimension`] must be in scope where the macro is used.
+///
+/// # Examples
+///
+/// ```
+/// use unit_systems::dimension::Dimension;
+/// use unit_systems::phys_quantity;
+/// use unit_systems::quantities::PhysQuantity;
+///
+/// phys_quantity!(Velocity, Dimension::VELOCITY);
+///
+/// assert_eq!(Velocity::dimension(), Dimension::VELOCITY);
+/// ```
 #[macro_export]
 macro_rules! phys_quantity {
     ($name:ident, $dimension:expr) => {
@@ -118,6 +206,10 @@ macro_rules! phys_quantity {
     };
 }
 
+/// Predefined quantities.
+///
+/// Each has the dimension of the same name in [`Dimension`], e.g. `Energy` has
+/// [`Dimension::ENERGY`].
 pub mod phys_quantities {
     use super::*;
 
@@ -218,6 +310,9 @@ fn parse_exponent(exponent: &str) -> Option<Ratio8> {
     }
 }
 
+/// The product of the quantities `L` and `R`, built as `L * R`.
+///
+/// Unit string: `"<unit of L> * <unit of R>"`, see [Unit strings](self#unit-strings).
 #[derive(Clone, Copy, Default, PartialEq)]
 pub struct Prod<L: PhysQuantity, R: PhysQuantity>(pub L, pub R);
 
@@ -232,7 +327,6 @@ impl<L: PhysQuantity, R: PhysQuantity> PhysQuantity for Prod<L, R> {
         L::dimension() * R::dimension()
     }
 
-    /// Splits `unit` at its last `*` outside parentheses into the units of `L` and `R`.
     fn to_unit_system_logic(
         unit: impl AsRef<str>,
         registry: &UnitRegistry,
@@ -262,6 +356,9 @@ impl<L: PhysQuantity, R: PhysQuantity, V: PhysQuantity> std::ops::Div<V> for Pro
     }
 }
 
+/// The quotient of the quantities `L` and `R`, built as `L / R`.
+///
+/// Unit string: `"<unit of L> / <unit of R>"`, see [Unit strings](self#unit-strings).
 #[derive(Clone, Copy, Default, PartialEq)]
 pub struct Frac<L: PhysQuantity, R: PhysQuantity>(pub L, pub R);
 
@@ -276,8 +373,6 @@ impl<L: PhysQuantity, R: PhysQuantity> PhysQuantity for Frac<L, R> {
         L::dimension() / R::dimension()
     }
 
-    /// Splits `unit` at its last `/` outside parentheses into the units of `L` and `R`, so
-    /// `a / b / c` is `(a / b) / c`; a compound denominator must be parenthesised, `a / (b / c)`.
     fn to_unit_system_logic(
         unit: impl AsRef<str>,
         registry: &UnitRegistry,
@@ -307,8 +402,34 @@ impl<L: PhysQuantity, R: PhysQuantity, V: PhysQuantity> std::ops::Div<V> for Fra
     }
 }
 
+/// The inverse of the quantity `L`.
+///
+/// Unit string: `"<unit of L>^-1"`, see [Unit strings](self#unit-strings).
 pub type Inv<L> = Power<L, -1>;
 
+/// The quantity `L` raised to the power `N/M`.
+///
+/// Unit string: `"<unit of L>^<exponent>"`, see [Unit strings](self#unit-strings).
+///
+/// # Examples
+///
+/// ```
+/// use unit_systems::SI_TABLE;
+/// use unit_systems::quantities::phys_quantities::Length;
+/// use unit_systems::quantities::{
+///     PhysQuantity,
+///     Power,
+///     Unit,
+///     UnitRegistry,
+/// };
+///
+/// let mut registry = UnitRegistry::default();
+/// registry.insert(Length, Unit::new("cm", 1e-2));
+///
+/// // 1 cm^(-1/2) = 10 m^(-1/2)
+/// let factor = Power::<Length, -1, 2>::to_unit_system_logic("cm^(-1/2)", &registry, &SI_TABLE);
+/// assert!((factor.unwrap() - 10.0).abs() < 1e-13);
+/// ```
 #[derive(Clone, Copy, Default, PartialEq)]
 pub struct Power<L: PhysQuantity, const N: i8, const M: i8 = 1>(pub L);
 
@@ -327,9 +448,6 @@ impl<L: PhysQuantity, const N: i8, const M: i8> PhysQuantity for Power<L, N, M> 
         L::dimension().pow(Ratio8::new(N, M))
     }
 
-    /// Splits `unit` at its last `^` outside parentheses into the unit of `L` and an exponent
-    /// `n`, `n/m`, `(n)` or `(n/m)`, which must equal `N/M` as a fraction (`2/4` matches
-    /// `1/2`). Everything left of that `^` is the unit of `L`.
     fn to_unit_system_logic(
         unit: impl AsRef<str>,
         registry: &UnitRegistry,
@@ -367,6 +485,28 @@ impl<L: PhysQuantity, const N: i8, const M: i8, V: PhysQuantity> std::ops::Div<V
     }
 }
 
+/// A value of the quantity `Q` together with its unit string.
+///
+/// The unit string is stored as given and only resolved when the value is converted, see
+/// [Values](self#values).
+///
+/// # Examples
+///
+/// ```
+/// use unit_systems::SI_TABLE;
+/// use unit_systems::quantities::phys_quantities::Length;
+/// use unit_systems::quantities::{
+///     Scalar,
+///     Unit,
+///     UnitRegistry,
+/// };
+///
+/// let mut registry = UnitRegistry::default();
+/// registry.insert(Length, Unit::new("nm", 1e-9));
+///
+/// let distance = Scalar::new(2.0, Length, "nm");
+/// assert!((distance.in_unit_system(&registry, &SI_TABLE) - 2e-9).abs() < 1e-24);
+/// ```
 #[derive(Debug, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Scalar<Q: PhysQuantity>(f64, Box<str>, #[cfg_attr(feature = "serde", serde(skip))] Q);
@@ -377,6 +517,7 @@ impl<Q: PhysQuantity> Clone for Scalar<Q> {
     }
 }
 
+/// Compares the values and the unit strings as written: `"cm"` and `"CM"` are different.
 impl<Q: PhysQuantity> PartialEq for Scalar<Q> {
     fn eq(&self, other: &Self) -> bool {
         self.0 == other.0 && self.1 == other.1
@@ -384,19 +525,21 @@ impl<Q: PhysQuantity> PartialEq for Scalar<Q> {
 }
 
 impl<Q: PhysQuantity> Scalar<Q> {
+    /// Creates a scalar of `value` in `unit`.
+    ///
+    /// `quantity` only selects the type `Q`. The unit is not checked until conversion.
     pub fn new(value: f64, quantity: Q, unit: impl AsRef<str>) -> Self {
         Self(value, unit.as_ref().into(), quantity)
     }
 
     /// Returns the value converted to the unit system `system`.
     ///
-    /// A zero value converts to `0.0` without resolving the unit, so the unit of a zero may be
-    /// left empty.
+    /// The unit is resolved with `registry`. A zero value returns `0.0` without resolving the
+    /// unit.
     ///
     /// # Errors
     ///
-    /// Returns a [`UnitError`] if the value is nonzero and its unit cannot be resolved by
-    /// [`PhysQuantity::to_unit_system_logic`].
+    /// Returns a [`UnitError`] if the value is nonzero and its unit cannot be resolved.
     pub fn try_in_unit_system(&self, registry: &UnitRegistry, system: &UnitSystemTable) -> Result<f64, UnitError> {
         if self.0 == 0.0 {
             return Ok(0.0);
@@ -407,7 +550,7 @@ impl<Q: PhysQuantity> Scalar<Q> {
 
     /// Returns the value converted to the unit system `system`.
     ///
-    /// Panicking version of [`Self::try_in_unit_system`].
+    /// Same as [`Self::try_in_unit_system`], but panics on error.
     ///
     /// # Panics
     ///
@@ -417,63 +560,92 @@ impl<Q: PhysQuantity> Scalar<Q> {
             .unwrap_or_else(|err| panic!("{err}"))
     }
 
+    /// Multiplies the value by `scaling`, keeping the unit.
     pub fn scale(&mut self, scaling: f64) {
         self.0 *= scaling
     }
 
+    /// Returns `true` if the value is greater than zero.
     pub fn is_positive(&self) -> bool {
         self.0 > 0.0
     }
 
+    /// Returns `true` if the value is less than zero.
     pub fn is_negative(&self) -> bool {
         self.0 < 0.0
     }
 
+    /// Returns `true` if the value is zero.
     pub fn is_zero(&self) -> bool {
         self.0 == 0.0
     }
 
+    /// Returns the unit string as written.
     pub fn unit_name(&self) -> &str {
         &self.1
     }
 }
 
+/// A named unit and its size in SI units.
+///
+/// For example, the electronvolt is `Unit::new("eV", 1.602_176_634e-19)`: one eV in joules.
 #[derive(Clone, Copy, Debug)]
 pub struct Unit {
+    /// Name used in unit strings.
     pub name: &'static str,
+    /// Size of the unit in SI units.
     pub to_si: f64,
 }
 
 impl Unit {
+    /// Creates a unit named `name` whose size in SI units is `to_si`.
     pub const fn new(name: &'static str, to_si: f64) -> Self {
         Self { name, to_si }
     }
 }
 
+/// The units available for each quantity.
+///
+/// Units are stored per quantity type and kept in the order they were added. Only quantities
+/// with units of their own need entries; compound quantities resolve their parts, see
+/// [Unit strings](self#unit-strings).
 #[derive(Clone, Debug, Default)]
 pub struct UnitRegistry(HashMap<TypeId, Vec<Unit>>);
 
 impl UnitRegistry {
+    /// Adds `unit` to the units of `Q`.
+    ///
+    /// `quantity` only selects the type `Q`. If a name is added twice, lookups find the first.
     pub fn insert<Q: PhysQuantity + 'static>(&mut self, _quantity: Q, unit: Unit) {
         self.0.entry(TypeId::of::<Q>()).or_default().push(unit);
     }
 
+    /// Adds all `units` to the units of `Q`.
+    ///
+    /// `quantity` only selects the type `Q`.
     pub fn extend<Q: PhysQuantity + 'static>(&mut self, _quantity: Q, units: &[Unit]) {
         self.0.entry(TypeId::of::<Q>()).or_default().extend_from_slice(units);
     }
 
+    /// Returns the units registered for `Q`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if no units are registered for `Q`. [`Self::get_checked`] returns `None` instead.
     pub fn get<Q: PhysQuantity + 'static>(&self) -> &[Unit] {
         self.0
             .get(&TypeId::of::<Q>())
             .expect("No units defined for physical quantity")
     }
 
+    /// Returns the units registered for `Q`, or `None` if there are none.
     pub fn get_checked<Q: PhysQuantity + 'static>(&self) -> Option<&[Unit]> {
         self.0.get(&TypeId::of::<Q>()).map(|x| x.as_ref())
     }
 
-    /// Returns the unit of `Q` named `name`, compared case-insensitively and ignoring surrounding
-    /// whitespace.
+    /// Returns the unit of `Q` named `name`.
+    ///
+    /// Names are compared ignoring case and surrounding whitespace.
     ///
     /// # Errors
     ///
@@ -498,7 +670,7 @@ impl UnitRegistry {
 
     /// Returns the unit of `Q` named `name`.
     ///
-    /// Panicking version of [`Self::try_get_unit`].
+    /// Same as [`Self::try_get_unit`], but panics on error.
     ///
     /// # Panics
     ///
@@ -508,29 +680,35 @@ impl UnitRegistry {
     }
 }
 
+/// A unit registry together with a target unit system.
+///
+/// It converts [`Scalar`]s in one call instead of passing both to every conversion.
 pub struct UnitsConverter {
+    /// Units used to resolve unit strings.
     pub registry: UnitRegistry,
+    /// Unit system the converted values are expressed in.
     pub target_unit_system: UnitSystemTable,
 }
 
 impl UnitsConverter {
     /// Returns the value of `scalar` in the target unit system.
     ///
+    /// Equivalent to [`Scalar::try_in_unit_system`] with this converter's registry and system.
+    ///
     /// # Errors
     ///
-    /// Returns a [`UnitError`] if the unit of `scalar` cannot be resolved, see
-    /// [`Scalar::try_in_unit_system`].
+    /// Returns a [`UnitError`] if the value is nonzero and its unit cannot be resolved.
     pub fn try_scalar_value<Q: PhysQuantity>(&self, scalar: &Scalar<Q>) -> Result<f64, UnitError> {
         scalar.try_in_unit_system(&self.registry, &self.target_unit_system)
     }
 
     /// Returns the value of `scalar` in the target unit system.
     ///
-    /// Panicking version of [`Self::try_scalar_value`].
+    /// Same as [`Self::try_scalar_value`], but panics on error.
     ///
     /// # Panics
     ///
-    /// Panics if the unit of `scalar` cannot be resolved.
+    /// Panics if the value is nonzero and its unit cannot be resolved.
     pub fn scalar_value<Q: PhysQuantity>(&self, scalar: &Scalar<Q>) -> f64 {
         scalar.in_unit_system(&self.registry, &self.target_unit_system)
     }

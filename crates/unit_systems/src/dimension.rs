@@ -1,3 +1,21 @@
+//! Physical dimensions.
+//!
+//! A [`Dimension`] describes the kind of a quantity as exponents of seven base quantities:
+//!
+//! | Symbol | Base quantity       |
+//! |--------|---------------------|
+//! | `M`    | mass                |
+//! | `L`    | length              |
+//! | `t`    | time                |
+//! | `e`    | electric charge     |
+//! | `T`    | temperature         |
+//! | `N`    | amount of substance |
+//! | `J`    | luminous intensity  |
+//!
+//! The base quantities are those of the SI, except that electric charge replaces electric
+//! current; in atomic units the elementary charge is a base unit. Exponents are fractions, so
+//! that quantities like `Length^(-1/2)` have a dimension too.
+
 use num_rational::Ratio;
 use num_traits::Pow;
 use std::ops::{
@@ -5,16 +23,50 @@ use std::ops::{
     Mul,
 };
 
+/// The exponent type of a [`Dimension`].
 pub type Ratio8 = Ratio<i8>;
 
+/// A physical dimension: the exponent of each base quantity.
+///
+/// Common dimensions are available as constants ([`Self::ENERGY`], ...). Others are built with
+/// arithmetic, which acts on the exponents: `*` and `/` add and subtract them, and [`Pow`] with
+/// an `i8` or [`Ratio8`] multiplies them.
+///
+/// `Display` prints the exponents in the order of the [module table](self), e.g.
+/// `{[M^1 L^2 t^-2 e^0 T^0 N^0 J^0]}` for energy.
+///
+/// # Examples
+///
+/// ```
+/// use num_traits::Pow;
+/// use unit_systems::dimension::{
+///     Dimension,
+///     Ratio8,
+/// };
+///
+/// let force = Dimension::MASS * Dimension::LENGTH / Dimension::TIME.pow(2i8);
+/// assert_eq!(force, Dimension::FORCE);
+///
+/// // wave vector sqrt(2 m E) / hbar
+/// let k = (Dimension::MASS * Dimension::ENERGY).pow(Ratio8::new(1, 2)) / Dimension::ACTION;
+/// assert_eq!(k, Dimension::ONE / Dimension::LENGTH);
+/// assert_eq!(k.to_string(), "{[M^0 L^-1 t^0 e^0 T^0 N^0 J^0]}");
+/// ```
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Dimension {
+    /// Exponent of mass.
     pub mass: Ratio8,
+    /// Exponent of length.
     pub length: Ratio8,
+    /// Exponent of time.
     pub time: Ratio8,
+    /// Exponent of electric charge.
     pub charge: Ratio8,
+    /// Exponent of temperature.
     pub temperature: Ratio8,
+    /// Exponent of amount of substance.
     pub amount: Ratio8,
+    /// Exponent of luminous intensity.
     pub luminous_intensity: Ratio8,
 }
 
@@ -35,35 +87,58 @@ impl std::fmt::Display for Dimension {
 }
 
 impl Dimension {
+    /// No dimension: all exponents zero.
     pub const DIMENSIONLESS: Self = Self::new(0, 0, 0, 0, 0, 0, 0);
     /// Alias of [`Self::DIMENSIONLESS`].
     pub const ONE: Self = Self::DIMENSIONLESS;
 
+    /// Mass `M`.
     pub const MASS: Self = Self::new(1, 0, 0, 0, 0, 0, 0);
+    /// Length `L`.
     pub const LENGTH: Self = Self::new(0, 1, 0, 0, 0, 0, 0);
+    /// Time `t`.
     pub const TIME: Self = Self::new(0, 0, 1, 0, 0, 0, 0);
+    /// Electric charge `e`.
     pub const CHARGE: Self = Self::new(0, 0, 0, 1, 0, 0, 0);
+    /// Temperature `T`.
     pub const TEMPERATURE: Self = Self::new(0, 0, 0, 0, 1, 0, 0);
+    /// Amount of substance `N`.
     pub const AMOUNT: Self = Self::new(0, 0, 0, 0, 0, 1, 0);
+    /// Luminous intensity `J`.
     pub const LUMINOUS_INTENSITY: Self = Self::new(0, 0, 0, 0, 0, 0, 1);
 
+    /// Velocity, `L t^-1`.
     pub const VELOCITY: Self = Self::new(0, 1, -1, 0, 0, 0, 0);
+    /// Acceleration, `L t^-2`.
     pub const ACCELERATION: Self = Self::new(0, 1, -2, 0, 0, 0, 0);
+    /// Force, `M L t^-2`.
     pub const FORCE: Self = Self::new(1, 1, -2, 0, 0, 0, 0);
+    /// Energy, `M L^2 t^-2`.
     pub const ENERGY: Self = Self::new(1, 2, -2, 0, 0, 0, 0);
+    /// Action (energy × time, e.g. `ħ`), `M L^2 t^-1`.
     pub const ACTION: Self = Self::new(1, 2, -1, 0, 0, 0, 0);
+    /// Area, `L^2`.
     pub const SURFACE: Self = Self::new(0, 2, 0, 0, 0, 0, 0);
+    /// Volume, `L^3`.
     pub const VOLUME: Self = Self::new(0, 3, 0, 0, 0, 0, 0);
+    /// Mass density, `M L^-3`.
     pub const DENSITY: Self = Self::new(1, -3, 0, 0, 0, 0, 0);
 
+    /// Electric current, `e t^-1`.
     pub const CURRENT: Self = Self::new(0, 0, -1, 1, 0, 0, 0);
+    /// Electric potential, energy per charge, `M L^2 t^-2 e^-1`.
     pub const VOLTAGE: Self = Self::new(1, 2, -2, -1, 0, 0, 0);
+    /// Magnetic flux density, `M t^-1 e^-1`.
     pub const MAGNETIC_FIELD: Self = Self::new(1, 0, -1, -1, 0, 0, 0);
+    /// Electric field, `M L t^-2 e^-1`.
     pub const ELECTRIC_FIELD: Self = Self::new(1, 1, -2, -1, 0, 0, 0);
 
+    /// Magnetic dipole moment, energy per magnetic field, `L^2 t^-1 e`.
     pub const MAGNETIC_DIPOLE: Self = Self::new(0, 2, -1, 1, 0, 0, 0);
+    /// Electric dipole moment, charge × length, `L e`.
     pub const ELECTRIC_DIPOLE: Self = Self::new(0, 1, 0, 1, 0, 0, 0);
 
+    /// Creates a dimension from rational exponents, in the order of the fields.
     pub const fn new_fractional(
         mass: Ratio8,
         length: Ratio8,
@@ -84,6 +159,7 @@ impl Dimension {
         }
     }
 
+    /// Creates a dimension from integer exponents, in the order of the fields.
     pub const fn new(
         mass: i8,
         length: i8,

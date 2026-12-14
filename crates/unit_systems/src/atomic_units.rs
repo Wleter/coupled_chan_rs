@@ -1,3 +1,40 @@
+//! Hartree atomic units, ready to use (feature `au`).
+//!
+//! This module provides everything needed to convert input values to atomic units:
+//!
+//! 1. the unit system, [`ATOMIC_UNITS_TABLE`];
+//! 2. a registry of common units, [`unit_registry`];
+//! 3. a global converter combining the two, [`units_converter`].
+//!
+//! All items are re-exported at the crate root.
+//!
+//! # Available units
+//!
+//! | Quantity         | Unit names                                   |
+//! |------------------|----------------------------------------------|
+//! | `Energy`         | `au`, `Hartree`, `Kelvin`, `eV`, `cm_inv`, `Hz`, `kHz`, `MHz`, `GHz`, `THz` |
+//! | `Mass`           | `m_e`, `u`                                   |
+//! | `Length`         | `nm`, `pm`, `bohr`, `Angstrom`               |
+//! | `MagneticField`  | `Gauss`, `Tesla`                             |
+//! | `MagneticDipole` | `mu_bohr`, `mu_nuclear`                      |
+//! | `ElectricField`  | `V/m`, `V/cm`, `kV/cm`                       |
+//! | `ElectricDipole` | `D`, `Debye`                                 |
+//!
+//! Energies given as a temperature (`Kelvin`), wave number (`cm_inv`) or frequency (`Hz`, ...)
+//! are converted with `k_B`, `h c` and `h`. Constants are from [`CODATA_2022`].
+//!
+//! # Examples
+//!
+//! ```
+//! use unit_systems::atomic_units::units_converter;
+//! use unit_systems::quantities::Scalar;
+//! use unit_systems::quantities::phys_quantities::Length;
+//!
+//! let r = Scalar::new(1.0, Length, "Angstrom");
+//! let r_au = units_converter().scalar_value(&r);
+//! assert!((r_au - 1.889_726_125).abs() < 1e-8);
+//! ```
+
 use std::f64::consts::{
     PI,
     TAU,
@@ -21,6 +58,17 @@ use crate::{
     UnitSystemTable,
 };
 
+/// Returns the Hartree atomic units table for the given fundamental constants.
+///
+/// The base units are:
+///
+/// | Base quantity | Unit                                          |
+/// |---------------|-----------------------------------------------|
+/// | mass          | electron mass `m_e`                           |
+/// | charge        | elementary charge `e`                         |
+/// | length        | Bohr radius `a_0 = 4π ε0 ħ^2 / (m_e e^2)`      |
+/// | time          | `ħ / E_h`, with Hartree energy `E_h = ħ^2 / (m_e a_0^2)` |
+/// | others        | SI units (size `1.0`)                         |
 pub const fn atomic_units_table(constants: &FundamentalConstantsSI) -> UnitSystemTable {
     // defining constants
     let hbar = constants.reduced_planck;
@@ -43,8 +91,10 @@ pub const fn atomic_units_table(constants: &FundamentalConstantsSI) -> UnitSyste
     }
 }
 
+/// The Hartree atomic units table for [`CODATA_2022`].
 pub const ATOMIC_UNITS_TABLE: UnitSystemTable = atomic_units_table(&CODATA_2022);
 
+/// Returns the energy units, see [Available units](self#available-units).
 pub fn energy_units() -> Vec<Unit> {
     let kelvin = CODATA_2022.boltzmann_constant;
     let hz = TAU * CODATA_2022.reduced_planck;
@@ -66,6 +116,7 @@ pub fn energy_units() -> Vec<Unit> {
     ]
 }
 
+/// Returns the mass units, see [Available units](self#available-units).
 pub fn mass_units() -> Vec<Unit> {
     vec![
         Unit::new("m_e", CODATA_2022.electron_mass),
@@ -73,6 +124,7 @@ pub fn mass_units() -> Vec<Unit> {
     ]
 }
 
+/// Returns the length units, see [Available units](self#available-units).
 pub fn length_units() -> Vec<Unit> {
     vec![
         Unit::new("nm", 1e-9),
@@ -82,10 +134,12 @@ pub fn length_units() -> Vec<Unit> {
     ]
 }
 
+/// Returns the magnetic field units, see [Available units](self#available-units).
 pub fn b_field_units() -> Vec<Unit> {
     vec![Unit::new("Gauss", 1e-4), Unit::new("Tesla", 1.)]
 }
 
+/// Returns the magnetic dipole units, see [Available units](self#available-units).
 pub fn magnetic_moment_units() -> Vec<Unit> {
     vec![
         Unit::new("mu_bohr", 9.274_010_065_7e-24),
@@ -93,16 +147,19 @@ pub fn magnetic_moment_units() -> Vec<Unit> {
     ]
 }
 
+/// Returns the electric field units, see [Available units](self#available-units).
 pub fn e_field_units() -> Vec<Unit> {
     vec![Unit::new("V/m", 1.0), Unit::new("V/cm", 1e2), Unit::new("kV/cm", 1e5)]
 }
 
+/// Returns the electric dipole units, see [Available units](self#available-units).
 pub fn electric_dipole_units() -> Vec<Unit> {
     let debye = 1e-21 / CODATA_2022.speed_of_light;
 
     vec![Unit::new("D", debye), Unit::new("Debye", debye)]
 }
 
+/// Returns a registry with all [available units](self#available-units).
 pub fn unit_registry() -> UnitRegistry {
     let mut registry = UnitRegistry::default();
     registry.extend(Energy, &energy_units());
@@ -116,6 +173,9 @@ pub fn unit_registry() -> UnitRegistry {
     registry
 }
 
+/// The global converter to atomic units, using [`unit_registry`].
+///
+/// Access it with [`units_converter`].
 pub static UNITS_CONVERTER: LazyLock<RwLock<UnitsConverter>> = LazyLock::new(|| {
     RwLock::new(UnitsConverter {
         registry: unit_registry(),
@@ -123,12 +183,22 @@ pub static UNITS_CONVERTER: LazyLock<RwLock<UnitsConverter>> = LazyLock::new(|| 
     })
 });
 
+/// Returns the global converter to atomic units, [`UNITS_CONVERTER`].
+///
+/// # Panics
+///
+/// Panics if the lock is poisoned, i.e. a thread panicked while writing to the converter.
 pub fn units_converter<'a>() -> RwLockReadGuard<'a, UnitsConverter> {
     UNITS_CONVERTER
         .read()
         .expect("Could not obtain atomic_units::UNITS_CONVERTER")
 }
 
+/// JSON schema for [`Scalar`](crate::quantities::Scalar) (feature `schemars`).
+///
+/// A scalar is a two-element array `[number, string]`. If the quantity has
+/// [available units](super#available-units), the string must be one of their names; otherwise
+/// any string is allowed.
 #[cfg(feature = "schemars")]
 pub mod schemars {
     use crate::quantities::{
