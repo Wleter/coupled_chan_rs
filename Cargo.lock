@@ -279,6 +279,7 @@ dependencies = [
 name = "cc_matrix_utils"
 version = "0.1.0"
 dependencies = [
+ "cc_math_utils",
  "faer",
  "nalgebra",
  "ndarray 0.16.1",

@@ -8,6 +8,9 @@ faer = { workspace = true, optional = true}
 nalgebra = { workspace = true, optional = true}
 ndarray = { workspace = true, optional = true}
 
+[dev-dependencies]
+cc_math_utils = {path = "../cc_math_utils"}
+
 [features]
 faer = ["dep:faer"]
 nalgebra = ["dep:nalgebra"]
