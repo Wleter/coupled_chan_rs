@@ -73,11 +73,7 @@ impl<P: Problem> SingleCalc for AdiabatsCalc<P> {
         let collision_params = CollisionParams {
             mass,
             energy: 0.0,
-            entrance: if let Some(entrance) = modified.calc_input.entrance {
-                entrance
-            } else {
-                0
-            },
+            entrance: modified.calc_input.entrance.unwrap_or_default(),
         };
         let mut asymptote = Asymptote::new_angular_blocks(blocks, collision_params);
         if modified.calc_input.entrance.is_none() {

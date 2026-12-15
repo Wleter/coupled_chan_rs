@@ -358,7 +358,7 @@ impl GridParams {
                     );
                 }
                 let keys: Vec<&Box<str>> = registry.0.keys().collect();
-                if let None = keys.iter().find(|&x| *x == &start.name) {
+                if keys.iter().find(|&x| *x == &start.name).is_none() {
                     anyhow::bail!(
                         "Linear grid have unknown dependence type - got: {}, available {:?}",
                         start.name,
@@ -371,7 +371,7 @@ impl GridParams {
                     anyhow::bail!("Log grid have incompatible limits - start: {}, end: {}", start.name, end.name);
                 }
                 let keys: Vec<&Box<str>> = registry.0.keys().collect();
-                if let None = keys.iter().find(|&x| *x == &start.name) {
+                if keys.iter().find(|&x| *x == &start.name).is_none() {
                     anyhow::bail!(
                         "Log grid have unknown dependence type - got: {}, available {:?}",
                         start.name,
@@ -381,7 +381,7 @@ impl GridParams {
             }
             GridParams::Points { name, values: _ } => {
                 let keys: Vec<&Box<str>> = registry.0.keys().collect();
-                if let None = keys.iter().find(|&x| x == &name) {
+                if keys.iter().find(|&x| x == &name).is_none() {
                     anyhow::bail!(
                         "Point grid have unknown dependence type - got: {}, available {:?}",
                         name,

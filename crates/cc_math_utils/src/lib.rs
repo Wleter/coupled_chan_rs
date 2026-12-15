@@ -5,7 +5,6 @@ pub mod bessel;
 pub mod legendre;
 
 pub mod airy;
-#[cfg(feature = "faer")]
 pub mod interpolations;
 
 /// Creates evenly spaced grid of points [start, end] (including) with n points.
@@ -375,7 +374,6 @@ mod tests {
         assert_approx_eq!(iter => [1.0, 2.0], [1.0, 2.1], 1e-9, "grid {}", 2);
     }
 
-    #[cfg(feature = "faer")]
     #[test]
     fn test_assert_approx_eq_mat() {
         let x = faer::mat![[1.0, 0.0], [2.0, 3.0]];
@@ -384,7 +382,6 @@ mod tests {
         assert_approx_eq!(mat => x, x.clone(), 1e-9, "same matrix");
     }
 
-    #[cfg(feature = "faer")]
     #[test]
     #[should_panic(expected = "failed (tolerance 1e-9): step 7 (at (1, 0))")]
     fn test_assert_approx_eq_mat_message() {
@@ -393,7 +390,6 @@ mod tests {
         assert_approx_eq!(mat => x, faer::mat![[1.0, 0.0], [2.1, 3.0]], 1e-9, "step {}", 7);
     }
 
-    #[cfg(feature = "faer")]
     #[test]
     #[should_panic(expected = "shapes differ")]
     fn test_assert_approx_eq_mat_shape() {

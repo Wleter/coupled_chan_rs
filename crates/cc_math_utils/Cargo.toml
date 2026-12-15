@@ -5,12 +5,6 @@ edition.workspace = true
 
 [dependencies]
 puruspe = "0.4"
-faer = { workspace = true, optional = true }
-nalgebra = { workspace = true, optional = true}
-ndarray = { workspace = true, optional = true}
 
-[features]
-default = []
-faer = ["dep:faer"]
-nalgebra = ["dep:nalgebra"]
-ndarray = ["dep:ndarray"]
+[dev-dependencies]
+faer = { workspace = true }

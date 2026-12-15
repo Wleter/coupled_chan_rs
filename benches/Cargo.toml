@@ -3,7 +3,7 @@ name = "benches"
 version.workspace = true
 edition.workspace = true
 
-[dependencies]
+[dev-dependencies]
 hilbert_space = {path = "../crates/hilbert_space", features = ["faer"]}
 spin_algebra = {path = "../crates/spin_algebra"}
 diol = "0.13.1"

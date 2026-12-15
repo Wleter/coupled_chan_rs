@@ -268,8 +268,6 @@ name = "cc_math_utils"
 version = "0.1.0"
 dependencies = [
  "faer",
- "nalgebra",
- "ndarray 0.17.2",
  "puruspe",
 ]
 

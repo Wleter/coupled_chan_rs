@@ -383,7 +383,7 @@ impl SingleCalc for BoundStateCalc {
         }
 
         let keys: Vec<&Box<str>> = self.registry.0.keys().collect();
-        if let None = keys.iter().find(|&x| *x == max) {
+        if keys.iter().find(|&x| *x == max).is_none() {
             anyhow::bail!("Dependant have unknown dependence type - got: {}, available {:?}", max, keys);
         }
 
@@ -575,27 +575,27 @@ impl BoundStateCalc {
             if mid_mismatch.nodes <= min_nodes
                 && ((lower_bounds[0].as_ref().unwrap().parameter < mid_mismatch.parameter) ^ !monotony)
             {
-                lower_bounds[0] = Some(mid_mismatch.clone())
+                lower_bounds[0] = Some(mid_mismatch)
             } else if mid_mismatch.nodes >= min_nodes + n as u64
                 && ((upper_bounds[n - 1].as_ref().unwrap().parameter > mid_mismatch.parameter) ^ !monotony)
             {
-                upper_bounds[n - 1] = Some(mid_mismatch.clone())
+                upper_bounds[n - 1] = Some(mid_mismatch)
             } else {
                 let index = (mid_mismatch.nodes - min_nodes) as usize;
                 if let Some(lower) = &mut lower_bounds[index]
                     && ((lower.parameter < mid_mismatch.parameter) ^ !monotony)
                 {
-                    *lower = mid_mismatch.clone()
+                    *lower = mid_mismatch
                 } else if lower_bounds[index].is_none() {
-                    lower_bounds[index] = Some(mid_mismatch.clone())
+                    lower_bounds[index] = Some(mid_mismatch)
                 }
 
                 if let Some(upper) = &mut upper_bounds[index - 1]
                     && ((upper.parameter > mid_mismatch.parameter) ^ !monotony)
                 {
-                    *upper = mid_mismatch.clone()
+                    *upper = mid_mismatch
                 } else if upper_bounds[index - 1].is_none() {
-                    upper_bounds[index - 1] = Some(mid_mismatch.clone())
+                    upper_bounds[index - 1] = Some(mid_mismatch)
                 }
             }
 
@@ -678,27 +678,27 @@ impl BoundStateCalc {
             if mid_mismatch.nodes <= min_nodes
                 && ((lower_bounds[0].as_ref().unwrap().parameter < mid_mismatch.parameter) ^ !monotony)
             {
-                lower_bounds[0] = Some(mid_mismatch.clone())
+                lower_bounds[0] = Some(mid_mismatch)
             } else if mid_mismatch.nodes >= min_nodes + n as u64
                 && ((upper_bounds[n - 1].as_ref().unwrap().parameter > mid_mismatch.parameter) ^ !monotony)
             {
-                upper_bounds[n - 1] = Some(mid_mismatch.clone())
+                upper_bounds[n - 1] = Some(mid_mismatch)
             } else {
                 let index = (mid_mismatch.nodes - min_nodes) as usize;
                 if let Some(lower) = &mut lower_bounds[index]
                     && ((lower.parameter < mid_mismatch.parameter) ^ !monotony)
                 {
-                    *lower = mid_mismatch.clone()
+                    *lower = mid_mismatch
                 } else if lower_bounds[index].is_none() {
-                    lower_bounds[index] = Some(mid_mismatch.clone())
+                    lower_bounds[index] = Some(mid_mismatch)
                 }
 
                 if let Some(upper) = &mut upper_bounds[index - 1]
                     && ((upper.parameter > mid_mismatch.parameter) ^ !monotony)
                 {
-                    *upper = mid_mismatch.clone()
+                    *upper = mid_mismatch
                 } else if upper_bounds[index - 1].is_none() {
-                    upper_bounds[index - 1] = Some(mid_mismatch.clone())
+                    upper_bounds[index - 1] = Some(mid_mismatch)
                 }
             }
 
@@ -743,7 +743,7 @@ fn bound_mismatch(
     let mut propagator_out = input.propagator.get_propagator(boundary_out, w_matrix);
     let sol_out = propagator_out.propagate_to(r_match);
 
-    let mismatch = &sol_out.sol.0 - &sol_in.sol.0;
+    let mismatch = sol_out.sol.0 - sol_in.sol.0;
     let nodes = propagator_in.nodes().0 + propagator_out.nodes().0;
 
     let nodes_match = if mismatch < 0. { 1 } else { 0 };

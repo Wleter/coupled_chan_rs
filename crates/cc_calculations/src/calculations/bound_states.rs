@@ -258,7 +258,7 @@ where
         }
 
         let keys: Vec<&Box<str>> = self.registry.0.keys().collect();
-        if let None = keys.iter().find(|&x| *x == max) {
+        if keys.iter().find(|&x| *x == max).is_none() {
             anyhow::bail!("Dependant have unknown dependence type - got: {}, available {:?}", max, keys);
         }
 
