@@ -5,6 +5,10 @@ use crate::multi_channel::{
     WMatrix,
     local_wavelength,
 };
+use crate::single_channel::numerov::{
+    taylor_solution,
+    w_derivatives,
+};
 use crate::step_strategy::ConstRefStepStrat;
 use crate::{
     Boundary,
@@ -63,33 +67,33 @@ impl<'a, W: WMatrix<f64>> RatioNumerov<'a, W> {
             Direction::Outwards => step.init_step(r).abs(),
         };
 
-        let mut w_matrix_buffer = Matrix::zeros(size, size);
-        w_matrix.value_inplace(r, &mut w_matrix_buffer);
+        // W(r + k dr) for k = -2..=2
+        let w = [-2., -1., 0., 1., 2.].map(|k| {
+            let mut value = Matrix::zeros(size, size);
+            w_matrix.value_inplace(r + k * dr, &mut value);
 
-        let mut f_last = Matrix::zeros(size, size);
-        w_matrix.value_inplace(r - dr, &mut f_last);
-
-        let mut f_prev_last = Matrix::zeros(size, size);
-        w_matrix.value_inplace(r - 2. * dr, &mut f_prev_last);
+            value
+        });
+        let w_matrix_buffer = w[2].clone();
 
         let id = Matrix::identity(size, size);
 
-        let f_last = &id + dr * dr / 12. * f_last;
-        let f_prev_last = &id + dr * dr / 12. * f_prev_last;
+        let f_last = &id + dr * dr / 12. * &w[1];
+        let f_prev_last = &id + dr * dr / 12. * &w[0];
         let f = &id + dr * dr / 12. * &w_matrix_buffer;
 
-        let sol = Ratio(
-            &f * (&boundary.derivative * dr + &boundary.value)
-                * boundary.value.partial_piv_lu().inverse()
-                * f_last.partial_piv_lu().inverse(),
+        // The ratios F(r) F(r - dr)^-1 and F(r - dr) F(r - 2 dr)^-1 of `F = f Psi` need Psi behind
+        // the start
+        let [psi_last, psi_prev_last] = taylor_solution(
+            &w_derivatives(w, dr),
+            boundary.value.clone(),
+            boundary.derivative,
+            [-dr, -2. * dr],
+            |a, b| a * b,
         );
 
-        let prev_sol = Ratio(
-            &f_last
-                * &boundary.value
-                * (&boundary.value - &boundary.derivative * dr).partial_piv_lu().inverse()
-                * f_prev_last.partial_piv_lu().inverse(),
-        );
+        let sol = Ratio(&f * &boundary.value * (&f_last * &psi_last).partial_piv_lu().inverse());
+        let prev_sol = Ratio(&f_last * &psi_last * (&f_prev_last * &psi_prev_last).partial_piv_lu().inverse());
 
         Self {
             w_matrix,

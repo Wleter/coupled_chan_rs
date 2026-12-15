@@ -42,6 +42,26 @@ pub trait Propagator<R: Repr> {
     fn propagate_to(&mut self, r: f64) -> &Solution<R>;
 }
 
+/// Returns the step to take from `r` towards `r_target`, which lies ahead in the direction of the
+/// proposed step `dr`.
+///
+/// Within `|dr|` of the target the step lands on it. Within `2 |dr|` it is half the remaining
+/// distance, so the last step is at least `|dr| / 2` long; otherwise it is `dr`. Imbedding-type
+/// steps lose ~`ε / |dr|` relative precision, so a last step of the size of a rounding remainder
+/// (`dr + 4e-15` left after many fixed steps) would lose all precision.
+#[cfg(feature = "single_channel")]
+pub(crate) fn step_towards(r: f64, r_target: f64, dr: f64) -> f64 {
+    let remaining = (r_target - r).abs();
+
+    if remaining <= dr.abs() {
+        remaining.copysign(dr)
+    } else if remaining < 2. * dr.abs() {
+        (remaining / 2.).copysign(dr)
+    } else {
+        dr
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Nodes(pub u64);
 
@@ -82,24 +102,184 @@ impl<T: Clone> ConnectionWatcher<T> for WaveStorage<T> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "single_channel"))]
 pub(crate) mod test_utils {
-    use crate::{
-        Propagator,
-        Repr,
-        Solution,
-        WaveStorage,
-        WithConnectionWatcher,
-    };
+    use crate::Direction;
 
-    /// Propagates to `r` while recording the connections in `storage`.
-    pub fn propagate_recorded<'a, R, T, P>(mut propagator: P, storage: &'a mut WaveStorage<T>, r: f64) -> Solution<R>
-    where
-        R: Repr + Clone,
-        T: Clone + 'a,
-        P: Propagator<R> + WithConnectionWatcher<'a, T>,
-    {
-        propagator.insert_watcher(storage);
-        propagator.propagate_to(r).clone()
+    /// Returns the direction of a propagation from `r_start` to `r_end`.
+    pub fn direction(r_start: f64, r_end: f64) -> Direction {
+        if r_end > r_start {
+            Direction::Outwards
+        } else {
+            Direction::Inwards
+        }
+    }
+
+    /// The 45° rotation `U` used to couple two channels in the multi-channel tests.
+    #[cfg(feature = "multi_channel")]
+    pub fn rotation() -> crate::multi_channel::Matrix {
+        faer::mat![[1., 1.], [-1., 1.]] / f64::sqrt(2.)
+    }
+
+    /// Returns `U diag(d1, d2) U^T` for the [`rotation`] `U`.
+    #[cfg(feature = "multi_channel")]
+    pub fn rotate_diag(d1: f64, d2: f64) -> crate::multi_channel::Matrix {
+        let u = rotation();
+        &u * faer::mat![[d1, 0.], [0., d2]] * u.transpose()
+    }
+
+    /// A single-channel `W(r)` with the analytic solution `(psi, psi')` of `psi'' = -W psi`.
+    pub struct AnalyticChannel {
+        pub w: Box<dyn Fn(f64) -> f64>,
+        pub wave: Box<dyn Fn(f64) -> (f64, f64)>,
+    }
+
+    impl AnalyticChannel {
+        /// `W = -s (r - r_t)` with the solution `Ai(c (r - r_t))`, `c = s^(1/3)`; classically
+        /// allowed for `r < r_t` if `s > 0`.
+        pub fn linear(s: f64, r_t: f64) -> Self {
+            let c = s.cbrt();
+
+            Self {
+                w: Box::new(move |r| -s * (r - r_t)),
+                wave: Box::new(move |r| {
+                    let airy = cc_math_utils::airy::eval_airy(c * (r - r_t));
+
+                    (airy.ai(), c * airy.ai_deriv())
+                }),
+            }
+        }
+
+        /// `W = k² - l(l + 1) / r²` with the solution `cos(eta) j_l(kr) + sin(eta) n_l(kr)` in
+        /// the Riccati–Bessel functions.
+        pub fn free(k: f64, l: u32, eta: f64) -> Self {
+            use cc_math_utils::bessel::{
+                riccati_j_deriv,
+                riccati_n_deriv,
+            };
+
+            Self {
+                w: Box::new(move |r| k * k - (l * (l + 1)) as f64 / (r * r)),
+                wave: Box::new(move |r| {
+                    let (j, j_deriv) = riccati_j_deriv(l, k * r);
+                    let (n, n_deriv) = riccati_n_deriv(l, k * r);
+
+                    (eta.cos() * j + eta.sin() * n, k * (eta.cos() * j_deriv + eta.sin() * n_deriv))
+                }),
+            }
+        }
+
+        /// Constant closed channel `W = -kappa²` with the solution `e^(kappa (r - r0))`, which
+        /// dominates outward propagation for `kappa > 0` and inward propagation for `kappa < 0`.
+        #[cfg(feature = "multi_channel")]
+        pub fn closed(kappa: f64, r0: f64) -> Self {
+            Self {
+                w: Box::new(move |_| -kappa * kappa),
+                wave: Box::new(move |r| {
+                    let psi = (kappa * (r - r0)).exp();
+
+                    (psi, kappa * psi)
+                }),
+            }
+        }
+
+        /// Zero-energy s-wave in `V = -1/r^n` (`W = 1/r^n`) with a hard wall at `r0`:
+        ///
+        /// ```text
+        /// psi(r) = sqrt(r) [Y_nu(x0) J_nu(x) - J_nu(x0) Y_nu(x)],
+        /// x = beta r^(-(n - 2)/2), beta = 2 / (n - 2), nu = 1 / (n - 2), x0 = x(r0).
+        /// ```
+        pub fn power_law(n: i32, r0: f64) -> Self {
+            use puruspe::besseljy;
+
+            let nu = 1. / (n - 2) as f64;
+            let x = move |r: f64| 2. * nu * r.powf(-1. / (2. * nu));
+            let (j0, y0, _, _) = besseljy(nu, x(r0));
+
+            Self {
+                w: Box::new(move |r| r.powi(-n)),
+                wave: Box::new(move |r| {
+                    let x = x(r);
+                    let (j, y, j_deriv, y_deriv) = besseljy(nu, x);
+                    let z = y0 * j - j0 * y;
+                    let z_deriv = y0 * j_deriv - j0 * y_deriv;
+
+                    // d/dr [sqrt(r) Z(x)] with dx/dr = -x / (2 nu r)
+                    (r.sqrt() * z, (z - x / nu * z_deriv) / (2. * r.sqrt()))
+                }),
+            }
+        }
+
+        /// Returns `psi'(r) / psi(r)` and the scale of its errors, `max(|psi' / psi|, sqrt|W|)`,
+        /// which stays meaningful near the zeros of `psi` and `psi'`.
+        pub fn log_deriv(&self, r: f64) -> (f64, f64) {
+            let (psi, psi_deriv) = (self.wave)(r);
+            let log_deriv = psi_deriv / psi;
+
+            (log_deriv, log_deriv.abs().max((self.w)(r).abs().sqrt()))
+        }
+
+        /// Returns `psi(r) / psi(r - dr)` and the scale of its errors, `max(|ratio|, 1)`.
+        pub fn ratio(&self, r: f64, dr: f64) -> (f64, f64) {
+            let ratio = (self.wave)(r).0 / (self.wave)(r - dr).0;
+
+            (ratio, ratio.abs().max(1.))
+        }
+
+        /// Returns the local amplitude `sqrt(psi² + psi'² / |W|)`, the scale of the errors of
+        /// `psi(r)`; it is the WKB amplitude in open channels and does not vanish at the zeros of
+        /// `psi`.
+        pub fn amplitude(&self, r: f64) -> f64 {
+            let (psi, psi_deriv) = (self.wave)(r);
+
+            psi.hypot(psi_deriv / (self.w)(r).abs().sqrt())
+        }
+
+        /// Returns the number of zeros of `psi` between `r_a` and `r_b`, as the sign changes on a
+        /// uniform grid finer than the half-wavelengths in the tests (at least 0.065, for `1/r^6`
+        /// at `r = 0.275`, against a spacing of at most 0.015).
+        pub fn zeros(&self, r_a: f64, r_b: f64) -> u64 {
+            const POINTS: usize = 2_000;
+
+            let psi: Vec<f64> = (0..=POINTS)
+                .map(|i| (self.wave)(r_a + (r_b - r_a) * i as f64 / POINTS as f64).0)
+                .collect();
+            psi.windows(2).filter(|pair| pair[0] * pair[1] < 0.).count() as u64
+        }
+    }
+
+    impl crate::single_channel::WFunction for AnalyticChannel {
+        fn value(&self, r: f64) -> f64 {
+            (self.w)(r)
+        }
+    }
+}
+
+#[cfg(all(test, feature = "single_channel"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_step_towards() {
+        // (r, r_target, dr, expected)
+        let cases = [
+            (0., 10., 1., 1.),
+            (0., 0.5, 1., 0.5),
+            (0., 1., 1., 1.),
+            (0., 1.5, 1., 0.75),
+            (0., 2., 1., 1.),
+            // a rounding remainder is split instead of leaving a last step of 4e-15
+            (0., 1. + 4e-15, 1., (1. + 4e-15) / 2.),
+            (0., -1.5, -1., -0.75),
+            (0., -0.5, -1., -0.5),
+        ];
+
+        for (r, r_target, dr, expected) in cases {
+            assert_eq!(
+                step_towards(r, r_target, dr),
+                expected,
+                "r = {r}, r_target = {r_target}, dr = {dr}"
+            );
+        }
     }
 }

@@ -63,134 +63,13 @@ impl WaveStorage<f64> {
     }
 }
 
+/// Comparisons with analytic solutions of `psi'' = -W psi`.
 #[cfg(test)]
 mod tests {
     use std::f64::consts::PI;
 
-    use cc_math_utils::assert_approx_eq;
-
-    use crate::single_channel::airy::AiryLogDerivative;
-    use crate::single_channel::log_derivative::LogDerivative;
-    use crate::single_channel::numerov::RatioNumerov;
-    use crate::step_strategy::{
-        ConstRefStepStrat,
-        LinearRefStepStrat,
-    };
-    use crate::test_utils::propagate_recorded;
-    use crate::{
-        Boundary,
-        Direction,
-        Solution,
-    };
-
-    use super::*;
-
-    struct SingleValue(f64);
-
-    impl WFunction for SingleValue {
-        fn value(&self, _r: f64) -> f64 {
-            self.0
-        }
-    }
-
-    // The exact solution for `W = K^2` and the boundary below is `cos(K r)`.
-    const K: f64 = 5.;
-    const W: SingleValue = SingleValue(K * K);
-    /// Propagation ends, chosen away from the nodes of `cos(K r)`.
-    const R_ENDS: [f64; 2] = [PI / (3. * K), 2. * PI / (3. * K)];
-
-    fn boundary(direction: Direction) -> Boundary<f64> {
-        Boundary {
-            r_start: 0.,
-            direction,
-            value: 1.,
-            derivative: 0.,
-        }
-    }
-
-    /// Reconstructs the wavefunction in both directions and checks the far end against `cos(K r)`.
-    fn assert_wave(storage: &WaveStorage<f64>, err: f64) {
-        for last_first in [false, true] {
-            let r_init = if last_first {
-                *storage.rs.last().unwrap()
-            } else {
-                storage.rs[0]
-            };
-            let (rs, wave) = storage.reconstruct(f64::cos(K * r_init), last_first);
-
-            assert_approx_eq!(f64::cos(K * rs.last().unwrap()), *wave.last().unwrap(), err);
-        }
-    }
-
-    fn assert_log_deriv(sol: &Solution<LogDeriv<f64>>, storage: &WaveStorage<f64>) {
-        assert_approx_eq!(-K * f64::tan(K * sol.r), sol.sol.0, 1e-4);
-        assert_wave(storage, 1e-4);
-    }
-
-    #[test]
-    pub fn test_single_chan_numerov() {
-        for r in R_ENDS {
-            let mut storage = WaveStorage::default();
-            let numerov = RatioNumerov::new(&W, ConstRefStepStrat::Fixed { dr: 1e-4 }, boundary(Direction::Outwards));
-            let sol = propagate_recorded(numerov, &mut storage, r);
-
-            assert_approx_eq!(f64::cos(K * sol.r) / f64::cos(K * (sol.r - sol.dr)), sol.sol.0, 1e-4);
-            assert_wave(&storage, 1e-3);
-        }
-    }
-
-    #[test]
-    pub fn test_single_chan_numerov_inwards() {
-        // the step doubles from `dr_min` until doubling would exceed `wavelength / wave_ratio`
-        let step = ConstRefStepStrat::LocalWavelength {
-            dr_min: 1e-5,
-            dr_max: 1e-3,
-            wave_ratio: 1000.,
-        };
-        let mut numerov = RatioNumerov::new(&W, step, boundary(Direction::Inwards));
-
-        let sol = numerov.propagate_to(-R_ENDS[0]);
-        assert_approx_eq!(sol.dr, -6.4e-4, 1e-10);
-        assert_approx_eq!(f64::cos(K * sol.r) / f64::cos(K * (sol.r - sol.dr)), sol.sol.0, 1e-4);
-    }
-
-    #[test]
-    pub fn test_single_chan_log_derivative() {
-        for r in R_ENDS {
-            let mut storage = WaveStorage::default();
-            let propagator = LogDerivative::new(&W, ConstRefStepStrat::Fixed { dr: 1e-3 }, boundary(Direction::Outwards));
-            let sol = propagate_recorded(propagator, &mut storage, r);
-
-            assert_log_deriv(&sol, &storage);
-        }
-    }
-
-    #[test]
-    pub fn test_single_chan_airy_log_derivative() {
-        for r in R_ENDS {
-            let mut storage = WaveStorage::default();
-            let propagator =
-                AiryLogDerivative::new(&W, LinearRefStepStrat::Fixed { dr: 1e-3 }, boundary(Direction::Outwards));
-            let sol = propagate_recorded(propagator, &mut storage, r);
-
-            assert_log_deriv(&sol, &storage);
-        }
-    }
-}
-
-/// Comparisons with analytic solutions of `psi'' = -W psi`, propagated outwards from the exact
-/// value and derivative at the start.
-#[cfg(test)]
-mod analytic_tests {
-    use std::f64::consts::PI;
-
     use cc_math_utils::airy::eval_airy;
     use cc_math_utils::assert_approx_eq;
-    use cc_math_utils::bessel::{
-        riccati_j_deriv,
-        riccati_n_deriv,
-    };
-    use puruspe::besseljy;
 
     use super::*;
     use crate::single_channel::airy::AiryLogDerivative;
@@ -200,9 +79,14 @@ mod analytic_tests {
         ConstRefStepStrat,
         LinearRefStepStrat,
     };
+    use crate::test_utils::{
+        AnalyticChannel,
+        direction,
+    };
     use crate::{
         Boundary,
         Direction,
+        Nodes,
     };
 
     struct FuncW<F>(F);
@@ -221,211 +105,383 @@ mod analytic_tests {
     }
 
     /// Solution at the end of the propagation.
-    enum Propagated {
+    enum End {
         /// `psi'(r) / psi(r)`.
         LogDeriv { r: f64, value: f64 },
         /// `psi(r) / psi(r - dr)`.
         Ratio { r: f64, dr: f64, value: f64 },
     }
 
-    /// Propagates from `r_start`, where the solution is `(psi, psi')`, to `r_end`.
+    /// Propagates the solution of `channel` from `r_start` to `r_end`, recording the connections
+    /// in `storage`. Returns the end solution and the node count, which Numerov does not keep.
     fn propagate(
         method: Method,
-        w: &impl WFunction,
+        channel: &AnalyticChannel,
         r_start: f64,
-        (value, derivative): (f64, f64),
         r_end: f64,
-    ) -> Propagated {
+        storage: &mut WaveStorage<f64>,
+    ) -> (End, Option<Nodes>) {
+        let (value, derivative) = (channel.wave)(r_start);
         let boundary = Boundary {
             r_start,
-            direction: Direction::Outwards,
+            direction: direction(r_start, r_end),
             value,
             derivative,
         };
+        // Each step loses ~`ε / (dr |psi' / psi|)` to rounding, so `dr_min` is not smaller than
+        // needed: starting at `r = 30` in `1/r^4` with `dr_min = 1e-6` costs 1e-8 in the
+        // log-derivative and 1e-5 in the Numerov wavefunction.
         let step = ConstRefStepStrat::LocalWavelength {
-            dr_min: 1e-6,
+            dr_min: 1e-4,
             dr_max: 1e-2,
             wave_ratio: 1000.,
         };
 
-        let sol = match method {
+        match method {
             Method::Numerov => {
-                let sol = RatioNumerov::new(w, step, boundary).propagate_to(r_end).clone();
+                let mut numerov = RatioNumerov::new(channel, step, boundary);
+                numerov.insert_watcher(storage);
+                let sol = numerov.propagate_to(r_end);
                 // Numerov holds the ratio of `F = (1 + dr^2 W / 12) psi`
-                let f = |r: f64| 1. + sol.dr * sol.dr / 12. * w.value(r);
-
-                return Propagated::Ratio {
+                let f = |r: f64| 1. + sol.dr * sol.dr / 12. * channel.value(r);
+                let end = End::Ratio {
                     r: sol.r,
                     dr: sol.dr,
                     value: sol.sol.0 * f(sol.r - sol.dr) / f(sol.r),
                 };
+
+                (end, None)
             }
-            Method::LogDerivative => LogDerivative::new(w, step, boundary).propagate_to(r_end).clone(),
+            Method::LogDerivative => propagate_log_deriv(LogDerivative::new(channel, step, boundary), storage, r_end),
             Method::Airy => {
+                // Near the minimum of the total error: truncation dominates for a looser tolerance
+                // (free waves 1e-8 at 1e-6), round-off of ~`ε / dr` per step for a tighter one
+                // (power laws 2.5e-8 at 1e-10). `dr_min` as for the other methods (3e-7 for
+                // `1/r^4` from `r = 30` inwards with `dr_min = 1e-4`).
                 let step = LinearRefStepStrat::ErrorEstimated {
-                    tolerance: 1e-10,
+                    tolerance: 1e-7,
                     change_power: 3.,
-                    dr_min: 1e-6,
+                    dr_min: 1e-3,
                     dr_max: 1.,
                 };
 
-                AiryLogDerivative::new(w, step, boundary).propagate_to(r_end).clone()
+                propagate_log_deriv(AiryLogDerivative::new(channel, step, boundary), storage, r_end)
             }
-        };
+        }
+    }
 
-        Propagated::LogDeriv {
+    fn propagate_log_deriv<'a>(
+        mut propagator: impl SingleChanLogDerivPropagator<'a>,
+        storage: &'a mut WaveStorage<f64>,
+        r_end: f64,
+    ) -> (End, Option<Nodes>) {
+        propagator.insert_watcher(storage);
+        let sol = propagator.propagate_to(r_end);
+        let end = End::LogDeriv {
             r: sol.r,
             value: sol.sol.0,
-        }
-    }
-
-    /// Compares the propagated solution with `wave(r) = (psi, psi')`.
-    fn assert_wave(propagated: Propagated, wave: impl Fn(f64) -> (f64, f64), tolerance: f64, label: &str) {
-        let (value, expected) = match propagated {
-            Propagated::LogDeriv { r, value } => {
-                let (psi, psi_deriv) = wave(r);
-
-                (value, psi_deriv / psi)
-            }
-            Propagated::Ratio { r, dr, value } => (value, wave(r).0 / wave(r - dr).0),
         };
 
-        assert_approx_eq!(value, expected, tolerance, "{label}");
+        (end, Some(propagator.nodes()))
     }
 
-    /// `W = -r` has the solution `Ai(r)`; propagation starts in the classically allowed region and
-    /// crosses the turning point at `r = 0`.
-    fn check_linear(method: Method, tolerance: f64) {
-        let w = FuncW(|r: f64| -r);
-        let airy = |r| {
-            let airy = eval_airy(r);
-
-            (airy.ai(), airy.ai_deriv())
+    /// Returns the error of `end` relative to its scale (see [`AnalyticChannel::log_deriv`] and
+    /// [`AnalyticChannel::ratio`]).
+    fn end_error(end: End, channel: &AnalyticChannel) -> f64 {
+        let (value, (expected, scale)) = match end {
+            End::LogDeriv { r, value } => (value, channel.log_deriv(r)),
+            End::Ratio { r, dr, value } => (value, channel.ratio(r, dr)),
         };
 
-        let propagated = propagate(method, &w, -6., airy(-6.), 1.5);
-        assert_wave(propagated, airy, tolerance, &format!("{method:?}"));
+        (value - expected).abs() / scale
     }
 
-    /// `W = k^2 - l(l + 1) / r^2` has the solution `cos(eta) j_l(kr) + sin(eta) n_l(kr)` in the
-    /// Riccati-Bessel functions; compares `eta` recovered from the propagated solution, which is
-    /// well conditioned also near the nodes of `psi` and `psi'`.
-    fn check_free_waves(method: Method, tolerance: f64) {
-        let k = 1.3;
-        let (r_start, r_end) = (2., 40.);
-
-        for l in 0..=3 {
-            let w = FuncW(|r: f64| k * k - (l * (l + 1)) as f64 / (r * r));
-            let riccati = |r: f64| {
-                let (j, j_deriv) = riccati_j_deriv(l, k * r);
-                let (n, n_deriv) = riccati_n_deriv(l, k * r);
-
-                ((j, k * j_deriv), (n, k * n_deriv))
-            };
-
-            for eta in [0., 0.6, 2., PI / 2.] {
-                let ((j, j_deriv), (n, n_deriv)) = riccati(r_start);
-                let start = (eta.cos() * j + eta.sin() * n, eta.cos() * j_deriv + eta.sin() * n_deriv);
-
-                // the solution is proportional to `cos(eta) a + sin(eta) b = 0`
-                let (a, b) = match propagate(method, &w, r_start, start, r_end) {
-                    Propagated::LogDeriv { r, value } => {
-                        let ((j, j_deriv), (n, n_deriv)) = riccati(r);
-
-                        (j_deriv - value * j, n_deriv - value * n)
-                    }
-                    Propagated::Ratio { r, dr, value } => {
-                        let ((j, _), (n, _)) = riccati(r);
-                        let ((j_prev, _), (n_prev, _)) = riccati(r - dr);
-
-                        (j - value * j_prev, n - value * n_prev)
-                    }
+    /// Returns the largest error of the wavefunction reconstructed from `storage`, starting from
+    /// the exact value at either end, relative to [`AnalyticChannel::amplitude`].
+    fn reconstruction_error(storage: &WaveStorage<f64>, channel: &AnalyticChannel) -> f64 {
+        [false, true]
+            .into_iter()
+            .flat_map(|last_first| {
+                let r_init = if last_first {
+                    *storage.rs.last().unwrap()
+                } else {
+                    storage.rs[0]
                 };
-                let eta_propagated = f64::atan2(-a, b);
+                let (rs, values) = storage.reconstruct((channel.wave)(r_init).0, last_first);
 
-                // `eta` is defined modulo `pi`
-                let error = (eta_propagated - eta).rem_euclid(PI);
-                let error = error.min(PI - error);
-                assert_approx_eq!(error, 0., tolerance, "{method:?}, l = {l}, eta = {eta}");
+                rs.into_iter()
+                    .zip(values)
+                    .map(|(r, value)| (value - (channel.wave)(r).0).abs() / channel.amplitude(r))
+            })
+            .fold(0., f64::max)
+    }
+
+    /// Propagates the solution of `channel` from `r_start` to `r_end` and back, and compares the
+    /// end solution, the reconstructed wavefunction and the node count with the exact ones.
+    fn check(
+        method: Method,
+        channel: &AnalyticChannel,
+        (r_start, r_end): (f64, f64),
+        (tolerance, wave_tolerance): (f64, f64),
+        label: &str,
+    ) {
+        for (r_a, r_b) in [(r_start, r_end), (r_end, r_start)] {
+            let label = format!("{method:?}, {label}, {r_a} -> {r_b}");
+            let mut storage = WaveStorage::default();
+            let (end, nodes) = propagate(method, channel, r_a, r_b, &mut storage);
+
+            assert_approx_eq!(end_error(end, channel), 0., tolerance, "{label}");
+            assert_approx_eq!(reconstruction_error(&storage, channel), 0., wave_tolerance, "{label}");
+            if let Some(nodes) = nodes {
+                assert_eq!(nodes, Nodes(channel.zeros(r_a, r_b)), "{label}");
             }
         }
     }
 
-    /// Zero-energy s-wave in `V = -1/r^n` (`W = 1/r^n`) with a hard wall at `r0`:
-    ///
-    /// ```text
-    /// psi(r) = sqrt(r) [Y_nu(x0) J_nu(x) - J_nu(x0) Y_nu(x)],
-    /// x = beta r^(-(n - 2)/2), beta = 2 / (n - 2), nu = 1 / (n - 2), x0 = x(r0).
-    /// ```
-    ///
-    /// Propagation starts at `1.1 r0`, where `psi` is not zero.
-    fn check_power_laws(method: Method, tolerance: f64) {
+    /// `W = -(r - 7)` has the solution `Ai(r - 7)`, which crosses the turning point at `r = 7`.
+    fn check_linear(method: Method, tolerances: (f64, f64)) {
+        check(method, &AnalyticChannel::linear(1., 7.), (1., 8.5), tolerances, "linear");
+    }
+
+    /// Free waves `cos(eta) j_l(kr) + sin(eta) n_l(kr)` for several `l` and phases.
+    fn check_free_waves(method: Method, tolerances: (f64, f64)) {
+        for l in 0..=3 {
+            for eta in [0., 0.6, 2., PI / 2.] {
+                let channel = AnalyticChannel::free(1.3, l, eta);
+                check(method, &channel, (2., 40.), tolerances, &format!("l = {l}, eta = {eta}"));
+            }
+        }
+    }
+
+    /// Zero-energy s-wave in `W = 1/r^n` with a hard wall at `r0` (see
+    /// [`AnalyticChannel::power_law`]), between `1.1 r0`, where `psi` is not zero, and `r`.
+    fn check_power_laws(method: Method, tolerances: (f64, f64)) {
         for (n, r0) in [(4, 0.2), (6, 0.3)] {
-            let nu = 1. / (n - 2) as f64;
-            let x = |r: f64| 2. * nu * r.powf(-1. / (2. * nu));
-            let (j0, y0, _, _) = besseljy(nu, x(r0));
+            let channel = AnalyticChannel::power_law(n, r0);
 
-            let wave = |r: f64| {
-                let x = x(r);
-                let (j, y, j_deriv, y_deriv) = besseljy(nu, x);
-                let z = y0 * j - j0 * y;
-                let z_deriv = y0 * j_deriv - j0 * y_deriv;
-
-                // d/dr [sqrt(r) Z(x)] with dx/dr = -x / (2 nu r)
-                (r.sqrt() * z, (z - x / nu * z_deriv) / (2. * r.sqrt()))
-            };
-            let w = FuncW(|r: f64| r.powi(-n));
-
-            for r_end in [1., 5., 30.] {
-                let propagated = propagate(method, &w, 1.1 * r0, wave(1.1 * r0), r_end);
-                assert_wave(propagated, wave, tolerance, &format!("{method:?}, n = {n}, r = {r_end}"));
+            for r in [1., 5., 30.] {
+                check(method, &channel, (1.1 * r0, r), tolerances, &format!("n = {n}"));
             }
         }
     }
+
+    // The tolerances are (end solution, reconstructed wavefunction). The Numerov ratio is a local
+    // quantity, nearly insensitive to the accumulated phase error that the wavefunction shows.
 
     #[test]
     fn test_analytic_numerov() {
-        // limited by the first-order start (see todo list)
-        check_linear(Method::Numerov, 1e-6);
-        check_free_waves(Method::Numerov, 1e-5);
-        check_power_laws(Method::Numerov, 1e-6);
+        check_linear(Method::Numerov, (1e-11, 1e-9));
+        check_free_waves(Method::Numerov, (1e-8, 1e-7));
+        check_power_laws(Method::Numerov, (1e-9, 2e-7));
     }
 
     #[test]
     fn test_analytic_log_derivative() {
-        check_linear(Method::LogDerivative, 1e-6);
-        check_free_waves(Method::LogDerivative, 1e-8);
-        check_power_laws(Method::LogDerivative, 1e-9);
+        check_linear(Method::LogDerivative, (1e-9, 1e-9));
+        check_free_waves(Method::LogDerivative, (1e-8, 1e-8));
+        check_power_laws(Method::LogDerivative, (2e-8, 2e-8));
     }
 
     #[test]
-    #[ignore = "todo: AiryLogDerivative is inaccurate for intermediate step sizes (see todo list)"]
     fn test_analytic_airy() {
-        check_linear(Method::Airy, 1e-10);
-        check_free_waves(Method::Airy, 1e-8);
-        check_power_laws(Method::Airy, 1e-9);
+        check_linear(Method::Airy, (3e-11, 3e-11));
+        check_free_waves(Method::Airy, (3e-8, 3e-8));
+        check_power_laws(Method::Airy, (1e-7, 1e-7));
     }
 
-    /// The Airy propagator is exact for a linear `W` at any step size, so this should hold to
-    /// rounding. It does for fixed steps 0.25-1 (~1e-13), but fails for 0.1 and 0.01.
+    /// The Numerov step doubles from `dr_min` until doubling would exceed
+    /// `wavelength / wave_ratio`: for `k = 5`, `1e-5 * 2^6 = 6.4e-4`.
     #[test]
-    #[ignore = "todo: AiryLogDerivative is inaccurate for intermediate step sizes (see todo list)"]
+    fn test_numerov_step_doubling() {
+        let channel = AnalyticChannel::free(5., 0, 0.4);
+        let step = ConstRefStepStrat::LocalWavelength {
+            dr_min: 1e-5,
+            dr_max: 1e-3,
+            wave_ratio: 1000.,
+        };
+        let (value, derivative) = (channel.wave)(2.);
+        let boundary = Boundary {
+            r_start: 2.,
+            direction: Direction::Inwards,
+            value,
+            derivative,
+        };
+        let mut numerov = RatioNumerov::new(&channel, step, boundary);
+        let sol = numerov.propagate_to(2. - PI / 15.);
+
+        assert_approx_eq!(sol.dr, -6.4e-4, 1e-10);
+        // the `F` factors of the Numerov ratio cancel for a constant `W`
+        let (expected, scale) = channel.ratio(sol.r, sol.dr);
+        assert_approx_eq!((sol.sol.0 - expected) / scale, 0., 1e-8);
+    }
+
+    /// For a linear `W` the estimate of `W''` vanishes, so the error-estimated step grows to
+    /// `dr_max`, and the propagator stays exact.
+    #[test]
+    fn test_airy_error_estimated_linear() {
+        let channel = AnalyticChannel::linear(1., 0.);
+        let (value, derivative) = (channel.wave)(-6.);
+        let boundary = Boundary {
+            r_start: -6.,
+            direction: Direction::Outwards,
+            value,
+            derivative,
+        };
+        let step = LinearRefStepStrat::ErrorEstimated {
+            tolerance: 1e-10,
+            change_power: 3.,
+            dr_min: 1e-3,
+            dr_max: 1.,
+        };
+        let mut airy = AiryLogDerivative::new(&channel, step, boundary);
+
+        // the step at most doubles, so 1e-3 -> 1 takes 10 steps
+        for _ in 0..12 {
+            airy.step();
+        }
+        assert_eq!(airy.step().dr, 1.);
+
+        let sol = airy.propagate_to(1.5);
+        assert_approx_eq!(sol.sol.0, channel.log_deriv(1.5).0, 1e-10);
+    }
+
+    /// The Airy propagator is exact for a linear `W` at any step size, so the node count must not
+    /// depend on it; `Ai` has three zeros in `[-6, 1.5]`.
+    #[test]
+    #[ignore = "todo: the node count adds at most one node per step"]
+    fn test_airy_node_count_long_steps() {
+        let channel = AnalyticChannel::linear(1., 0.);
+
+        for (r_start, r_end) in [(-6., 1.5), (1.5, -6.)] {
+            for dr in [0.5, 1.5, 2.5, 7.5] {
+                let (value, derivative) = (channel.wave)(r_start);
+                let boundary = Boundary {
+                    r_start,
+                    direction: direction(r_start, r_end),
+                    value,
+                    derivative,
+                };
+                let mut airy = AiryLogDerivative::new(&channel, LinearRefStepStrat::Fixed { dr }, boundary);
+                airy.propagate_to(r_end);
+
+                assert_eq!(airy.nodes(), Nodes(3), "{r_start} -> {r_end}, dr = {dr}");
+            }
+        }
+    }
+
+    /// The log-derivative propagator uses the constant `W` as its reference, so it is exact for
+    /// `psi = cos(k r + 0.4)` up to rounding. Fixed steps of 0.1 from `-6` leave `dr + O(1e-15)`
+    /// before `1.5`, which must not become a last step of `O(1e-15)`.
+    #[test]
+    fn test_log_derivative_fixed_steps() {
+        let k = 1.3;
+        let w = FuncW(|_| k * k);
+        let wave = |r: f64| ((k * r + 0.4).cos(), -k * (k * r + 0.4).sin());
+
+        for (direction, r_start, r_end) in [(Direction::Outwards, -6., 1.5), (Direction::Inwards, 1.5, -6.)] {
+            for dr in [0.1, 0.01] {
+                let (value, derivative) = wave(r_start);
+                let boundary = Boundary {
+                    r_start,
+                    direction,
+                    value,
+                    derivative,
+                };
+                let mut propagator = LogDerivative::new(&w, ConstRefStepStrat::Fixed { dr }, boundary);
+                let sol = propagator.propagate_to(r_end);
+
+                let (value, derivative) = wave(r_end);
+                let tolerance = 1e-11 + 1e-13 / (dr * dr);
+                assert_eq!(sol.r, r_end, "{direction:?}, dr = {dr}");
+                assert_approx_eq!(sol.sol.0, derivative / value, tolerance, "{direction:?}, dr = {dr}");
+            }
+        }
+    }
+
+    /// The Airy propagator is exact for a linear `W` at any step size, so only rounding remains:
+    /// each step loses ~`1e-15 / dr`, over `7.5 / dr` steps. With `dr = 0.1` and `0.01`, rounding
+    /// drift leaves `dr + O(1e-15)` before the end, which must not become a last step of
+    /// `O(1e-15)`.
+    #[test]
     fn test_airy_linear_fixed_steps() {
-        let w = FuncW(|r: f64| -r);
-        let start = eval_airy(-6.);
-        let end = eval_airy(1.5);
+        let channel = AnalyticChannel::linear(1., 0.);
 
-        for dr in [1., 0.25, 0.1, 0.01] {
-            let boundary = Boundary {
-                r_start: -6.,
-                direction: Direction::Outwards,
-                value: start.ai(),
-                derivative: start.ai_deriv(),
+        for (direction, r_start, r_end) in [(Direction::Outwards, -6., 1.5), (Direction::Inwards, 1.5, -6.)] {
+            for dr in [1., 0.25, 0.1, 0.01] {
+                let (value, derivative) = (channel.wave)(r_start);
+                let boundary = Boundary {
+                    r_start,
+                    direction,
+                    value,
+                    derivative,
+                };
+                let mut airy = AiryLogDerivative::new(&channel, LinearRefStepStrat::Fixed { dr }, boundary);
+                let sol = airy.propagate_to(r_end);
+
+                let tolerance = 1e-11 + 1e-13 / (dr * dr);
+                assert_eq!(sol.r, r_end, "{direction:?}, dr = {dr}");
+                assert_approx_eq!(sol.sol.0, channel.log_deriv(r_end).0, tolerance, "{direction:?}, dr = {dr}");
+            }
+        }
+    }
+
+    /// One step for `W = -s r`, whose solutions are `cos(eta) Ai(c r) + sin(eta) Bi(c r)` with
+    /// `c = s^(1/3)`. The step goes from `x` to `y` in the Airy argument `c r`, which selects the
+    /// branch of `get_imbeddings`; several `eta` determine the whole step map.
+    #[test]
+    fn test_airy_single_step_branches() {
+        // (s, x, y, tolerance)
+        let cases = [
+            (1., 1., 2., 1e-12),    // x, y >= 0
+            (1., -3., -2., 1e-12),  // x, y < 0
+            (1., -6., -1., 1e-12),  // x, y < 0 across the switch of `eval_airy` at -5
+            (1., -0.5, 0.5, 1e-12), // x < 0 <= y
+            (1., 0.5, -0.5, 1e-12), // x >= 0 > y, inwards
+            (-1., -3., -2., 1e-12), // W' > 0
+            (-1., -0.5, 0.5, 1e-12),
+            (8., 20.5, 21.5, 1e-10), // asymptotic, x >= 20
+            (8., 21.5, 20.5, 1e-10),
+            (8., 19.5, 20.5, 1e-10),   // into the asymptotic region
+            (8., -21.5, -20.5, 1e-12), // asymptotic, x <= -20
+            (8., -20.5, -21.5, 1e-12),
+            (8., -20.5, -19.5, 1e-12),
+            (-8., -21.5, -20.5, 1e-12),
+        ];
+
+        for (s, x, y, tolerance) in cases {
+            let c = f64::cbrt(s);
+            let w = FuncW(move |r: f64| -s * r);
+            let wave = |eta: f64, r: f64| {
+                let airy = eval_airy(c * r);
+
+                (
+                    eta.cos() * airy.ai() + eta.sin() * airy.bi(),
+                    c * (eta.cos() * airy.ai_deriv() + eta.sin() * airy.bi_deriv()),
+                )
             };
-            let mut airy = AiryLogDerivative::new(&w, LinearRefStepStrat::Fixed { dr }, boundary);
-            let sol = airy.propagate_to(1.5);
 
-            assert_approx_eq!(sol.sol.0, end.ai_deriv() / end.ai(), 1e-10, "dr = {dr}");
+            let (r_start, r_end) = (x / c, y / c);
+            let dr = (r_end - r_start).abs();
+
+            for eta in [0., 0.4, 1.3, 2.5] {
+                let (value, derivative) = wave(eta, r_start);
+                let boundary = Boundary {
+                    r_start,
+                    direction: direction(r_start, r_end),
+                    value,
+                    derivative,
+                };
+                let mut airy = AiryLogDerivative::new(&w, LinearRefStepStrat::Fixed { dr }, boundary);
+                let sol = airy.step();
+
+                let (value, derivative) = wave(eta, sol.r);
+                assert_approx_eq!(
+                    sol.sol.0,
+                    derivative / value,
+                    tolerance,
+                    "s = {s}, x = {x}, y = {y}, eta = {eta}"
+                );
+            }
         }
     }
 }

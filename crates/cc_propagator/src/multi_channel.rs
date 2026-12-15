@@ -85,6 +85,9 @@ impl WaveStorage<Mat<f64>> {
     }
 }
 
+/// Comparisons with analytic solutions of `Psi'' = -W Psi` for two channels coupled by a constant
+/// rotation: `W = U diag(w_1, w_2) U^T` has the solution `Psi = U diag(psi_1, psi_2) U^T`, so in
+/// the basis of `U` the propagated solution is diagonal with the single-channel values.
 #[cfg(test)]
 mod tests {
     use std::f64::consts::PI;
@@ -92,10 +95,10 @@ mod tests {
     use cc_math_utils::assert_approx_eq;
     use faer::{
         Col,
-        col,
         mat,
     };
 
+    use super::*;
     use crate::multi_channel::airy::AiryLogDerivative;
     use crate::multi_channel::diabatic_log_derivative::{
         JohnsonLogDerivative,
@@ -107,252 +110,486 @@ mod tests {
         ConstRefStepStrat,
         LinearRefStepStrat,
     };
-    use crate::test_utils::propagate_recorded;
+    use crate::test_utils::{
+        AnalyticChannel,
+        direction,
+        rotate_diag,
+        rotation,
+    };
     use crate::{
         Boundary,
         Direction,
+        Nodes,
         Ratio,
         Solution,
     };
 
-    use super::*;
+    struct Rotated([AnalyticChannel; 2]);
 
-    struct SingleValue(Matrix);
+    impl Rotated {
+        /// Returns `U diag(f(channel 1), f(channel 2)) U^T`.
+        fn rotated(&self, f: impl Fn(&AnalyticChannel) -> f64) -> Matrix {
+            rotate_diag(f(&self.0[0]), f(&self.0[1]))
+        }
 
-    impl WMatrix<f64> for SingleValue {
+        /// Returns the exact solution at `r_start` for a propagation to `r_end`.
+        fn boundary(&self, r_start: f64, r_end: f64) -> Boundary<Matrix> {
+            Boundary {
+                r_start,
+                direction: direction(r_start, r_end),
+                value: self.rotated(|c| (c.wave)(r_start).0),
+                derivative: self.rotated(|c| (c.wave)(r_start).1),
+            }
+        }
+
+        /// Returns the number of zeros of `det Psi = psi_1 psi_2` between `r_a` and `r_b`.
+        fn zeros(&self, r_a: f64, r_b: f64) -> Nodes {
+            Nodes(self.0.iter().map(|c| c.zeros(r_a, r_b)).sum())
+        }
+    }
+
+    impl WMatrix<f64> for Rotated {
         fn size(&self) -> usize {
-            assert_eq!(
-                self.0.nrows(),
-                self.0.ncols(),
-                "mismatch of number of rows and cols in WMatrix"
-            );
-
-            self.0.nrows()
+            2
         }
 
-        fn value_inplace(&self, _r: f64, value: &mut Matrix) {
-            value.copy_from(&self.0);
+        fn value_inplace(&self, r: f64, value: &mut Matrix) {
+            value.copy_from(self.rotated(|c| (c.w)(r)));
         }
     }
 
-    // `W = U diag(K1^2, K2^2) U^T` with `U` a 45° rotation, so the channels are coupled. With the
-    // boundary below, the exact solution is `U diag(cos(K1 r), cos(K2 r)) U^T`.
-    const K1: f64 = 5.;
-    const K2: f64 = 9.;
-    /// Propagation ends, chosen away from the nodes of `cos(K1 r)`.
-    const R_ENDS: [f64; 2] = [PI / (3. * K1), 2. * PI / (3. * K1)];
-
-    fn rotation() -> Matrix {
-        mat![[1., 1.], [-1., 1.]] / f64::sqrt(2.)
+    #[derive(Clone, Copy, Debug)]
+    enum Method {
+        Numerov,
+        Johnson,
+        Manolopoulos,
+        QuasiAdiabatic,
+        Airy,
     }
 
-    /// Returns `U diag(f(K1), f(K2)) U^T`.
-    fn rotated(f: impl Fn(f64) -> f64) -> Matrix {
+    // Each step loses ~`ε / (dr |psi' / psi|)` to rounding, so `dr_min` is not smaller than
+    // needed (see the single-channel tests); a few hundred steps per propagation give errors ~1e-6
+    // for the constant-reference methods.
+    fn const_ref_step() -> ConstRefStepStrat {
+        ConstRefStepStrat::LocalWavelength {
+            dr_min: 1e-3,
+            dr_max: 0.1,
+            wave_ratio: 100.,
+        }
+    }
+
+    // as in the single-channel tests, except that `dr_max` keeps the steps shorter than half a
+    // wavelength in the linear case, as the node count misses further zeros within a step (see
+    // the single-channel `test_airy_node_count_long_steps`)
+    fn linear_ref_step() -> LinearRefStepStrat {
+        LinearRefStepStrat::ErrorEstimated {
+            tolerance: 1e-7,
+            change_power: 3.,
+            dr_min: 1e-3,
+            dr_max: 0.5,
+        }
+    }
+
+    /// Propagates the exact solution from `r_start` to `r_end`, recording the connections in
+    /// `storage`. Returns the error of the end solution (see [`log_deriv_error`] and
+    /// [`numerov_error`]) and the node count, which Numerov does not keep.
+    fn propagate(
+        method: Method,
+        channels: &Rotated,
+        r_start: f64,
+        r_end: f64,
+        storage: &mut WaveStorage<Matrix>,
+    ) -> (f64, Option<Nodes>) {
+        let boundary = channels.boundary(r_start, r_end);
+        let step = const_ref_step();
+
+        match method {
+            Method::Numerov => {
+                let mut numerov = RatioNumerov::new(channels, step, boundary);
+                numerov.insert_watcher(storage);
+
+                (numerov_error(channels, numerov.propagate_to(r_end)), None)
+            }
+            Method::Johnson => {
+                let propagator = JohnsonLogDerivative::new(channels, step, boundary);
+                propagate_log_deriv(channels, propagator, storage, r_end)
+            }
+            Method::Manolopoulos => {
+                let propagator = ManolopoulosLogDerivative::new(channels, step, boundary);
+                propagate_log_deriv(channels, propagator, storage, r_end)
+            }
+            Method::QuasiAdiabatic => {
+                let propagator = QuasiAdiabaticLogDerivative::new(channels, step, boundary);
+                propagate_log_deriv(channels, propagator, storage, r_end)
+            }
+            Method::Airy => {
+                let propagator = AiryLogDerivative::new(channels, linear_ref_step(), boundary);
+                propagate_log_deriv(channels, propagator, storage, r_end)
+            }
+        }
+    }
+
+    fn propagate_log_deriv<'a>(
+        channels: &Rotated,
+        mut propagator: impl LogDerivativePropagator<'a>,
+        storage: &'a mut WaveStorage<Matrix>,
+        r_end: f64,
+    ) -> (f64, Option<Nodes>) {
+        propagator.insert_watcher(storage);
+        let error = log_deriv_error(channels, propagator.propagate_to(r_end));
+
+        (error, Some(propagator.nodes()))
+    }
+
+    /// Returns the largest error of the log-derivative in the basis of `U`, relative to the scales
+    /// of [`AnalyticChannel::log_deriv`].
+    fn log_deriv_error(channels: &Rotated, sol: &Solution<LogDeriv<Matrix>>) -> f64 {
+        let [(expected_1, scale_1), (expected_2, scale_2)] = channels.0.each_ref().map(|c| c.log_deriv(sol.r));
+
+        eigenbasis_error(&sol.sol.0, [expected_1, expected_2], [scale_1, scale_2])
+    }
+
+    /// As [`log_deriv_error`] for Numerov, which holds the ratio `F(r) F(r - dr)^-1` of
+    /// `F = (1 + dr² W / 12) Psi`, with the scales of [`AnalyticChannel::ratio`].
+    fn numerov_error(channels: &Rotated, sol: &Solution<Ratio<Matrix>>) -> f64 {
+        let f = |i: usize, r: f64| 1. + sol.dr * sol.dr / 12. * (channels.0[i].w)(r);
+
+        // the `f` factors are diagonal in the basis of `U`
         let u = rotation();
-        &u * mat![[f(K1), 0.], [0., f(K2)]] * u.transpose()
+        let mut ratio = u.transpose() * &sol.sol.0 * &u;
+        for i in 0..2 {
+            for j in 0..2 {
+                ratio[(i, j)] *= f(j, sol.r - sol.dr) / f(i, sol.r);
+            }
+        }
+        let ratio = &u * ratio * u.transpose();
+
+        let [(expected_1, scale_1), (expected_2, scale_2)] = channels.0.each_ref().map(|c| c.ratio(sol.r, sol.dr));
+
+        eigenbasis_error(&ratio, [expected_1, expected_2], [scale_1, scale_2])
     }
 
-    fn w_matrix() -> SingleValue {
-        SingleValue(rotated(|k| k * k))
+    /// Returns the largest error of `value`, transformed to the basis of `U`, against
+    /// `diag(expected)`, with the diagonal relative to `scales` and the off-diagonal relative to
+    /// the larger scale.
+    fn eigenbasis_error(value: &Matrix, expected: [f64; 2], scales: [f64; 2]) -> f64 {
+        let u = rotation();
+        let value = u.transpose() * value * &u;
+        let off_diagonal_scale = scales[0].max(scales[1]);
+
+        [
+            (value[(0, 0)] - expected[0]) / scales[0],
+            (value[(1, 1)] - expected[1]) / scales[1],
+            value[(0, 1)] / off_diagonal_scale,
+            value[(1, 0)] / off_diagonal_scale,
+        ]
+        .into_iter()
+        .fold(0., |max, error| f64::max(max, error.abs()))
     }
 
-    fn boundary(direction: Direction) -> Boundary<Matrix> {
-        Boundary {
-            r_start: 0.,
-            direction,
-            value: mat![[1., 0.], [0., 1.]],
-            derivative: mat![[0., 0.], [0., 0.]],
+    /// Returns the largest error of the eigenchannel solutions `U e_i psi_i` reconstructed from
+    /// `storage`, in the basis of `U` and relative to [`AnalyticChannel::amplitude`], starting
+    /// from the exact value at either end.
+    ///
+    /// A solution is stable to reconstruct only in the direction in which it is not outgrown by
+    /// another one. With a channel that is closed throughout, which grows in the direction of
+    /// propagation, only the other channel is reconstructed, from the end of the propagation.
+    fn reconstruction_error(storage: &WaveStorage<Matrix>, channels: &Rotated, closed: [bool; 2]) -> f64 {
+        let u = rotation();
+        let mut error: f64 = 0.;
+        let directions: &[bool] = if closed.contains(&true) { &[true] } else { &[true, false] };
+
+        for (i, channel) in channels.0.iter().enumerate().filter(|&(i, _)| !closed[i]) {
+            for &last_first in directions {
+                let r_init = if last_first {
+                    *storage.rs.last().unwrap()
+                } else {
+                    storage.rs[0]
+                };
+                let mut wave_init = Col::zeros(2);
+                wave_init[i] = (channel.wave)(r_init).0;
+                let (rs, values) = storage.reconstruct((&u * wave_init).as_ref(), last_first);
+
+                for (r, value) in rs.into_iter().zip(values) {
+                    let value = u.transpose() * Col::from_fn(2, |j| value[j]);
+                    let amplitude = channel.amplitude(r);
+
+                    error = error
+                        .max((value[i] - (channel.wave)(r).0).abs() / amplitude)
+                        .max(value[1 - i].abs() / amplitude);
+                }
+            }
+        }
+
+        error
+    }
+
+    /// Propagates the exact solution of `channels` from `r_start` to `r_end` and compares the end
+    /// solution, the reconstructed wavefunction and the node count with the exact ones.
+    fn check(
+        method: Method,
+        channels: &Rotated,
+        (r_start, r_end): (f64, f64),
+        (tolerance, wave_tolerance): (f64, f64),
+        label: &str,
+    ) {
+        let label = format!("{method:?}, {label}, {r_start} -> {r_end}");
+        let mut storage = WaveStorage::default();
+        let (error, nodes) = propagate(method, channels, r_start, r_end, &mut storage);
+
+        let closed = channels.0.each_ref().map(|c| (c.w)(r_start) < 0. && (c.w)(r_end) < 0.);
+        assert_approx_eq!(error, 0., tolerance, "{label}");
+        assert_approx_eq!(
+            reconstruction_error(&storage, channels, closed),
+            0.,
+            wave_tolerance,
+            "{label}"
+        );
+        if let Some(nodes) = nodes {
+            assert_eq!(nodes, channels.zeros(r_start, r_end), "{label}");
         }
     }
 
-    /// Exact wavefunction in the `K1` eigenchannel.
-    fn wave(r: f64) -> Col<f64> {
-        rotation() * col![f64::cos(K1 * r), 0.]
-    }
+    /// `W_1 = -(r - 7)` and `W_2 = -2 (r - 7.5)` (Airy functions); both channels cross their
+    /// turning points, at different `r`.
+    fn check_linear(method: Method, tolerances: (f64, f64)) {
+        let channels = Rotated([AnalyticChannel::linear(1., 7.), AnalyticChannel::linear(2., 7.5)]);
 
-    /// Reconstructs the wavefunction in both directions and checks the far end against [`wave`].
-    fn assert_wave(storage: &WaveStorage<Matrix>, err: f64) {
-        for last_first in [false, true] {
-            let r_init = if last_first {
-                *storage.rs.last().unwrap()
-            } else {
-                storage.rs[0]
-            };
-            let (rs, values) = storage.reconstruct(wave(r_init).as_ref(), last_first);
-
-            let expected: Vec<f64> = wave(*rs.last().unwrap()).iter().copied().collect();
-            assert_approx_eq!(iter => expected, values.last().unwrap(), err);
+        for range in [(1., 8.5), (8.5, 1.)] {
+            check(method, &channels, range, tolerances, "linear");
         }
     }
 
-    /// Checks the diagonal of the Numerov ratio; the off-diagonal elements are a small difference
-    /// of the eigenchannel ratios and too sensitive for a relative comparison.
-    fn assert_numerov_ratio(sol: &Solution<Ratio<Matrix>>) {
-        let expected = rotated(|k| f64::cos(k * sol.r) / f64::cos(k * (sol.r - sol.dr)));
+    /// Free waves with different `k`, `l` and phases, and free waves with a closed channel, which
+    /// grows from 1 at the start in the direction of propagation.
+    fn check_free_waves(method: Method, tolerances: (f64, f64)) {
+        let open = || [AnalyticChannel::free(1.3, 0, 0.6), AnalyticChannel::free(0.7, 2, 2.)];
+        let with_closed = |sign: f64, r_start: f64| {
+            [
+                [AnalyticChannel::free(1.3, 1, 0.), AnalyticChannel::closed(2. * sign, r_start)],
+                [
+                    AnalyticChannel::free(0.9, 3, PI / 2.),
+                    AnalyticChannel::closed(0.5 * sign, r_start),
+                ],
+            ]
+        };
 
-        assert_approx_eq!(expected[(0, 0)], sol.sol.0[(0, 0)], 1e-4);
-        assert_approx_eq!(expected[(1, 1)], sol.sol.0[(1, 1)], 1e-4);
+        for ((r_start, r_end), sign) in [((2., 40.), 1.), ((40., 2.), -1.)] {
+            check(method, &Rotated(open()), (r_start, r_end), tolerances, "open");
+
+            for (i, pair) in with_closed(sign, r_start).into_iter().enumerate() {
+                check(
+                    method,
+                    &Rotated(pair),
+                    (r_start, r_end),
+                    tolerances,
+                    &format!("closed pair {i}"),
+                );
+            }
+        }
     }
 
-    fn assert_log_deriv(sol: &Solution<LogDeriv<Matrix>>, storage: &WaveStorage<Matrix>) {
-        assert_approx_eq!(mat => rotated(|k| -k * f64::tan(k * sol.r)), sol.sol.0, 1e-4);
-        assert_wave(storage, 1e-4);
+    /// Zero-energy s-waves in `1/r^4` and `1/r^6` with a common hard wall at `r0 = 0.25`; the
+    /// reconstruction covers the whole range from the wall region to the long range.
+    fn check_power_laws(method: Method, tolerances: (f64, f64)) {
+        let channels = Rotated([AnalyticChannel::power_law(4, 0.25), AnalyticChannel::power_law(6, 0.25)]);
+
+        for range in [(0.275, 30.), (30., 0.275)] {
+            check(method, &channels, range, tolerances, "power laws");
+        }
+    }
+
+    // The tolerances are (end solution, reconstructed wavefunction).
+
+    #[test]
+    fn test_analytic_numerov() {
+        check_linear(Method::Numerov, (2e-6, 2e-5));
+        check_free_waves(Method::Numerov, (1e-5, 5e-5));
+        check_power_laws(Method::Numerov, (2e-6, 2e-5));
     }
 
     #[test]
-    pub fn test_multi_chan_numerov() {
-        let w_matrix = w_matrix();
-
-        for r in R_ENDS {
-            let mut storage = WaveStorage::default();
-            let numerov = RatioNumerov::new(
-                &w_matrix,
-                ConstRefStepStrat::Fixed { dr: 1e-4 },
-                boundary(Direction::Outwards),
-            );
-            let sol = propagate_recorded(numerov, &mut storage, r);
-
-            assert_numerov_ratio(&sol);
-            assert_wave(&storage, 1e-3);
-        }
+    fn test_analytic_johnson() {
+        check_linear(Method::Johnson, (1e-5, 5e-6));
+        check_free_waves(Method::Johnson, (3e-5, 3e-5));
+        check_power_laws(Method::Johnson, (1e-5, 1e-5));
     }
 
     #[test]
-    pub fn test_multi_chan_numerov_inwards() {
-        let w_matrix = w_matrix();
-        // the step doubles from `dr_min` until doubling would exceed `wavelength / wave_ratio`
+    fn test_analytic_manolopoulos() {
+        check_linear(Method::Manolopoulos, (2e-5, 1e-5));
+        check_free_waves(Method::Manolopoulos, (3e-5, 3e-5));
+        check_power_laws(Method::Manolopoulos, (1e-5, 1e-5));
+    }
+
+    #[test]
+    fn test_analytic_quasi_adiabatic() {
+        check_linear(Method::QuasiAdiabatic, (5e-6, 5e-6));
+        // the last pair has an exact crossing of the eigenvalues of `W` at r = 3.4, where the
+        // eigenvectors are ill-conditioned (3e-5; 1e-8 with 10 times smaller steps)
+        check_free_waves(Method::QuasiAdiabatic, (1e-4, 1e-4));
+        check_power_laws(Method::QuasiAdiabatic, (1e-5, 1e-5));
+    }
+
+    #[test]
+    fn test_analytic_airy() {
+        check_linear(Method::Airy, (5e-12, 5e-12));
+        check_free_waves(Method::Airy, (1e-8, 1e-8));
+        check_power_laws(Method::Airy, (5e-8, 5e-8));
+    }
+
+    /// The Numerov step doubles from `dr_min` until doubling would exceed
+    /// `wavelength / wave_ratio`, with the wavelength of the largest diagonal element of `W`, here
+    /// `(5² + 9²) / 2 = 53`: `1e-5 * 2^6 = 6.4e-4`.
+    #[test]
+    fn test_numerov_step_doubling() {
+        let channels = Rotated([AnalyticChannel::free(5., 0, 0.4), AnalyticChannel::free(9., 0, 1.1)]);
         let step = ConstRefStepStrat::LocalWavelength {
             dr_min: 1e-5,
             dr_max: 1e-3,
             wave_ratio: 1000.,
         };
-        let mut numerov = RatioNumerov::new(&w_matrix, step, boundary(Direction::Inwards));
+        let mut numerov = RatioNumerov::new(&channels, step, channels.boundary(2., 0.));
+        let sol = numerov.propagate_to(2. - PI / 15.);
 
-        let sol = numerov.propagate_to(-R_ENDS[0]);
         assert_approx_eq!(sol.dr, -6.4e-4, 1e-10);
-        assert_numerov_ratio(sol);
+        assert_approx_eq!(numerov_error(&channels, sol), 0., 1e-6);
     }
 
-    /// The tests above have constant `W`, under which the `f` factors of the Numerov connection
-    /// cancel; with varying `W` the single- and multi-channel versions must still agree.
+    /// Constant `W`, for which the Manolopoulos reference (the diagonal of `W`, exact for
+    /// diagonal `W`) and the quasi-adiabatic reference (the eigenvalues of `W`, exact for coupled
+    /// `W`) leave only rounding. Fixed steps of 0.1 from `-6` leave `dr + O(1e-15)` before `1.5`,
+    /// which must not become a last step of `O(1e-15)`.
     #[test]
-    pub fn test_numerov_single_multi_wave_agree() {
-        use crate::single_channel::WFunction;
-        use crate::single_channel::numerov::RatioNumerov as SingleRatioNumerov;
+    fn test_log_derivative_fixed_steps() {
+        struct ConstantW(Matrix);
 
-        // W = k^2 - l (l + 1) / r^2 for k = 5, l = 1
-        struct Centrifugal;
-
-        impl WFunction for Centrifugal {
-            fn value(&self, r: f64) -> f64 {
-                25. - 2. / (r * r)
-            }
-        }
-
-        impl WMatrix<f64> for Centrifugal {
+        impl WMatrix<f64> for ConstantW {
             fn size(&self) -> usize {
-                1
+                self.0.nrows()
             }
 
-            fn value_inplace(&self, r: f64, value: &mut Matrix) {
-                value[(0, 0)] = WFunction::value(self, r)
+            fn value_inplace(&self, _r: f64, value: &mut Matrix) {
+                value.copy_from(&self.0);
             }
         }
 
-        let step = ConstRefStepStrat::Fixed { dr: 1e-2 };
+        const K: [f64; 2] = [5., 9.];
+        let phase = |k: f64, r: f64| k * r + 0.4;
 
-        let boundary_single = Boundary {
-            r_start: 1.,
-            direction: Direction::Outwards,
-            value: 1.,
-            derivative: 0.,
+        for coupled in [false, true] {
+            let transform = |d1: f64, d2: f64| {
+                if coupled {
+                    rotate_diag(d1, d2)
+                } else {
+                    mat![[d1, 0.], [0., d2]]
+                }
+            };
+            let w_matrix = ConstantW(transform(K[0] * K[0], K[1] * K[1]));
+
+            for (direction, r_start, r_end) in [(Direction::Outwards, -6., 1.5), (Direction::Inwards, 1.5, -6.)] {
+                let boundary = Boundary {
+                    r_start,
+                    direction,
+                    value: transform(phase(K[0], r_start).cos(), phase(K[1], r_start).cos()),
+                    derivative: transform(-K[0] * phase(K[0], r_start).sin(), -K[1] * phase(K[1], r_start).sin()),
+                };
+                let step = ConstRefStepStrat::Fixed { dr: 0.1 };
+                let sol = if coupled {
+                    QuasiAdiabaticLogDerivative::new(&w_matrix, step, boundary)
+                        .propagate_to(r_end)
+                        .clone()
+                } else {
+                    ManolopoulosLogDerivative::new(&w_matrix, step, boundary)
+                        .propagate_to(r_end)
+                        .clone()
+                };
+
+                let expected = transform(-K[0] * phase(K[0], r_end).tan(), -K[1] * phase(K[1], r_end).tan());
+                assert_eq!(sol.r, r_end, "coupled = {coupled}, {direction:?}");
+                assert_approx_eq!(mat => sol.sol.0, expected, 1e-10, "coupled = {coupled}, {direction:?}");
+            }
+        }
+    }
+
+    /// For a linear `W` the estimate of `W''` vanishes, so the error-estimated step grows to
+    /// `dr_max`, and the propagator stays exact.
+    #[test]
+    fn test_airy_error_estimated_linear() {
+        let channels = Rotated([AnalyticChannel::linear(1., 0.), AnalyticChannel::linear(2., 0.)]);
+        let step = LinearRefStepStrat::ErrorEstimated {
+            tolerance: 1e-10,
+            change_power: 3.,
+            dr_min: 1e-3,
+            dr_max: 1.,
         };
-        let mut storage_single = WaveStorage::default();
-        let numerov = SingleRatioNumerov::new(&Centrifugal, step.clone(), boundary_single);
-        propagate_recorded(numerov, &mut storage_single, 3.);
+        let mut airy = AiryLogDerivative::new(&channels, step, channels.boundary(-6., 1.5));
 
-        let boundary_multi = Boundary {
-            r_start: 1.,
-            direction: Direction::Outwards,
-            value: mat![[1.]],
-            derivative: mat![[0.]],
-        };
-        let mut storage_multi = WaveStorage::default();
-        let numerov = RatioNumerov::new(&Centrifugal, step, boundary_multi);
-        propagate_recorded(numerov, &mut storage_multi, 3.);
-
-        let (_, wave_single) = storage_single.reconstruct(1., false);
-        let (_, wave_multi) = storage_multi.reconstruct(col![1.].as_ref(), false);
-        let wave_multi: Vec<f64> = wave_multi.iter().map(|w| w[0]).collect();
-
-        assert_approx_eq!(iter => wave_single, wave_multi, 1e-10);
-    }
-
-    #[test]
-    pub fn test_multi_chan_log_derivative_johnson() {
-        let w_matrix = w_matrix();
-
-        for r in R_ENDS {
-            let mut storage = WaveStorage::default();
-            let propagator = JohnsonLogDerivative::new(
-                &w_matrix,
-                ConstRefStepStrat::Fixed { dr: 1e-3 },
-                boundary(Direction::Outwards),
-            );
-            let sol = propagate_recorded(propagator, &mut storage, r);
-
-            assert_log_deriv(&sol, &storage);
+        // the step at most doubles, so 1e-3 -> 1 takes 10 steps
+        for _ in 0..12 {
+            airy.step();
         }
+        assert_eq!(airy.step().dr, 1.);
+
+        assert_approx_eq!(log_deriv_error(&channels, airy.propagate_to(1.5)), 0., 1e-9);
     }
 
+    /// Switching the propagator mid-way, as for different short- and long-range methods: the new
+    /// propagator continues from the solution and the node count of the first one.
     #[test]
-    pub fn test_multi_chan_log_derivative_manolopoulos() {
-        let w_matrix = w_matrix();
+    fn test_from_log_derivative() {
+        let channels = Rotated([AnalyticChannel::free(1.3, 0, 0.6), AnalyticChannel::free(0.7, 2, 2.)]);
+        let (r_start, r_switch, r_end) = (2., 15., 40.);
 
-        for r in R_ENDS {
-            let mut storage = WaveStorage::default();
-            let propagator = ManolopoulosLogDerivative::new(
-                &w_matrix,
-                ConstRefStepStrat::Fixed { dr: 1e-3 },
-                boundary(Direction::Outwards),
-            );
-            let sol = propagate_recorded(propagator, &mut storage, r);
+        let mut first = ManolopoulosLogDerivative::new(&channels, const_ref_step(), channels.boundary(r_start, r_end));
+        let solution = first.propagate_to(r_switch).clone();
+        let nodes = first.nodes();
 
-            assert_log_deriv(&sol, &storage);
-        }
-    }
+        let continued: [(Method, Box<dyn LogDerivativePropagator>); 4] = [
+            (
+                Method::Johnson,
+                Box::new(JohnsonLogDerivative::from_log_derivative(
+                    &channels,
+                    const_ref_step(),
+                    solution.clone(),
+                    nodes,
+                )),
+            ),
+            (
+                Method::Manolopoulos,
+                Box::new(ManolopoulosLogDerivative::from_log_derivative(
+                    &channels,
+                    const_ref_step(),
+                    solution.clone(),
+                    nodes,
+                )),
+            ),
+            (
+                Method::QuasiAdiabatic,
+                Box::new(QuasiAdiabaticLogDerivative::from_log_derivative(
+                    &channels,
+                    const_ref_step(),
+                    solution.clone(),
+                    nodes,
+                )),
+            ),
+            (
+                Method::Airy,
+                Box::new(AiryLogDerivative::from_log_derivative(
+                    &channels,
+                    linear_ref_step(),
+                    solution.clone(),
+                    nodes,
+                )),
+            ),
+        ];
 
-    #[test]
-    pub fn test_multi_chan_quasi_adiabatic_log_derivative() {
-        let w_matrix = w_matrix();
+        for (method, mut propagator) in continued {
+            let error = log_deriv_error(&channels, propagator.propagate_to(r_end));
 
-        for r in R_ENDS {
-            let mut storage = WaveStorage::default();
-            let propagator = QuasiAdiabaticLogDerivative::new(
-                &w_matrix,
-                ConstRefStepStrat::Fixed { dr: 1e-3 },
-                boundary(Direction::Outwards),
-            );
-            let sol = propagate_recorded(propagator, &mut storage, r);
-
-            assert_log_deriv(&sol, &storage);
-        }
-    }
-
-    #[test]
-    pub fn test_multi_chan_log_derivative_airy() {
-        let w_matrix = w_matrix();
-
-        for r in R_ENDS {
-            let mut storage = WaveStorage::default();
-            let propagator = AiryLogDerivative::new(
-                &w_matrix,
-                LinearRefStepStrat::Fixed { dr: 1e-3 },
-                boundary(Direction::Outwards),
-            );
-            let sol = propagate_recorded(propagator, &mut storage, r);
-
-            assert_log_deriv(&sol, &storage);
+            // dominated by the first propagator (2e-6)
+            assert_approx_eq!(error, 0., 1e-5, "{method:?}");
+            assert_eq!(propagator.nodes(), channels.zeros(r_start, r_end), "{method:?}");
         }
     }
 }

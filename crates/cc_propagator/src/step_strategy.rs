@@ -163,3 +163,54 @@ impl LinearRefStepStrat {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `Transitioned` uses `before` below the transition point and `after` from it on, in both
+    /// directions of propagation.
+    #[test]
+    fn test_const_ref_transitioned() {
+        let step = ConstRefStepStrat::Transitioned {
+            transition_point: 5.,
+            before: Box::new(ConstRefStepStrat::Fixed { dr: 0.1 }),
+            after: Box::new(ConstRefStepStrat::LocalWavelength {
+                dr_min: 1e-3,
+                dr_max: 1.,
+                wave_ratio: 10.,
+            }),
+        };
+
+        assert_eq!(step.init_step(4.9), 0.1);
+        assert_eq!(step.init_step(5.), 1e-3);
+        for sign in [1., -1.] {
+            assert_eq!(step.get_step(4.9, sign * 0.2, 3.), sign * 0.1);
+            // wavelength / wave_ratio, below the doubled previous step
+            assert_eq!(step.get_step(5., sign * 0.2, 3.), sign * 0.3);
+        }
+    }
+
+    /// As [`test_const_ref_transitioned`]; with vanishing derivative estimates the error-estimated
+    /// step doubles.
+    #[test]
+    fn test_linear_ref_transitioned() {
+        let step = LinearRefStepStrat::Transitioned {
+            transition_point: 5.,
+            before: Box::new(LinearRefStepStrat::Fixed { dr: 0.5 }),
+            after: Box::new(LinearRefStepStrat::ErrorEstimated {
+                tolerance: 1e-6,
+                change_power: 3.,
+                dr_min: 1e-3,
+                dr_max: 1.,
+            }),
+        };
+
+        assert_eq!(step.init_step(4.9), 0.5);
+        assert_eq!(step.init_step(5.), 1e-3);
+        for sign in [1., -1.] {
+            assert_eq!(step.get_step(4.9, sign * 0.2, 1., 0., None), sign * 0.5);
+            assert_eq!(step.get_step(6., sign * 0.2, 1., 0., Some(0.)), sign * 0.4);
+        }
+    }
+}

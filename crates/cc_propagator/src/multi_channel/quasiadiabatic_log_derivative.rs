@@ -21,6 +21,7 @@ use crate::{
     Solution,
     WithConnectionWatcher,
     WithNodeCount,
+    step_towards,
 };
 use cc_matrix_utils::faer::{
     get_ldlt_inverse_buffer,
@@ -129,10 +130,8 @@ impl<'a, W: WMatrix<f64>> QuasiAdiabaticLogDerivative<'a, W> {
             .step_strat
             .get_step(self.solution_local.r, self.solution_local.dr, wavelength);
 
-        if let Some(r) = r
-            && (self.solution_local.r - r).abs() < self.solution_local.dr.abs()
-        {
-            self.solution_local.dr *= ((self.solution_local.r - r) / self.solution_local.dr).abs()
+        if let Some(r) = r {
+            self.solution_local.dr = step_towards(self.solution_local.r, r, self.solution_local.dr);
         }
 
         self.step

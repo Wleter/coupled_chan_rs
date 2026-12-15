@@ -16,6 +16,7 @@ use crate::{
     Solution,
     WithConnectionWatcher,
     WithNodeCount,
+    step_towards,
 };
 
 pub(crate) const SQRT_3: f64 = 1.732050807568877293527446341505872367_f64;
@@ -60,10 +61,8 @@ impl<'a, W: WFunction> AiryLogDerivative<'a, W> {
     }
 
     fn step_r_target(&mut self, r: Option<f64>) {
-        if let Some(r) = r
-            && (self.solution.r - r).abs() < self.solution.dr.abs()
-        {
-            self.solution.dr *= ((self.solution.r - r) / self.solution.dr).abs()
+        if let Some(r) = r {
+            self.solution.dr = step_towards(self.solution.r, r, self.solution.dr);
         }
         let h = self.solution.dr;
 
@@ -91,7 +90,7 @@ impl<'a, W: WFunction> AiryLogDerivative<'a, W> {
         };
 
         let dr_mid = (self.dr_prev + h) / 2.;
-        let w_dderiv_estimate = 2. / (dr_mid * dr_mid) * (w_ref - self.w_ref_prev + w_deriv_ref * dr_mid).abs();
+        let w_dderiv_estimate = 2. / (dr_mid * dr_mid) * (w_ref - self.w_ref_prev - w_deriv_ref * dr_mid).abs();
         let wave_vector = f64::sqrt(w_ref.abs());
         // w_deriv_off_estimate = 0 so average k does not matter
         let dr_new = self

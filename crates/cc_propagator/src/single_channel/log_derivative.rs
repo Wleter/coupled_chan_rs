@@ -13,6 +13,7 @@ use crate::{
     Solution,
     WithConnectionWatcher,
     WithNodeCount,
+    step_towards,
 };
 
 /// based on multi-channel log_derivative with manolopoulos imbedding
@@ -53,10 +54,8 @@ impl<'a, W: WFunction> LogDerivative<'a, W> {
         let wavelength = local_wavelength(self.w_function_value);
         self.solution.dr = self.step.get_step(self.solution.r, self.solution.dr, wavelength);
 
-        if let Some(r) = r
-            && (self.solution.r - r).abs() < self.solution.dr.abs()
-        {
-            self.solution.dr *= ((self.solution.r - r) / self.solution.dr).abs()
+        if let Some(r) = r {
+            self.solution.dr = step_towards(self.solution.r, r, self.solution.dr);
         }
 
         let h = self.solution.dr / 2.;

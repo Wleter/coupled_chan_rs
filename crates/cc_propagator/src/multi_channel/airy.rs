@@ -23,6 +23,7 @@ use crate::{
     Solution,
     WithConnectionWatcher,
     WithNodeCount,
+    step_towards,
 };
 use cc_matrix_utils::faer::{
     get_ldlt_inverse_buffer,
@@ -100,10 +101,8 @@ impl<'a, W: WMatrix<f64>> AiryLogDerivative<'a, W> {
     }
 
     fn step_r_target(&mut self, r: Option<f64>) {
-        if let Some(r) = r
-            && (self.solution_local.r - r).abs() < self.step.dr_next.abs()
-        {
-            self.step.dr_next *= ((self.solution_local.r - r) / self.step.dr_next).abs()
+        if let Some(r) = r {
+            self.step.dr_next = step_towards(self.solution_local.r, r, self.step.dr_next);
         }
 
         self.step
@@ -434,7 +433,7 @@ impl AiryLogDerivativeStep<'_> {
 
             let dr_mid = (dr + dr_prev) / 2.0;
             for i in n.indices() {
-                w_dderiv_estimate += 2. / (dr_mid * dr_mid) * (w_ref[i] - w_ref_prev[i] + w_deriv_ref[i] * dr_mid).abs()
+                w_dderiv_estimate += 2. / (dr_mid * dr_mid) * (w_ref[i] - w_ref_prev[i] - w_deriv_ref[i] * dr_mid).abs()
             }
         }
         w_dderiv_estimate /= n as f64;

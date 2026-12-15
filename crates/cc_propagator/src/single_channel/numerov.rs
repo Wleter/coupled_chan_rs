@@ -1,3 +1,8 @@
+use std::ops::{
+    Add,
+    Mul,
+};
+
 use crate::single_channel::{
     WFunction,
     local_wavelength,
@@ -12,6 +17,78 @@ use crate::{
     Solution,
     WithConnectionWatcher,
 };
+
+/// Returns `W^(m)(r)` for `m = 0..=4` from `w[k] = W(r + (k - 2) h)`, `k = 0..5`, by five-point
+/// central differences.
+///
+/// Their rounding errors `~ ε W / h^m` enter [`taylor_solution`] multiplied by `h^(m + 2)`, so
+/// they are harmless also for tiny `h`.
+pub(crate) fn w_derivatives<T>(w: [T; 5], h: f64) -> [T; 5]
+where
+    T: Clone + Add<Output = T>,
+    f64: Mul<T, Output = T>,
+{
+    // `sum_k coefficients[k] w[k] / (denominator h^m)`; written with divisions only, since the
+    // bound `f64: Mul<T>` hides `f64: Mul<f64>` here
+    let combination = |coefficients: [f64; 5], denominator: f64, m: i32| {
+        (0..5)
+            .map(|k| (coefficients[k] / denominator / h.powi(m)) * w[k].clone())
+            .reduce(|sum, term| sum + term)
+            .expect("five terms")
+    };
+
+    [
+        w[2].clone(),
+        combination([1., -8., 0., 8., -1.], 12., 1),
+        combination([-1., 16., -30., 16., -1.], 12., 2),
+        combination([-1., 2., 0., -2., 1.], 2., 3),
+        combination([1., -4., 6., -4., 1.], 1., 4),
+    ]
+}
+
+/// Returns `psi(r + s)` for each shift `s`, where `psi'' = -W psi`, `psi(r) = value` and
+/// `psi'(r) = derivative`, from its Taylor series to order 12.
+///
+/// The derivatives follow from `psi^(n + 2) = -sum_m C(n, m) W^(m) psi^(n - m)` with
+/// `w_derivatives[m] = W^(m)(r)` from [`w_derivatives`]; higher derivatives of `W` are taken as
+/// zero, which enters at order 7. `mul(a, b)` is the product `a b` (`W` acts from the left).
+pub(crate) fn taylor_solution<T, const N: usize>(
+    w_derivatives: &[T; 5],
+    value: T,
+    derivative: T,
+    shifts: [f64; N],
+    mul: impl Fn(&T, &T) -> T,
+) -> [T; N]
+where
+    T: Clone + Add<Output = T>,
+    f64: Mul<T, Output = T>,
+{
+    const ORDER: usize = 12;
+
+    let mut derivatives = Vec::with_capacity(ORDER + 1);
+    derivatives.push(value);
+    derivatives.push(derivative);
+    for n in 0..=ORDER - 2 {
+        let mut binomial = 1.;
+        let mut next = None;
+        for m in 0..=n.min(4) {
+            let term = -binomial * mul(&w_derivatives[m], &derivatives[n - m]);
+            next = Some(match next {
+                None => term,
+                Some(sum) => sum + term,
+            });
+            binomial *= (n - m) as f64 / (m + 1) as f64;
+        }
+        derivatives.push(next.expect("at least one term"));
+    }
+
+    // sum_n s^n / n! psi^(n) by Horner's scheme
+    shifts.map(|s| {
+        (0..ORDER).rev().fold(derivatives[ORDER].clone(), |sum, n| {
+            derivatives[n].clone() + (s / (n + 1) as f64) * sum
+        })
+    })
+}
 
 /// doi: 10.1063/1.435384
 pub struct RatioNumerov<'a, W: WFunction> {
@@ -37,14 +114,25 @@ impl<'a, W: WFunction> RatioNumerov<'a, W> {
             Direction::Outwards => step.init_step(r).abs(),
         };
 
-        let red_pot = w_function.value(r);
+        // W(r + k dr) for k = -2..=2
+        let w = [-2., -1., 0., 1., 2.].map(|k| w_function.value(r + k * dr));
+        let red_pot = w[2];
 
-        let f_prev_last = 1. + dr * dr / 12. * w_function.value(r - 2. * dr);
-        let f_last = 1. + dr * dr / 12. * w_function.value(r - dr);
+        let f_prev_last = 1. + dr * dr / 12. * w[0];
+        let f_last = 1. + dr * dr / 12. * w[1];
         let f = 1. + dr * dr / 12. * red_pot;
 
-        let sol = Ratio(f * (boundary.derivative * dr + boundary.value) / boundary.value / f_last);
-        let prev_sol = Ratio(f_last * boundary.value / (boundary.value - boundary.derivative * dr) / f_prev_last);
+        // The ratios F(r) / F(r - dr) and F(r - dr) / F(r - 2 dr) of `F = f psi` need psi behind
+        // the start
+        let [psi_last, psi_prev_last] = taylor_solution(
+            &w_derivatives(w, dr),
+            boundary.value,
+            boundary.derivative,
+            [-dr, -2. * dr],
+            |a, b| a * b,
+        );
+        let sol = Ratio(f * boundary.value / (f_last * psi_last));
+        let prev_sol = Ratio(f_last * psi_last / (f_prev_last * psi_prev_last));
 
         Self {
             w_function,
@@ -144,5 +232,36 @@ impl<W: WFunction> Propagator<Ratio<f64>> for RatioNumerov<'_, W> {
 impl<'a, W: WFunction> WithConnectionWatcher<'a, f64> for RatioNumerov<'a, W> {
     fn insert_watcher(&mut self, wave_storage: &'a mut dyn ConnectionWatcher<f64>) {
         self.wave_storage = Some(wave_storage)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use cc_math_utils::assert_approx_eq;
+
+    use super::*;
+    use crate::test_utils::AnalyticChannel;
+
+    /// The Taylor start against analytic solutions: exact up to the series truncation for linear
+    /// `W`, and up to the neglected `W^(5)` for `1/r^4`.
+    #[test]
+    fn test_taylor_solution() {
+        // (channel, r, stencil step, shifts, tolerance)
+        let cases = [
+            // the order-12 truncation is ~1e-16 here (9e-11 at |s| = 0.5)
+            (AnalyticChannel::linear(1., 0.), -2., 1e-2, [-0.2, -0.1, 0.2], 1e-12),
+            (AnalyticChannel::linear(1., 0.), 1.3, 1e-2, [-0.2, -0.1, 0.2], 1e-12),
+            (AnalyticChannel::power_law(4, 0.2), 0.5, 1e-3, [-2e-3, -1e-3, 1e-3], 1e-12),
+        ];
+
+        for (channel, r, h, shifts, tolerance) in cases {
+            let w = [-2., -1., 0., 1., 2.].map(|k| (channel.w)(r + k * h));
+            let (value, derivative) = (channel.wave)(r);
+
+            let values = taylor_solution(&w_derivatives(w, h), value, derivative, shifts, |a, b| a * b);
+            for (s, value) in shifts.into_iter().zip(values) {
+                assert_approx_eq!(value, (channel.wave)(r + s).0, tolerance, "r = {r}, s = {s}");
+            }
+        }
     }
 }
