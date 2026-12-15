@@ -14,12 +14,12 @@ atomic_systems = { path = "../atomic_systems" }
 
 anyhow = { workspace = true }
 rayon = { workspace = true }
-smallvec = {version = "1.15", features = ["union", "serde"]}
+smallvec = {version = "1.16", features = ["union", "serde"]}
 indicatif = {version = "0.18", features = ["rayon"]}
 
 serde = { workspace = true }
 serde_json = { workspace = true }
 schemars = { workspace = true }
-jsonschema = { version = "0.63", default-features = false, features = ["resolve-file"]}
+jsonschema = { version = "0.66", default-features = false, features = ["resolve-file"]}
 
 cc_math_utils = { path = "../cc_math_utils" }

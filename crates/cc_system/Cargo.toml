@@ -14,4 +14,4 @@ schemars = { workspace = true }
 cc_derive = { path = "../cc_derive" }
 
 cc_qol_utils = { path = "../cc_qol_utils" }
-smallvec = {version = "1.15", features = ["union"]}
+smallvec = {version = "1.16", features = ["union"]}

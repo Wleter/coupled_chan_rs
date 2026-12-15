@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-puruspe = "0.4.1"
+puruspe = "0.4"
 faer = { workspace = true, optional = true }
 nalgebra = { workspace = true, optional = true}
 ndarray = { workspace = true, optional = true}
