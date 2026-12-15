@@ -9,7 +9,7 @@ use crate::{
     SpinMagLike,
 };
 
-#[derive(Clone, Copy, PartialEq, Default, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub struct Angular {
     pub l: HalfU32,
     pub m: HalfI32,

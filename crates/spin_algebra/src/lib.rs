@@ -51,7 +51,7 @@ impl SpinMagLike for u32 {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Default, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub struct SpinPairMag<S: SpinMagLike, I: SpinMagLike> {
     pub pair: (S, I),
     pub summed: HalfU32,
@@ -80,7 +80,7 @@ where
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Default, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub struct Spin {
     pub s: HalfU32,
     pub m: HalfI32,
@@ -130,7 +130,7 @@ impl SpinLike for Spin {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Default, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub struct SpinPair<S: SpinMagLike, I: SpinMagLike> {
     pub pair: (S, I),
     pub spin: Spin,
