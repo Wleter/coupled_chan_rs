@@ -31,12 +31,6 @@ Remove an entry once it is fixed (mention the fix in the change summary).
   receiver. The next `send` then panics with an opaque `SendError`, and the real I/O error is only
   printed by `Drop` during unwinding. Under the proposed policy, `send` should return a `Result`
   that carries the thread's error. (found: 3eb8131)
-- [ ] **hilbert_space** `src/matrix_elements.rs:33-41` — unsound: `get_mel` is a safe `pub fn`
-  that returns a closure using `get_unchecked(i)`, `get_unchecked(j)` and
-  `get_unchecked(index)`. Calling it with `i >= elements.len()`, or on a `BasisElementsRef` whose
-  `elements_indices` come from another basis (the fields are `pub`), is UB from safe code. Either
-  use checked indexing (and measure the cost) or make the function private/`unsafe` with a
-  documented contract. (found: 3eb8131)
 - [ ] **cc_propagator** `src/single_channel/numerov.rs:46-47`, `src/multi_channel/numerov.rs:81-92`
   — the initial Numerov ratios come from a first-order Taylor step
   (`(psi + psi' dr) / psi`), which admixes the irregular solution with relative amplitude
@@ -48,9 +42,6 @@ Remove an entry once it is fixed (mention the fix in the change summary).
   "possibly inaccurate" warnings check `series.len() == n_max`, but these series can hold
   `n_max + 1` terms, so the warning does not fire when the series is exhausted (only
   `power_expansion_at_one` is right). (found: 4eeed5f)
-- [ ] **hilbert_space** `src/operator.rs:123-129` — `cast_variants!` expands to
-  `cast_variant!($args, $states)`, but `$states` is not a macro variable (the pattern binds
-  `$type`), so any use fails to compile. Unused; fix or remove. (found: 3eb8131)
 - [ ] **coupled_chan** `src/coupling.rs:364-374,382-394`, `src/coupling/composite.rs:7-17` —
   possible: `CollisionWMatrix::new` accepts a coupling of size 0 ("no coupling"), but `size()`
   and `id` use the coupling's size, so the `W` matrix is 0×0 instead of the asymptote's size.
@@ -154,26 +145,13 @@ Remove an entry once it is fixed (mention the fix in the change summary).
   `self.tx.take();`. The `exists()` check before `create_dir_all` is redundant. (found: 3eb8131)
 - [ ] **cc_qol_utils** `src/saving.rs:131-180` — the three `DatFormat` impls repeat the same
   comma-joining loop; a shared helper over an iterator would cover all three. (found: 3eb8131)
-- [ ] **hilbert_space** `src/matrix_elements.rs:437` — `test_transform_faer` uses `faer` but lacks
-  `#[cfg(feature = "faer")]`, so `cargo test -p hilbert_space` without features fails with
-  "unresolved import `faer`". (found: 3eb8131)
-- [ ] **hilbert_space** `src/space.rs:246-336` — `BasisElements` and `BasisElementsRef` duplicate
-  `len`/`is_empty`/`indices_iter` and both `Index` impls (the author's `todo!` notes it). The owned
-  impls could delegate to `self.as_ref()`. `Display` and `Debug` for `BasisElements`
-  (`338-362`) are also near-copies. (found: 3eb8131)
-- [ ] **hilbert_space** `src/space.rs:138-180` — `get_basis` and `get_filtered_basis` build the same
-  `BasisElementIter`; `get_basis` could be `get_filtered_basis(|_| true)` or share a constructor.
-  Both clone the whole `SpaceBasis` into the result. (found: 3eb8131)
 - [ ] **hilbert_space** `src/space.rs:82-92` — `SubspaceBasisOf::new` assigns `BasisId::new(0)`,
   and `forget` is public. Calling `forget` before `push_subspace` yields a valid-looking id `0` that
   points to whatever subspace was pushed first. Consider making `forget` private or the id
   `Option`. (found: 3eb8131)
-- [ ] **hilbert_space** — unused public items: `into_variant`, `cast_variants!` (broken),
+- [ ] **hilbert_space** — unused public items: `into_variant`, `cast_variants!`,
   `Operator::transform`/`transform_rev`, `operator_transform_mel!` (tests only), `indices_iter`.
-  (found: 3eb8131)
-- [ ] **hilbert_space** `Cargo.toml` — `dyn-clone = "1.0"` is declared directly although it is a
-  workspace dependency (`cc_qol_utils` uses `workspace = true`). `downcast-rs = "2.0"` is
-  duplicated in both crates instead of going through `[workspace.dependencies]`. (found: 3eb8131)
+  Removing them is an API change. (found: 3eb8131)
 - [ ] **spin_algebra** `src/angular.rs:38-45` — `From<Spin> for Angular` panics on half-integer
   values, against the API guideline that `From` cannot fail; `TryFrom` would fit (API change).
   (found: ee612f8)

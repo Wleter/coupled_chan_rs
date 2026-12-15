@@ -1,4 +1,4 @@
-<!-- synced: 3eb8131 -->
+<!-- synced: 35fa421 -->
 # hilbert_space
 
 Foundation for writing Hamiltonian matrix elements. A product basis is assembled from typed
@@ -17,7 +17,8 @@ alias, `BasisElementsRef`, `BasisElementIndices`), `atomic_systems` (bases and o
 **Features:** `faer`, `nalgebra`, `ndarray`. Each enables the matching optional dependency and
 `cc_matrix_utils` feature and re-exports the crate (`hilbert_space::faer`, …). `faer` also enables
 the `Operator<faer::Mat<f64>>` methods. All dependents enable `faer` only (`spin_algebra` enables
-none). `cargo test -p hilbert_space` without features does not compile (see todo list).
+none). Tests pass both without features and with `--all-features`; backend-specific tests are
+feature-gated.
 
 ## Files
 
@@ -47,13 +48,16 @@ Product-basis construction and indexing.
   gives `&T`.
 - `BasisElementIndices` (struct) — per-subspace indices of one product state (`Deref<[usize]>`);
   `index(id, &SpaceBasis) -> &T`.
-- `BasisElementIter` (private struct) — enumerates product indices in mixed radix order.
+- `BasisElementIter` (private struct) — enumerates product indices in mixed radix order; `new(&SpaceBasis)`
+  is shared by `get_basis` and `get_filtered_basis`.
 - `BasisElements` (struct) — owned basis: `pub basis: SpaceBasis`, `pub elements_indices:
   Vec<BasisElementIndices>`. Provides `as_ref`, `len`, `is_empty`, `indices_iter`, plus
   `Index<(usize, Id)>` → `SubspaceElement` and `Index<(usize, BasisId<T>)>` → `T`. `Display` and
-  `Debug` print `|state> ` per subspace, one product state per line.
+  `Debug` print `|state> ` per subspace, one product state per line. Its `len`/`is_empty`/`Index`
+  impls delegate to `as_ref()`.
 - `BasisElementsRef<'a>` (struct, `Copy`) — borrowed version with the same API. Operators are
-  built from this.
+  built from this. Private helpers `subspace_element(index, id)` (shared by all `Index` impls)
+  and `fmt_element` (shared by `Display`/`Debug`).
 
 ### `src/operator.rs`
 Operator wrapper, braket helpers and the construction macros.
@@ -66,8 +70,9 @@ Operator wrapper, braket helpers and the construction macros.
   - With feature `faer`, `Operator<faer::Mat<f64>>` also has: `size` (asserts square), `zeros`,
     `identity`, `transform(U)` = `U O Uᵀ`, `transform_rev(U)` = `Uᵀ O U`. Neither transform is
     used in the workspace.
-- `cast_variant!(value, T)` (macro) — `downcast_ref::<T>()`; panics on failure.
-- `cast_variants!` (macro) — broken (refers to an undefined `$states`) and unused.
+- `cast_variant!(value, T)` (macro) — `downcast_ref::<T>()`; panics on failure with
+  `std::any::type_name::<T>()` (the concrete type, also inside generic code).
+- `cast_variants!(a, A, b, B, …)` (macro) — shadows each variable with its downcast. Unused.
 - `cast_braket!(braket, T)` (macro) — downcasts both sides of a `Braket<&SubspaceElement>`.
   Only used in tests.
 - `operator_mel!(basis, [ids…], |[brakets…]| body)` (macro) — main entry point. Each closure
@@ -83,13 +88,13 @@ Operator wrapper, braket helpers and the construction macros.
 Generators of the matrix elements behind the macros, plus the `Operator` constructors.
 - `get_mel(elements, action_subspaces, f)` (fn) — returns an `FnMut(i, j) -> E` closure for
   `M::from_fn`. It returns zero unless states `i` and `j` agree on every non-acting subspace, and
-  otherwise calls `f` with one `Braket<&SubspaceElement>` per acting subspace. It uses
-  `get_unchecked` (see todo list). Panics if an action id is out of range.
+  otherwise calls `f` with one `Braket<&SubspaceElement>` per acting subspace. Indexing is
+  checked. Panics if an action id is out of range.
 - `get_diagonal_mel(..)` (fn) — zero off the diagonal; `f` gets the states of the acting
   subspaces at `i`.
 - `get_transform_mel(elements, elements_transform, ids, ids_transform, f)` (fn) — `f(original
-  states at column j, transformed states at row i)`. Asserts that each id list covers its whole
-  basis.
+  states at column j, transformed states at row i)`. Asserts that each id list names every
+  subspace of its basis exactly once (private `covers_all_subspaces`).
 - `Operator::from_mel` / `from_diag_mel` / `from_transform_mel` — build the matrix with
   `MatrixCreation::from_fn`. They take the untyped `[Id; N]`; the macros pass `id.0`.
 
@@ -108,6 +113,10 @@ Generators of the matrix elements behind the macros, plus the `Operator` constru
 - `faer` is the backend in practice. The `faer`-only `Operator` methods carry a todo: combining
   faer/nalgebra/ndarray under one API is hard, so they are specialised. This matches the
   backend-trait situation described in `cc_matrix_utils.md`.
+- Tests: `space.rs` checks the mixed-radix order, filtering, every indexing path, formatting and
+  panics; `matrix_elements.rs` checks the `get_*mel` closures on full grids without a matrix
+  backend (bra = row, Kronecker delta on non-acting subspaces), plus per-backend operator tests;
+  `operator.rs` checks `Braket`, `kron_delta`, the macros and the `faer` `Operator` methods.
 - Downstream pattern (`atomic_systems`): a basis type pushes its subspaces, keeps the
   `BasisId`s, filters with `get_filtered_basis`, and exposes operator closures
   `|b: BasisElementsRef| operator_mel!(b, [ids], |[..]| …)` for `cc_system` to evaluate per
