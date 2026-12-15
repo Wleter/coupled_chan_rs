@@ -8,6 +8,9 @@ faer = { workspace = true, optional = true}
 cc_matrix_utils = { path = "../cc_matrix_utils", features = ["faer"], optional = true}
 cc_math_utils = {path = "../cc_math_utils"}
 
+[dev-dependencies]
+puruspe = "0.4"
+
 [features]
 default = ["single_channel"]
 single_channel = []
