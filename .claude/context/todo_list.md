@@ -31,13 +31,6 @@ Remove an entry once it is fixed (mention the fix in the change summary).
   receiver. The next `send` then panics with an opaque `SendError`, and the real I/O error is only
   printed by `Drop` during unwinding. Under the proposed policy, `send` should return a `Result`
   that carries the thread's error. (found: 3eb8131)
-- [ ] **cc_propagator** `src/single_channel/numerov.rs:46-47`, `src/multi_channel/numerov.rs:81-92`
-  — the initial Numerov ratios come from a first-order Taylor step
-  (`(psi + psi' dr) / psi`), which admixes the irregular solution with relative amplitude
-  `~ k dr / 2` (≈ 2.5 % for `k = 5`, `dr = 1e-2`). `sol` also uses the forward ratio
-  `psi(r + dr) / psi(r)` where `F(r) / F(r - dr)` is expected. Only harmless when `dr` is tiny
-  (tests use 1e-4/1e-5). Seen as an off-diagonal error of 2e-4 in
-  `test_multi_chan_numerov_inwards`. (found: 4eeed5f)
 - [ ] **cc_propagator** `src/single_channel/airy.rs:387,414,449,486,520,556` — the
   "possibly inaccurate" warnings check `series.len() == n_max`, but these series can hold
   `n_max + 1` terms, so the warning does not fire when the series is exhausted (only
@@ -48,15 +41,26 @@ Remove an entry once it is fixed (mention the fix in the change summary).
   `cc_system::System::coupling` returns an empty `Composite` when every potential mask is zero
   (`cc_system/src/lib.rs:101-110`). In addition, `Composite::value_inplace` with no components
   does not zero the target matrix, unlike the trait default. (found: ee97779)
-- [ ] **cc_propagator** `src/single_channel/airy.rs:150-230` — `AiryLogDerivative` is wrong for
-  intermediate step sizes even though it should be exact for linear `W`. For `W = -r` from `-6`
-  to `1.5` (Ai reference, ignored tests `test_airy_linear_fixed_steps`, `test_analytic_airy` in
-  `src/single_channel.rs`), fixed steps
-  1, 0.5, 0.25 give relative errors ~1e-13, but 0.1 gives 1e-2 and 0.01 gives 4e-3 (to `r = -1`:
-  378 %); 0.001 gives 7e-8. The Airy functions are fine (Wronskian to 2e-14 on [-20, 20]) and the
-  2π wraps of their phases cancel in `sin(θ2 - θ1)`, so the error is in `get_imbeddings` (all
-  steps here use the `x < 0, y < 0` or mixed branches) or its inputs. With `ErrorEstimated` steps
-  the error was 6e-4. (found: 35fa421)
+- [ ] **cc_propagator** — numerical: imbedding-type steps (log-derivative, Airy) lose ~`1e-15 / h`
+  relative precision per step, since `y1`, `y4`, `y23 ~ 1/h` cancel in `y4 - y23² / (y + y1)`.
+  The global round-off `~ N ε / h` sets an accuracy floor: Airy with `ErrorEstimated` reaches
+  ~1e-9 at best (power law `1/r^4`: 5e-11 at tolerance 1e-6, 2e-8 at 1e-10, 5e-7 at 1e-12),
+  and a small `dr_min` costs ~`ε / (dr_min |y|)` per initial step. This is worst when starting
+  in the long range, where `|y| ~ 1/r` and `W ~ 0`: inward from `r = 30` in `1/r^4`,
+  `dr_min = 1e-6` gives 1e-8 (log-derivative) instead of 2e-11 at `dr_min = 1e-4`, and the
+  Numerov ratio `F(r)/F(r - dr) ≈ 1 + dr y` has the same loss (wavefunction 1e-5 vs 3e-9). Airy
+  inward from 30: 3e-7 at `dr_min = 1e-4`, 4e-8 at 1e-3. Writing the step as the Möbius map
+  `(T22 y + T21) / (T12 y + T11)` of the transfer matrix avoids the 1/h terms, but only helps if
+  `T21 ~ h W` is computed without the phase-difference cancellation (e.g. series in `dx` for
+  small steps). (found: 1ae06b8)
+- [ ] **cc_propagator** `src/single_channel/airy.rs:86-90`, `src/multi_channel/airy.rs:269-306` —
+  the Airy node count adds at most one node per channel and step (sign of `y + y1`), but the
+  method takes steps longer than half a wavelength. `Ai` on `[-6, 1.5]` (3 zeros) with fixed
+  steps 1.5 / 2.5 / 7.5 gives 2 / 1 / 0 nodes; error-estimated steps up to 1 miss a zero for
+  `W = -2 (r - 7.5)` near `r = 1`. Counting needs the zeros of the reference solutions within
+  the step (as in the Alexander–Manolopoulos Airy propagator). The constant-reference
+  propagators have the same limit, but their steps are short. Documented by the ignored
+  `single_channel::tests::test_airy_node_count_long_steps`. (found: 1ae06b8)
 - [ ] **coupled_chan** `src/coupling/composite.rs:38-40`, `src/coupling/diagonal.rs:57-59` —
   `RCoupling::asymptote_dep` is `todo!()` for `Composite` and `Diagonal`; nothing calls it
   outside the crate today, but any caller panics. (found: ee97779)
@@ -215,3 +219,9 @@ Remove an entry once it is fixed (mention the fix in the change summary).
   `betas` terms and the damped `u_LR` away from large `r` need a literature MLR potential with
   tabulated values (integration test).
   (found: 83f6165)
+- [ ] **cc_propagator** `src/multi_channel/{quasiadiabatic_log_derivative,airy}.rs` — every
+  multi-channel test couples the channels by a constant rotation, so the eigenvector overlap
+  between steps (the core of both methods) is always the identity. Independent reference:
+  `W = U(ω r) D U(ω r)ᵀ` with constant `D`, `ω`; in the rotating frame
+  `Φ'' + 2ω J Φ' + (D − ω²) Φ = 0` has constant coefficients (4×4 matrix exponential).
+  (found: 1ae06b8)
