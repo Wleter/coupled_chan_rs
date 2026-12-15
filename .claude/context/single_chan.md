@@ -1,4 +1,4 @@
-<!-- synced: ee97779 -->
+<!-- synced: 83f6165 -->
 # single_chan
 
 Single-channel collision physics on top of `cc_propagator::single_channel`: the `Interaction`
@@ -21,25 +21,29 @@ External: `num-complex`, `spline-interpolation` (author's git repo, re-exported 
 
 ### `src/interaction.rs`
 - `AsymptoteDep` (enum) — large-`r` behaviour of a potential: `Const`, `ExpVanishing`,
-  `PowerLawVanishing(n)`, `Growing`, `Other`, `Unknown`. Hand-written `PartialOrd` orders by how
-  slowly the potential vanishes (`Const < ExpVanishing < PowerLawVanishing(large n) < … <
-  Growing`); `Other`/`Unknown` are incomparable (`None`).
+  `PowerLawVanishing(n)`, `Growing`, `Other`, `Unknown`. Private `rank()` orders by how slowly
+  the potential vanishes (`Const < ExpVanishing < PowerLawVanishing(large n) < … <
+  PowerLawVanishing(0) < Growing`), `PartialOrd` compares ranks; `Other`/`Unknown` are
+  incomparable (`None`). Private `slowest(a, b)` — the slower one; incomparable gives `Unknown`
+  if either is `Unknown`, else `Other`.
 - `Interaction` (trait) — `value(r)` of `V(r)` and `asymptote_dep()`.
-- `impl Interaction for Pair<P, V>` (sum, slower asymptote) and `Composite<P>` (sum, slowest
-  asymptote starting from `Const`).
+- `impl Interaction for Pair<P, V>` and `Composite<P>` — sum, asymptote folded with `slowest`
+  (`Composite` starts from `Const`).
 - `NullInteraction` (struct) — `V = 0`.
-- `RedCentrifugal(u32)` (struct, private field) — `l(l+1)/r²` as a `WFunction`.
+- `RedCentrifugal(u32)` (struct, private field) — `l(l+1)/r²` as a `WFunction`; `new(l)`,
+  `l()`; `value` is 0 for `l = 0` (also at `r = 0`).
 - `CollisionWFunction<I>` (struct) — `W(r) = 2m (E - V(r)) - l(l+1)/r²`; `new(interaction, mass,
   energy, l)`, `l()`, `value_interaction(r)` (without centrifugal term),
   `interaction_asymptote_dep()`.
 - `DynInteraction` (struct) — `Arc<dyn Interaction + Send + Sync>`, cloneable type erasure.
 
 ### `src/interaction/dispersion.rs`
-- `PowerLaw { d0, n }` — `d0 r^n`; asymptote from the sign of `n` (and `Const` if `d0 == 0`).
+- `PowerLaw { d0, n }` — `d0 r^n`; asymptote from the sign of `n` (and `Const` if `d0 == 0`),
+  `PowerLawVanishing(|n|)` saturating at `u8::MAX`.
 - `ExpLaw { d, exponent, r_offset }` — `d e^{-exponent (r - r_offset)}`.
 - `AnalyticInteraction { power_law, exponent_law }` — sum of power laws times sum of exponential
   laws (either factor omitted when its `Composite` is empty).
-- `lenard_jones(d6, r6)` (fn) — Lennard-Jones 12-6 as `Composite<PowerLaw>` with well depth
+- `lennard_jones(d6, r6)` (fn) — Lennard-Jones 12-6 as `Composite<PowerLaw>` with well depth
   `d6` at `r6`.
 
 ### `src/interaction/func_potential.rs`
@@ -55,7 +59,7 @@ External: `num-complex`, `spline-interpolation` (author's git repo, re-exported 
 ### `src/interaction/morse_long_range.rs`
 - `MorseLongRangeBuilder` — MLR potential parameters (`d0`, `r_e`, power-law `tail`, optional
   `p`, `q`, `r_ref`, Douketis damping `rho`, `betas`); `new` asserts a non-empty vanishing tail,
-  `set_params(p, q, r_ref, rho)`, `set_betas`, `build` (unwraps `p`, `q`, `r_ref`; computes
+  `set_params(p, q, r_ref, rho)`, `set_betas`, `build` (`expect`s `p`, `q`, `r_ref`; computes
   `b_inf = ln(2 d0 / u_LR(r_e))`).
 - `MorseLongRange` — `V(r) = d0 (1 - u_LR(r)/u_LR(r_e) e^{-β(r) y_p(r; r_e)})² - d0`, so
   `V → 0` at large `r`; asymptote of the slowest tail term.
@@ -73,6 +77,9 @@ External: `num-complex`, `spline-interpolation` (author's git repo, re-exported 
   - `from_log_deriv(sol, w_function)` — matches the log-derivative to `ĵ_l`, `n̂_l` at `r`.
   - Both use `k = sqrt(W_interaction(r))` at the final radius, panic if it is NaN ("closed
     channel") or if the interaction asymptote is `WrongDependence`.
+  - Both build `S` through private `s_from_k_parts(a, b)` = `(b - ia)/(b + ia)` for `K = -a/b`
+    (finite `S = -1` at `K = ±∞`). Tested with exact free-wave inputs; propagation accuracy is
+    tested in `cc_propagator`.
   - `scattering_length()` — `(1 - S) / (ik (1 + S))`; `elastic_cross_sect()` — `π/k² |1 - S|²`.
 - `ScatteringSuitable` (enum, `Error`) — `WrongDependence` / `UnknownSuitability`.
 - `scattering_suitable(dep)` (fn) — `Ok` for `Const`, `ExpVanishing`, `PowerLawVanishing(n > 2)`.

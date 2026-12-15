@@ -50,6 +50,10 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 - `WaveStorage<f64>::reconstruct(wave_init, last_first)` — rebuilds the wavefunction at the
   stored radii; `wave_init` is the value at the first (or, with `last_first`, last) stored radius.
   The start radius of the propagation is not stored.
+- `analytic_tests` (`cfg(test)`) — Numerov, log-derivative and Airy against analytic solutions:
+  `W = -r` (Ai), free waves `k² - l(l+1)/r²` (phase recovered from the solution), zero-energy
+  `1/r^n` (`J_ν`/`Y_ν` from dev-dependency `puruspe`). Airy variants are `#[ignore]`d (todo
+  list).
 
 ### `src/single_channel/numerov.rs`
 - `RatioNumerov` — renormalised Numerov (doi:10.1063/1.435384), `ConstRefStepStrat`, step

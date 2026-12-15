@@ -48,19 +48,22 @@ Remove an entry once it is fixed (mention the fix in the change summary).
   `cc_system::System::coupling` returns an empty `Composite` when every potential mask is zero
   (`cc_system/src/lib.rs:101-110`). In addition, `Composite::value_inplace` with no components
   does not zero the target matrix, unlike the trait default. (found: ee97779)
-- [ ] **single_chan** `src/interaction.rs:58-89` — `Pair`/`Composite::asymptote_dep` compare with
-  the partial order, where `Other`/`Unknown` are incomparable: `Pair(Const, Unknown)` and a
-  `Composite` containing an `Unknown` component report `Const`, so `scattering_suitable`
-  accepts them. (found: ee97779)
+- [ ] **cc_propagator** `src/single_channel/airy.rs:150-230` — `AiryLogDerivative` is wrong for
+  intermediate step sizes even though it should be exact for linear `W`. For `W = -r` from `-6`
+  to `1.5` (Ai reference, ignored tests `test_airy_linear_fixed_steps`, `test_analytic_airy` in
+  `src/single_channel.rs`), fixed steps
+  1, 0.5, 0.25 give relative errors ~1e-13, but 0.1 gives 1e-2 and 0.01 gives 4e-3 (to `r = -1`:
+  378 %); 0.001 gives 7e-8. The Airy functions are fine (Wronskian to 2e-14 on [-20, 20]) and the
+  2π wraps of their phases cancel in `sin(θ2 - θ1)`, so the error is in `get_imbeddings` (all
+  steps here use the `x < 0, y < 0` or mixed branches) or its inputs. With `ErrorEstimated` steps
+  the error was 6e-4. (found: 35fa421)
+- [ ] **single_chan** `src/interaction/morse_long_range.rs:155-157` — possible: the Douketis
+  damping divides the quadratic term by `m`; Le Roy et al., Mol. Phys. 109, 435 (2011) give
+  `D_m(r) = [1 - exp(-3.30 ρr/m - 0.423 (ρr)²/√m)]^(m-1)`, i.e. `/√m`. Confirm against the paper
+  (or a published damped MLR potential) before changing. (found: 83f6165)
 - [ ] **single_chan** `src/interaction/scaled.rs:31-46` — possible: for negative scaling,
   `ExpVanishing` and `PowerLawVanishing` map to `Growing`, although `-V` vanishes like `V`.
   Confirm what `Growing` is meant to describe. (found: ee97779)
-- [ ] **single_chan** `src/interaction/dispersion.rs:30-35` — `PowerLaw::asymptote_dep` casts
-  `-n` to `u8`; for `n < -255` it wraps (`n = -256` gives `PowerLawVanishing(0)`). The
-  `i32::MIN..-255` arm repeats the cast instead of saturating. (found: ee97779)
-- [ ] **single_chan** `src/interaction.rs:23-47` — possible: `PartialOrd for AsymptoteDep` is not
-  consistent with the derived `PartialEq`: `PowerLawVanishing(0)` and `Growing` compare `Equal`
-  but are not `==`. (found: ee97779)
 - [ ] **coupled_chan** `src/coupling/composite.rs:38-40`, `src/coupling/diagonal.rs:57-59` —
   `RCoupling::asymptote_dep` is `todo!()` for `Composite` and `Diagonal`; nothing calls it
   outside the crate today, but any caller panics. (found: ee97779)
@@ -176,11 +179,9 @@ Remove an entry once it is fixed (mention the fix in the change summary).
   `S` construction and entrance lookup; only the matching functions differ. (found: ee97779)
 - [ ] **coupled_chan** `src/lib.rs:14-22` — `transform`/`transform_rev` duplicate
   `hilbert_space::Operator::transform`/`transform_rev`. (found: ee97779)
-- [ ] **single_chan** — style: `lenard_jones` misspells Lennard-Jones
-  (`interaction/dispersion.rs:101`); `RedCentrifugal` is `pub` with a private field and no
-  constructor (`interaction.rs:102`); `MorseLongRangeBuilder::build` unwraps `p`, `q`, `r_ref`, so
-  forgetting `set_params` panics without a message (`interaction/morse_long_range.rs:57-60`).
-  (found: ee97779)
+- [ ] **atomic_systems** `src/interactions.rs:112,216` — style (API-breaking):
+  `LenardJones` (struct and `Interactions` variant) misspells Lennard-Jones; renaming may change
+  its serialized name. (found: 83f6165)
 - [ ] **cc_derive** `src/lib.rs` — `cc_problems_path` resolves `cc_system`, not `cc_problems`;
   `is_nested` discards `parse_nested_meta` errors, so a typo like `#[parameter(nestd)]` is
   silently treated as a plain field; a missing `cc_system` dependency panics instead of
@@ -213,3 +214,17 @@ Remove an entry once it is fixed (mention the fix in the change summary).
   `ProgramInput` mirrors `ProblemInput` without the worker fields; the `--plugin` argument is
   unused; `SchemeArgs` field docs both say "input file path" (`src/scheme.rs`); `clebsch-gordan`
   and `coupled_chan` are declared dependencies but unused. (found: ee97779)
+
+## Test coverage
+
+- [ ] **single_chan** `src/interaction/morse_long_range.rs:118-139` — the MLR shape between
+  `r_e` and the asymptote is untested: `V(r_e) = -d0` holds by construction, so `β(r)`, `betas`
+  and `b_inf` are only seen through the 1e-5 large-`r` check. At `r = r_ref`, `y_p = y_q = 0`
+  gives `β = betas[0]` and a closed-form value; also check `V'(r_e) = 0` numerically. Literature
+  potentials (and the Douketis damping entry above) are for the integration tests. (found: 83f6165)
+- [ ] **single_chan** `src/s_matrix.rs:30-98` — `SValue` extraction is tested only with `V = 0`
+  and `2m = 1`; add a constant offset `V0 != 0` and another mass, so that `k = sqrt(2m(E - V(r)))`
+  is checked, and `from_ratio` with an inward step (`dr < 0`, `r - dr` outside `r`).
+  (found: 83f6165)
+- [ ] **single_chan** `src/interaction/interpolated.rs:12-22` — `InterpolatedPotential` is
+  untested (spline value passes through, asymptote `Unknown`). (found: 83f6165)
