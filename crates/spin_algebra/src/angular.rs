@@ -70,3 +70,46 @@ impl Angular {
 pub fn angular_range(l_max: u32) -> Vec<Angular> {
     (0..=l_max).map(|x| Angular::new(x, 0)).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use clebsch_gordan::{
+        hi32,
+        hu32,
+    };
+
+    use super::*;
+
+    #[test]
+    fn test_angular() {
+        let angular = Angular::new(3, -2);
+
+        assert_eq!(angular.l, hu32!(3));
+        assert_eq!(angular.m, hi32!(-2));
+        assert_eq!(angular.l_value(), 3);
+        assert_eq!(angular.m_value(), -2);
+        assert_eq!(angular.s(), hu32!(3));
+        assert_eq!(angular.m(), hi32!(-2));
+    }
+
+    #[test]
+    fn test_spin_conversion() {
+        let spin = Spin::new(hu32!(2), hi32!(-1));
+        let angular = Angular::from(spin);
+
+        assert_eq!(angular, Angular::new(2, -1));
+        assert_eq!(Spin::from(angular), spin);
+    }
+
+    #[test]
+    #[should_panic(expected = "Can only convert integers")]
+    fn test_spin_conversion_half_integer() {
+        let _ = Angular::from(Spin::new(hu32!(1 / 2), hi32!(1 / 2)));
+    }
+
+    #[test]
+    fn test_angular_range() {
+        assert_eq!(angular_range(0), [Angular::new(0, 0)]);
+        assert_eq!(angular_range(2), [Angular::new(0, 0), Angular::new(1, 0), Angular::new(2, 0)]);
+    }
+}

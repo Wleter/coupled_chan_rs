@@ -2323,6 +2323,7 @@ dependencies = [
 name = "spin_algebra"
 version = "0.1.0"
 dependencies = [
+ "cc_math_utils",
  "clebsch-gordan",
  "hilbert_space",
 ]

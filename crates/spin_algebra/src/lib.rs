@@ -173,24 +173,24 @@ where
 macro_rules! spin {
     // 1. Both left and right are parenthesized (they are nested sub-trees)
     ((($($s1:tt)+), ($($s2:tt)+)), $s:expr, $m:expr) => {
-        $crate::SpinPair::new((spin!($($s1)+), spin!($($s2)+)), Spin::new($s, $m))
+        $crate::SpinPair::new(($crate::spin!($($s1)+), $crate::spin!($($s2)+)), $crate::Spin::new($s, $m))
     };
     ((($($s1:tt)+), ($($s2:tt)+)), $s:expr) => {
-        $crate::SpinPairMag::new((spin!($($s1)+), spin!($($s2)+)), $s)
+        $crate::SpinPairMag::new(($crate::spin!($($s1)+), $crate::spin!($($s2)+)), $s)
     };
 
     // 2. Only one is parenthesized
     ((($($s1:tt)+), $s2:expr), $s:expr, $m:expr) => {
-        $crate::SpinPair::new((spin!($($s1)+), $s2), Spin::new($s, $m))
+        $crate::SpinPair::new(($crate::spin!($($s1)+), $s2), $crate::Spin::new($s, $m))
     };
     ((($($s1:tt)+), $s2:expr), $s:expr) => {
-        $crate::SpinPairMag::new((spin!($($s1)+), $s2), $s)
+        $crate::SpinPairMag::new(($crate::spin!($($s1)+), $s2), $s)
     };
     (($s1:expr, ($($s2:tt)+)), $s:expr, $m:expr) => {
-        $crate::SpinPair::new(($s1, spin!($($s2)+)), Spin::new($s, $m))
+        $crate::SpinPair::new(($s1, $crate::spin!($($s2)+)), $crate::Spin::new($s, $m))
     };
     (($s1:expr, ($($s2:tt)+)), $s:expr) => {
-        $crate::SpinPairMag::new(($s1, spin!($($s2)+)), $s)
+        $crate::SpinPairMag::new(($s1, $crate::spin!($($s2)+)), $s)
     };
 
     // 4. Base cases: Neither is parenthesized (they are leaf nodes)
@@ -213,16 +213,10 @@ macro_rules! spin {
 /// Creates vector containing spin basis |s m_s >
 /// for given `s`
 pub fn get_spin_basis(s: impl SpinMagLike) -> Vec<Spin> {
-    let s = s.s();
-    let ds = s.double_value() as i32;
-
-    (-ds..=ds)
-        .step_by(2)
-        .map(|dms| Spin::new(s, HalfI32::from_doubled(dms)))
-        .collect()
+    get_spin_basis_iter(s).collect()
 }
 
-/// Creates vector containing spin basis |s m_s >
+/// Returns an iterator over the spin basis |s m_s >
 /// for given `s`
 pub fn get_spin_basis_iter(s: impl SpinMagLike) -> impl Iterator<Item = Spin> {
     let s = s.s();
@@ -234,18 +228,16 @@ pub fn get_spin_basis_iter(s: impl SpinMagLike) -> impl Iterator<Item = Spin> {
 /// Creates vector containing combined spin basis |S M_S >
 /// from given `s1` and `s2` spins
 pub fn get_summed_spin_basis(s1: impl SpinMagLike, s2: impl SpinMagLike) -> Vec<Spin> {
-    let s1 = s1.s();
-    let s2 = s2.s();
-    let dspin_max = (s1 + s2).double_value();
-    let dspin_min = (s1.double_value() as i32 - s2.double_value() as i32).unsigned_abs();
+    coupled_spin_range(s1, s2).flat_map(get_spin_basis_iter).collect()
+}
 
-    (dspin_min..=dspin_max)
-        .step_by(2)
-        .flat_map(|s| {
-            let s = HalfU32::from_doubled(s);
-            get_spin_basis(s)
-        })
-        .collect()
+/// Returns an iterator over the spins `S` allowed by coupling `s1` and `s2`, in ascending order
+/// from `|s1 - s2|` to `s1 + s2`.
+fn coupled_spin_range(s1: impl SpinMagLike, s2: impl SpinMagLike) -> impl Iterator<Item = HalfU32> {
+    let ds1 = s1.s().double_value();
+    let ds2 = s2.s().double_value();
+
+    (ds1.abs_diff(ds2)..=ds1 + ds2).step_by(2).map(HalfU32::from_doubled)
 }
 
 /// Creates vector containing combined spin magnitude (s1, s2) S
@@ -258,14 +250,9 @@ where
     s1.as_ref()
         .iter()
         .flat_map(|&s1| {
-            s2.as_ref().iter().flat_map(move |&s2| {
-                let dspin_max = (s1.s() + s2.s()).double_value();
-                let dspin_min = (s1.s().double_value() as i32 - s2.s().double_value() as i32).unsigned_abs();
-
-                (dspin_min..=dspin_max)
-                    .step_by(2)
-                    .map(move |ds| spin!((s1, s2), HalfU32::from_doubled(ds)))
-            })
+            s2.as_ref()
+                .iter()
+                .flat_map(move |&s2| coupled_spin_range(s1, s2).map(move |s| spin!((s1, s2), s)))
         })
         .collect()
 }
@@ -280,28 +267,119 @@ where
     spins
         .as_ref()
         .iter()
-        .flat_map(|s| {
-            let ds = s.summed.double_value() as i32;
-
-            (-ds..=ds)
-                .step_by(2)
-                .map(move |dms| SpinPair::new(s.pair, Spin::new(s.summed, HalfI32::from_doubled(dms))))
-        })
+        .flat_map(|s| get_spin_basis_iter(s.summed).map(move |spin| SpinPair::new(s.pair, spin)))
         .collect()
 }
 
 #[cfg(test)]
 mod tests {
+    use clebsch_gordan::half_integer::HalfU32;
     use clebsch_gordan::{
         hi32,
         hu32,
     };
 
-    use crate::{
-        Spin,
-        get_spin_pair_basis,
-        get_spin_pair_magnitudes,
-    };
+    use crate::*;
+
+    #[test]
+    fn test_spin_mag_like() {
+        assert_eq!(hu32!(0).spin_type(), SpinType::Bosonic);
+        assert_eq!(hu32!(1 / 2).spin_type(), SpinType::Fermionic);
+        assert_eq!(hu32!(1).spin_type(), SpinType::Bosonic);
+        assert_eq!(hu32!(3 / 2).spin_type(), SpinType::Fermionic);
+
+        assert_eq!(hu32!(3 / 2).squared(), 15. / 4.);
+        assert_eq!(hu32!(3 / 2).dim(), 4);
+        assert_eq!(0u32.dim(), 1);
+        assert_eq!(2u32.s(), hu32!(2));
+    }
+
+    #[test]
+    fn test_phase_factor() {
+        // (-1)^(s - m)
+        assert_eq!(Spin::new(hu32!(2), hi32!(2)).phase_factor(), 1.);
+        assert_eq!(Spin::new(hu32!(3 / 2), hi32!(1 / 2)).phase_factor(), -1.);
+        assert_eq!(Spin::new(hu32!(1), hi32!(-1)).phase_factor(), 1.);
+        assert_eq!(Spin::new(hu32!(3 / 2), hi32!(-3 / 2)).phase_factor(), -1.);
+    }
+
+    #[test]
+    fn test_spin_macro() {
+        let (a, b, c) = (hu32!(1 / 2), hu32!(1), hu32!(3 / 2));
+
+        assert_eq!(spin!(a, hi32!(-1 / 2)), Spin::new(a, hi32!(-1 / 2)));
+        assert_eq!(spin!((a, b), c), SpinPairMag::new((a, b), c));
+        assert_eq!(
+            spin!((a, b), c, hi32!(1 / 2)),
+            SpinPair::new((a, b), Spin::new(c, hi32!(1 / 2)))
+        );
+
+        let ab = SpinPairMag::new((a, b), c);
+        assert_eq!(spin!((((a, b), c), c), b), SpinPairMag::new((ab, c), b));
+        assert_eq!(spin!((c, ((a, b), c)), b), SpinPairMag::new((c, ab), b));
+        assert_eq!(
+            spin!((((a, b), c), c), b, hi32!(-1)),
+            SpinPair::new((ab, c), Spin::new(b, hi32!(-1)))
+        );
+        assert_eq!(
+            spin!((c, ((a, b), c)), b, hi32!(-1)),
+            SpinPair::new((c, ab), Spin::new(b, hi32!(-1)))
+        );
+    }
+
+    #[test]
+    fn test_spin_basis() {
+        assert_eq!(get_spin_basis(hu32!(0)), [Spin::zero()]);
+        assert_eq!(
+            get_spin_basis(hu32!(3 / 2)),
+            [
+                Spin::new(hu32!(3 / 2), hi32!(-3 / 2)),
+                Spin::new(hu32!(3 / 2), hi32!(-1 / 2)),
+                Spin::new(hu32!(3 / 2), hi32!(1 / 2)),
+                Spin::new(hu32!(3 / 2), hi32!(3 / 2)),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_summed_spin_basis() {
+        let expected = [
+            Spin::new(hu32!(1 / 2), hi32!(-1 / 2)),
+            Spin::new(hu32!(1 / 2), hi32!(1 / 2)),
+            Spin::new(hu32!(3 / 2), hi32!(-3 / 2)),
+            Spin::new(hu32!(3 / 2), hi32!(-1 / 2)),
+            Spin::new(hu32!(3 / 2), hi32!(1 / 2)),
+            Spin::new(hu32!(3 / 2), hi32!(3 / 2)),
+        ];
+        assert_eq!(get_summed_spin_basis(hu32!(1 / 2), hu32!(1)), expected);
+        assert_eq!(get_summed_spin_basis(hu32!(1), hu32!(1 / 2)), expected);
+
+        // coupling preserves the dimension, (2s1 + 1)(2s2 + 1)
+        for ds1 in 0..=6 {
+            for ds2 in 0..=6 {
+                let (s1, s2) = (HalfU32::from_doubled(ds1), HalfU32::from_doubled(ds2));
+                let len = get_summed_spin_basis(s1, s2).len() as u32;
+
+                assert_eq!(len, s1.dim() * s2.dim(), "s1 = {s1}, s2 = {s2}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_spin_pair_magnitudes() {
+        let (a, b) = (hu32!(1 / 2), hu32!(1));
+
+        assert_eq!(
+            get_spin_pair_magnitudes([a, b], [a]),
+            [
+                SpinPairMag::new((a, a), hu32!(0)),
+                SpinPairMag::new((a, a), hu32!(1)),
+                SpinPairMag::new((b, a), hu32!(1 / 2)),
+                SpinPairMag::new((b, a), hu32!(3 / 2)),
+            ]
+        );
+        assert!(get_spin_pair_magnitudes::<HalfU32, HalfU32>([], [a]).is_empty());
+    }
 
     #[test]
     #[rustfmt::skip]
@@ -323,9 +401,7 @@ mod tests {
             spin!((((hu32!(1/2), hu32!(0)), hu32!(1/2)), ((hu32!(3/2), hu32!(1)), hu32!(5/2))), hu32!(2)),
             spin!((((hu32!(1/2), hu32!(0)), hu32!(1/2)), ((hu32!(3/2), hu32!(1)), hu32!(5/2))), hu32!(3)),
         ];
-        for (f, exp) in f_tot.iter().zip(&expected) {
-            assert_eq!(f, exp)
-        }
+        assert_eq!(f_tot, expected);
 
         let f_mf = get_spin_pair_basis(f_tot);
         let expected = [
@@ -360,8 +436,6 @@ mod tests {
             spin!((((hu32!(1/2), hu32!(0)), hu32!(1/2)), ((hu32!(3/2), hu32!(1)), hu32!(5/2))), hu32!(3), hi32!(3)),
         ];
 
-        for (f_mf, exp) in f_mf.iter().zip(&expected) {
-            assert_eq!(f_mf, exp)
-        }
+        assert_eq!(f_mf, expected);
     }
 }
