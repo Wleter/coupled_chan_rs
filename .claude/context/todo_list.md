@@ -47,9 +47,9 @@ Remove an entry once it is fixed (mention the fix in the change summary).
   ~1e-9 at best (power law `1/r^4`: 5e-11 at tolerance 1e-6, 2e-8 at 1e-10, 5e-7 at 1e-12),
   and a small `dr_min` costs ~`ε / (dr_min |y|)` per initial step. This is worst when starting
   in the long range, where `|y| ~ 1/r` and `W ~ 0`: inward from `r = 30` in `1/r^4`,
-  `dr_min = 1e-6` gives 1e-8 (log-derivative) instead of 2e-11 at `dr_min = 1e-4`, and the
-  Numerov ratio `F(r)/F(r - dr) ≈ 1 + dr y` has the same loss (wavefunction 1e-5 vs 3e-9). Airy
-  inward from 30: 3e-7 at `dr_min = 1e-4`, 4e-8 at 1e-3. Writing the step as the Möbius map
+  `dr_min = 1e-6` gives 1e-8 (log-derivative) instead of 2e-11 at `dr_min = 1e-4`. Airy
+  inward from 30: 3e-7 at `dr_min = 1e-4`, 4e-8 at 1e-3. (The Numerov wavefunction error seen
+  there, 1e-5 vs 3e-9, is mostly the doubling bug below; with `f` recomputed it drops to ~2e-7.) Writing the step as the Möbius map
   `(T22 y + T21) / (T12 y + T11)` of the transfer matrix avoids the 1/h terms, but only helps if
   `T21 ~ h W` is computed without the phase-difference cancellation (e.g. series in `dx` for
   small steps). (found: 1ae06b8)
@@ -61,6 +61,72 @@ Remove an entry once it is fixed (mention the fix in the change summary).
   the step (as in the Alexander–Manolopoulos Airy propagator). The constant-reference
   propagators have the same limit, but their steps are short. Documented by the ignored
   `single_channel::tests::test_airy_node_count_long_steps`. (found: 1ae06b8)
+  Related (possible): the two-half-sector steps (`multi_channel/diabatic_log_derivative.rs:260`,
+  `quasiadiabatic_log_derivative.rs:295`) eliminate the midpoint through `z^-1 = 2 y14 + ...`
+  without counting its negative eigenvalues; `y14 = k cot(k h)` turns negative for `h > λ/4`, so
+  for long steps zeros inside a half-sector are missed as well. (found: a64f731)
+- [ ] **cc_propagator** `src/single_channel/numerov.rs:178-179`, `src/multi_channel/numerov.rs:251-254`
+  — Numerov step doubling rescales `f = 1 + dr² W / 12` as `4 f - 3` instead of recomputing it
+  from `W`. Each doubling multiplies the absolute error of `f` by 4, so after doubling from
+  `dr_min` the `dr² W / 12` part of `f` keeps the relative error `~ ε / (dr_min² W / 12)` (1e-3
+  for `dr_min = 1e-6`, `W = 1`), which enters `U = 12 / f - 10` of the next steps. Measured
+  (single channel, `LocalWavelength { dr_max: 1e-2, wave_ratio: 1000 }`, wavefunction error),
+  current vs `f` recomputed as `1 + dr² W(r) / 12` (`w_function_buffer`) and
+  `1 + dr² W(r - dr) / 12` (one extra evaluation): free wave `k = 1.3`, `dr_min = 1e-8`: 7.8e-4
+  vs 6.1e-8; `dr_min = 1e-6`: 4.9e-7 vs 1.1e-9 (`k = 0.3` inwards: 3.6e-6 vs 1.5e-9); `1/r^4`
+  from `r = 20` inwards: 6.4e-6 vs 8.3e-8; equal at `dr_min = 1e-4`. Halving (`f / 4 + 0.75`)
+  does not amplify. Likely the reported doubling/halving instability. (found: a64f731)
+- [ ] **cc_propagator** `src/multi_channel/numerov.rs:204,287-291,308` — possible: the ratio
+  `R = F(r) F(r - dr)^-1` is inverted with `inverse_ldlt_inplace`, which reads only the lower
+  triangle. `R` is symmetric for the discrete Numerov sequence (conserved discrete Wronskian),
+  but the Taylor start (`partial_piv_lu`) and the halving/doubling rescalings
+  (`f' f^-1 R f_last f_last'^-1`, `U'^-1 (R + I)`) are symmetric only up to truncation, and the
+  next inversion silently drops the asymmetry. Measured for `W = U(r/2) diag(1 + 40 e^-r,
+  0.5 - 0.3 e^-r) U(r/2)ᵀ`: relative asymmetry `~ dr^5` after doubling (1.8e-8 at `dr = 0.026`)
+  and 1e-7 after halving at `dr = 0.013–0.026`, above the local Numerov error `~ dr^6`. The
+  tests do not see it: with a constant rotation `W` and `Y` commute. To confirm the effect on
+  the solution: compare with a reference for `r`-dependent coupling (Test coverage entry);
+  possible fixes: symmetrise `(R + Rᵀ) / 2` after rescaling, or a general (LU) inverse there.
+  Also, for an indefinite `R` (a node of one coupled channel near mid-step) the unpivoted LDLᵀ
+  has pivots `~ dr` (see the `cc_matrix_utils` entry). (found: a64f731)
+- [ ] **cc_propagator** `src/single_channel/log_derivative.rs:66-70`,
+  `src/multi_channel/diabatic_log_derivative.rs:75-99`,
+  `src/multi_channel/quasiadiabatic_log_derivative.rs:280-292` — a reference value `W = 0`
+  exactly (zero energy where the potential is exactly zero, e.g. truncated or beyond an
+  interpolation table) gives `k / tan(k h) = 0 / 0 = NaN`: single-channel `LogDerivative` with
+  `W ≡ 0` returns NaN at every step size. The `k → 0` limits are `1/h` (`y14`, `y23`); a
+  series in `k² h²` below a threshold would fix it. The Airy propagators do not produce NaN
+  there, but `get_imbeddings` (`single_channel/airy.rs:150-153`) replaces `W' = 0` by `1e-30`,
+  which for `W = 0` gives `x ~ 1e-10 dr` in the non-asymptotic branch and phase differences
+  over `dx ~ 1e-10 dr`: relative error 1.7e-7 / 5.8e-6 / 4.0e-5 for `ψ = 1 + r/2` over
+  `[1, 11]` with `dr = 1 / 0.1 / 0.01` (1e-11 for `W = 1e-12`). (found: a64f731)
+- [ ] **cc_propagator** `src/single_channel/airy.rs:161` — `get_imbeddings` takes the
+  asymptotic branch when `|x| ≥ 20` at the start of the step only, but `airy_x`/`airy_y` expand
+  in `dx / x` and assume `|dx / x| ≪ 1`. One step of `W = -r` (exact for any step): `x = -21 →
+  -10`: error O(1); `-25 → -12`: 3–5; `-30 → -15`: 1e-4; `-40 → -20`: 3e-4; `21 → 2`, `25 → 5`,
+  `-21 → 0 / 5`: inf/NaN; the series print "possibly inaccurate" warnings. Reachable: for
+  near-linear `W` the error estimate lets `ErrorEstimated` grow the step to `dr_max`, and
+  `dx = α dr` with `α = |W'|^(1/3)` is large where `W'` is. Needs `|x + dx| ≥ 20` with the same
+  sign and a bound on `|dx / x|` (otherwise the `eval_airy` branches); shared by the
+  multi-channel Airy propagator. (found: a64f731)
+- [ ] **cc_propagator** `src/multi_channel.rs:42-51` (`local_wavelength`) — possible: the step
+  size of the diabatic propagators and the multi-channel Numerov comes from the largest
+  *diagonal* element of `W`, ignoring the coupling: for `W = [[0, c], [c, 0]]` it gives `λ = ∞`
+  (step `dr_max`) although the eigenvalues are `±c`. A cheap bound (e.g. the largest Gershgorin
+  radius `max_i Σ_j |W_ij|`) would cover it. `partial_cmp(...).unwrap()` panics without
+  context on a NaN in `W` (also `quasiadiabatic_log_derivative.rs:124`). (found: a64f731)
+- [ ] **cc_propagator** `src/multi_channel/airy.rs:425-439`, `src/step_strategy.rs:131-147` —
+  possible: the multi-channel Airy error estimate averages `|W''|` over all channels (and
+  normalises by the average wave vector), so one channel with large `W''` among `n` is diluted
+  by `1/n` and gets too long steps; the off-diagonal `W'` term uses the maximum. Also the
+  tolerance is relative to `k`, so near a threshold (`k → 0`, e.g. zero-energy scattering
+  length) `factor = (tolerance k / error)^(1/3) → 0` and steps fall to `dr_min` with the
+  round-off cost of the first entry. (found: a64f731)
+- [ ] **cc_propagator** `src/single_channel/numerov.rs:121-123,187`, `src/multi_channel/numerov.rs`
+  — possible: nothing guards `f = 1 + dr² W / 12 ≤ 0` (`dr² |W| ≥ 12` in a closed channel),
+  where `U = 12 / f - 10` diverges or changes sign; `LocalWavelength` clamps the step to
+  `dr_min`, which can be too large deep in a repulsive wall (`|W| ~ 1e6` with `dr_min = 1e-2`).
+  The log-derivative propagators treat closed references exactly (`tanh`). (found: a64f731)
 - [ ] **coupled_chan** `src/coupling/composite.rs:38-40`, `src/coupling/diagonal.rs:57-59` —
   `RCoupling::asymptote_dep` is `todo!()` for `Composite` and `Diagonal`; nothing calls it
   outside the crate today, but any caller panics. (found: ee97779)
@@ -171,6 +237,12 @@ Remove an entry once it is fixed (mention the fix in the change summary).
   `AiryLogDerivativeStep` is `pub` but internal. The diagonal helpers shared by three
   propagators live in `diabatic_log_derivative.rs`; `multi_channel.rs` would fit better.
   `average_wave_length` in `multi_channel/airy.rs:354` holds a wave vector. (found: 4eeed5f)
+- [ ] **cc_propagator** `src/multi_channel/numerov.rs:36,119,281` — stale comments: "look whether
+  V(r) is evaluated at correct values" (checked: `f` is at `r`, `r - dr`, `r - 2 dr`, `W` at the
+  new point before `perform_step`, the midpoint at `r - dr/2` when halving), "small error here"
+  on `halve_the_step` (see the asymmetry entry), and "prev_sol is (1 - T_n)^-1" where `buffer3`
+  is `f^-1`. `multi_channel/airy.rs:368` stores the previous `w_ref` in `y1` as scratch space.
+  (found: a64f731)
 - [ ] **coupled_chan** `src/s_matrix.rs:58-156,158-260` — `from_log_deriv` and `from_ratio`
   duplicate the open/closed classification, momenta, reduction of `K` to the open–open block,
   `S` construction and entrance lookup; only the matching functions differ. (found: ee97779)
