@@ -38,7 +38,8 @@ Product-basis construction and indexing.
   list. `forget` turns it into an untyped `SubspaceBasis` plus its id; the id is only meaningful
   after `push_subspace`.
 - `SubspaceBasis` (struct) — untyped subspace states; `elements`, `size`.
-- `SpaceBasis` (struct) — ordered list of subspaces.
+- `SpaceBasis` (struct) — ordered list of subspaces; `pub(crate) subspaces()` exposes them inside
+  the crate.
   - `push_subspace(SubspaceBasisOf<T>) -> BasisId<T>` (ids are push indices).
   - `size` (product of subspace sizes), `subspaces_len`.
   - `get_basis()` returns the full product basis, and `get_filtered_basis(f: Fn(SpaceElement) ->
@@ -88,8 +89,10 @@ Operator wrapper, braket helpers and the construction macros.
 Generators of the matrix elements behind the macros, plus the `Operator` constructors.
 - `get_mel(elements, action_subspaces, f)` (fn) — returns an `FnMut(i, j) -> E` closure for
   `M::from_fn`. It returns zero unless states `i` and `j` agree on every non-acting subspace, and
-  otherwise calls `f` with one `Braket<&SubspaceElement>` per acting subspace. Indexing is
-  checked. Panics if an action id is out of range.
+  otherwise calls `f` with one `Braket<&SubspaceElement>` per acting subspace. The spectator check
+  compares precomputed per-state mixed-radix keys of the non-acting subspaces (private
+  `spectator_keys`), one `usize` comparison per element. Indexing is checked. Panics if an action
+  id is out of range.
 - `get_diagonal_mel(..)` (fn) — zero off the diagonal; `f` gets the states of the acting
   subspaces at `i`.
 - `get_transform_mel(elements, elements_transform, ids, ids_transform, f)` (fn) — `f(original
