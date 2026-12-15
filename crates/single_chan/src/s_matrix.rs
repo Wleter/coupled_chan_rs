@@ -243,6 +243,35 @@ mod tests {
         }
     }
 
+    /// An `Unknown` asymptote is allowed and gives the same result as a known one.
+    #[test]
+    fn test_unknown_asymptote() {
+        use crate::interaction::func_potential::FuncPotential;
+
+        let known = CollisionWFunction::new(NullInteraction, MASS, 1., 1);
+        let unknown = CollisionWFunction::new(FuncPotential::new_unknown(|_| 0.), MASS, 1., 1);
+        let log_deriv = Solution {
+            r: 10.,
+            dr: 0.01,
+            sol: LogDeriv(0.3),
+        };
+        let ratio = Solution {
+            r: 10.,
+            dr: 0.01,
+            sol: Ratio(1.02),
+        };
+
+        let s_known = SValue::from_log_deriv(&log_deriv, &known);
+        let s_unknown = SValue::from_log_deriv(&log_deriv, &unknown);
+        assert_eq!(s_unknown.value, s_known.value);
+        assert_eq!(s_unknown.momentum, s_known.momentum);
+
+        let s_known = SValue::from_ratio(&ratio, &known);
+        let s_unknown = SValue::from_ratio(&ratio, &unknown);
+        assert_eq!(s_unknown.value, s_known.value);
+        assert_eq!(s_unknown.momentum, s_known.momentum);
+    }
+
     #[test]
     #[should_panic(expected = "propagated in closed channel")]
     fn test_closed_channel() {

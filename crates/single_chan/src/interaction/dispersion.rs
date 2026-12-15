@@ -106,11 +106,6 @@ pub fn lennard_jones(d6: f64, r6: f64) -> Composite<PowerLaw> {
     Composite::new(vec![PowerLaw::new(c12, -12), PowerLaw::new(c6, -6)])
 }
 
-#[deprecated(note = "renamed to `lennard_jones`")]
-pub fn lenard_jones(d6: f64, r6: f64) -> Composite<PowerLaw> {
-    lennard_jones(d6, r6)
-}
-
 #[cfg(test)]
 mod tests {
     use cc_math_utils::assert_approx_eq;
