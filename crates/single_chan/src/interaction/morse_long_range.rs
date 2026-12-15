@@ -24,7 +24,7 @@ impl MorseLongRangeBuilder {
         for t in &tail {
             assert!(
                 matches!(t.asymptote_dep(), AsymptoteDep::PowerLawVanishing(_)),
-                "Tail should e power law vanishing"
+                "Tail should be power law vanishing"
             )
         }
 
@@ -55,9 +55,9 @@ impl MorseLongRangeBuilder {
     }
 
     pub fn build(self) -> MorseLongRange {
-        let p = self.p.unwrap();
-        let q = self.q.unwrap();
-        let r_ref = self.r_ref.unwrap();
+        let p = self.p.expect("`p` is not set, call `set_params` before `build`");
+        let q = self.q.expect("`q` is not set, call `set_params` before `build`");
+        let r_ref = self.r_ref.expect("`r_ref` is not set, call `set_params` before `build`");
         let r_e = self.r_e;
         let rho = self.rho;
         let betas = self.betas;
@@ -159,4 +159,69 @@ fn douketis_damping(r: f64, rho: f64, m: i32) -> f64 {
 #[inline]
 fn y_func(r: f64, n: i32, x: f64) -> f64 {
     (r.powi(n) - x.powi(n)) / (r.powi(n) + x.powi(n))
+}
+
+#[cfg(test)]
+mod tests {
+    use cc_math_utils::assert_approx_eq;
+
+    use super::*;
+
+    const D0: f64 = 0.01;
+    const R_E: f64 = 8.;
+
+    fn tail() -> Vec<PowerLaw> {
+        vec![PowerLaw::new(3000., -6), PowerLaw::new(2e5, -8)]
+    }
+
+    fn builder() -> MorseLongRangeBuilder {
+        MorseLongRangeBuilder::new(D0, R_E, tail())
+            .set_params(4, 3, 9., 0.4)
+            .set_betas(vec![-0.3, 0.1, 0.05])
+    }
+
+    #[test]
+    fn test_morse_long_range() {
+        let u_lr = |r: f64| tail().iter().map(|t| t.value(r)).sum::<f64>();
+
+        for (name, builder) in [
+            ("undamped", MorseLongRangeBuilder { rho: None, ..builder() }),
+            ("damped", builder()),
+        ] {
+            let potential = builder.build();
+
+            // well depth -d0 at r_e
+            assert_approx_eq!(potential.value(R_E), -D0, 1e-13, "{name}");
+            assert!(
+                potential.value(0.95 * R_E) > -D0 && potential.value(1.05 * R_E) > -D0,
+                "{name}"
+            );
+
+            // V -> -u_LR(r) (1 - u_LR(r) / (4 d0)) at large r; at r = 200 the switching functions
+            // y_p, y_q still differ from 1 by ~1e-5, which bounds the agreement
+            let r = 200.;
+            let expected = -u_lr(r) * (1. - u_lr(r) / (4. * D0));
+            assert_approx_eq!(potential.value(r), expected, 1e-5, "{name}");
+
+            assert_eq!(potential.asymptote_dep(), AsymptoteDep::PowerLawVanishing(6), "{name}");
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "`p` is not set, call `set_params` before `build`")]
+    fn test_build_without_params() {
+        MorseLongRangeBuilder::new(D0, R_E, tail()).build();
+    }
+
+    #[test]
+    #[should_panic(expected = "Tail should be power law vanishing")]
+    fn test_growing_tail() {
+        MorseLongRangeBuilder::new(D0, R_E, vec![PowerLaw::new(1., 2)]);
+    }
+
+    #[test]
+    #[should_panic(expected = "Tail is empty")]
+    fn test_empty_tail() {
+        MorseLongRangeBuilder::new(D0, R_E, vec![]);
+    }
 }

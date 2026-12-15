@@ -45,3 +45,26 @@ impl<I: Interaction> Interaction for Scaled<I> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::interaction::AsymptoteDep;
+    use crate::interaction::dispersion::PowerLaw;
+
+    #[test]
+    fn test_scaled() {
+        let mut scaled = Scaled::new(PowerLaw::new(2., -6));
+        assert_eq!(scaled.value(1.), 2.);
+        assert_eq!(scaled.asymptote_dep(), AsymptoteDep::PowerLawVanishing(6));
+
+        scaled.scale(3.);
+        scaled.scale(0.5);
+        assert_eq!(scaled.scaling, 1.5);
+        assert_eq!(scaled.value(1.), 3.);
+
+        scaled.set_scaling(0.);
+        assert_eq!(scaled.value(1.), 0.);
+        assert_eq!(scaled.asymptote_dep(), AsymptoteDep::Const);
+    }
+}

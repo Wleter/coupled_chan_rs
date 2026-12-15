@@ -20,27 +20,39 @@ pub enum AsymptoteDep {
     Unknown,
 }
 
+impl AsymptoteDep {
+    /// Returns a rank that grows the slower the interaction vanishes, or `None` for `Other` and
+    /// `Unknown`.
+    ///
+    /// `PowerLawVanishing(n)` ranks as `-n - 1`, so that it stays below `Growing` even for `n = 0`.
+    fn rank(self) -> Option<i32> {
+        match self {
+            AsymptoteDep::Const => Some(i32::MIN),
+            AsymptoteDep::ExpVanishing => Some(i32::MIN + 1),
+            AsymptoteDep::PowerLawVanishing(n) => Some(-(n as i32) - 1),
+            AsymptoteDep::Growing => Some(0),
+            AsymptoteDep::Other | AsymptoteDep::Unknown => None,
+        }
+    }
+
+    /// Returns the asymptotic behaviour of a sum of interactions with behaviours `self` and
+    /// `other`.
+    ///
+    /// That is the slower vanishing of the two. If they are not comparable, the result is
+    /// `Unknown` if either is `Unknown`, and `Other` otherwise.
+    fn slowest(self, other: Self) -> Self {
+        match self.partial_cmp(&other) {
+            Some(std::cmp::Ordering::Less) => other,
+            Some(_) => self,
+            None if self == AsymptoteDep::Unknown || other == AsymptoteDep::Unknown => AsymptoteDep::Unknown,
+            None => AsymptoteDep::Other,
+        }
+    }
+}
+
 impl PartialOrd for AsymptoteDep {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        let order_self = match self {
-            AsymptoteDep::Const => i32::MIN,
-            AsymptoteDep::ExpVanishing => i32::MIN + 1,
-            AsymptoteDep::PowerLawVanishing(n) => -(*n as i32),
-            AsymptoteDep::Growing => 0,
-            AsymptoteDep::Other => return None,
-            AsymptoteDep::Unknown => return None,
-        };
-
-        let order_other = match &other {
-            AsymptoteDep::Const => i32::MIN,
-            AsymptoteDep::ExpVanishing => i32::MIN + 1,
-            AsymptoteDep::PowerLawVanishing(n) => -(*n as i32),
-            AsymptoteDep::Growing => 0,
-            AsymptoteDep::Other => return None,
-            AsymptoteDep::Unknown => return None,
-        };
-
-        Some(order_self.cmp(&order_other))
+        Some(self.rank()?.cmp(&other.rank()?))
     }
 }
 
@@ -58,11 +70,7 @@ impl<P: Interaction, V: Interaction> Interaction for Pair<P, V> {
     }
 
     fn asymptote_dep(&self) -> AsymptoteDep {
-        if self.first.asymptote_dep() < self.second.asymptote_dep() {
-            self.second.asymptote_dep()
-        } else {
-            self.first.asymptote_dep()
-        }
+        self.first.asymptote_dep().slowest(self.second.asymptote_dep())
     }
 }
 
@@ -73,15 +81,7 @@ impl<P: Interaction> Interaction for Composite<P> {
     }
 
     fn asymptote_dep(&self) -> AsymptoteDep {
-        let mut maximal = AsymptoteDep::Const;
-        for c in &self.components {
-            let dep = c.asymptote_dep();
-            if dep > maximal {
-                maximal = dep;
-            }
-        }
-
-        maximal
+        (self.components.iter()).fold(AsymptoteDep::Const, |slowest, c| slowest.slowest(c.asymptote_dep()))
     }
 }
 
@@ -101,8 +101,23 @@ impl Interaction for NullInteraction {
 /// Reduced centrifugal term l(l+1) / R^2
 pub struct RedCentrifugal(u32);
 
+impl RedCentrifugal {
+    pub fn new(l: u32) -> Self {
+        Self(l)
+    }
+
+    pub fn l(&self) -> u32 {
+        self.0
+    }
+}
+
 impl WFunction for RedCentrifugal {
     fn value(&self, r: f64) -> f64 {
+        // identically zero for l = 0, also at r = 0 where the division would give NaN
+        if self.0 == 0 {
+            return 0.;
+        }
+
         ((self.0 + 1) * self.0) as f64 / (r * r)
     }
 }
@@ -169,5 +184,115 @@ impl Interaction for DynInteraction {
 
     fn asymptote_dep(&self) -> AsymptoteDep {
         self.0.asymptote_dep()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use cc_math_utils::assert_approx_eq;
+
+    use super::*;
+    use crate::interaction::func_potential::FuncPotential;
+
+    use AsymptoteDep::*;
+
+    #[test]
+    fn test_asymptote_order() {
+        let ordered = [
+            Const,
+            ExpVanishing,
+            PowerLawVanishing(255),
+            PowerLawVanishing(6),
+            PowerLawVanishing(0),
+            Growing,
+        ];
+
+        for (i, a) in ordered.iter().enumerate() {
+            for (j, b) in ordered.iter().enumerate() {
+                assert_eq!(a.partial_cmp(b), Some(i.cmp(&j)), "{a:?} vs {b:?}");
+            }
+        }
+
+        for incomparable in [Other, Unknown] {
+            assert_eq!(incomparable.partial_cmp(&Const), None);
+            assert_eq!(Growing.partial_cmp(&incomparable), None);
+            assert_eq!(incomparable.partial_cmp(&incomparable), None);
+        }
+    }
+
+    fn with_dep(dep: AsymptoteDep) -> FuncPotential<impl Fn(f64) -> f64> {
+        FuncPotential::new(|r| r, dep)
+    }
+
+    #[test]
+    fn test_sum_asymptote() {
+        let cases = [
+            (Const, PowerLawVanishing(6), PowerLawVanishing(6)),
+            (PowerLawVanishing(3), PowerLawVanishing(6), PowerLawVanishing(3)),
+            (ExpVanishing, Growing, Growing),
+            (Const, Unknown, Unknown),
+            (Other, Unknown, Unknown),
+            (Growing, Other, Other),
+        ];
+
+        for (first, second, expected) in cases {
+            let pair = Pair::new(with_dep(first), with_dep(second));
+            assert_eq!(pair.asymptote_dep(), expected, "{first:?} + {second:?}");
+
+            let pair = Pair::new(with_dep(second), with_dep(first));
+            assert_eq!(pair.asymptote_dep(), expected, "{second:?} + {first:?}");
+
+            let composite = Composite::new(vec![with_dep(first), with_dep(Const), with_dep(second)]);
+            assert_eq!(composite.asymptote_dep(), expected, "{first:?} + {second:?}");
+        }
+
+        let empty: Composite<NullInteraction> = Composite::new(vec![]);
+        assert_eq!(empty.asymptote_dep(), Const);
+        assert_eq!(empty.value(1.5), 0.0);
+    }
+
+    #[test]
+    fn test_sum_value() {
+        let pair = Pair::new(with_dep(Unknown), FuncPotential::new_unknown(|r| r * r));
+        assert_eq!(pair.value(3.), 12.);
+
+        let composite = Composite::new(vec![with_dep(Unknown), with_dep(Unknown), with_dep(Unknown)]);
+        assert_eq!(composite.value(2.), 6.);
+    }
+
+    #[test]
+    fn test_collision_w_function() {
+        let (mass, energy, l) = (2.5, 0.3, 2);
+        let interaction = FuncPotential::new(|r| 1. / r, PowerLawVanishing(1));
+        let w = CollisionWFunction::new(interaction, mass, energy, l);
+
+        assert_eq!(w.l(), l);
+        assert_eq!(w.interaction_asymptote_dep(), PowerLawVanishing(1));
+
+        for r in [0.5, 1., 7.] {
+            // W = 2m (E - V) - l(l + 1) / r^2
+            let w_interaction = 2. * mass * (energy - 1. / r);
+            assert_approx_eq!(w.value_interaction(r), w_interaction, 1e-15, "r = {r}");
+            assert_approx_eq!(w.value(r), w_interaction - 6. / (r * r), 1e-15, "r = {r}");
+        }
+
+        let centrifugal = RedCentrifugal::new(3);
+        assert_eq!(centrifugal.l(), 3);
+        assert_eq!(centrifugal.value(2.), 3.);
+    }
+
+    #[test]
+    fn test_centrifugal_s_wave_at_origin() {
+        assert_eq!(RedCentrifugal::new(0).value(0.), 0.);
+    }
+
+    #[test]
+    fn test_null_and_dyn_interaction() {
+        assert_eq!(NullInteraction.value(1.), 0.);
+        assert_eq!(NullInteraction.asymptote_dep(), Const);
+
+        let dynamic = DynInteraction::new(FuncPotential::new(|r| 2. * r, ExpVanishing)).clone();
+        assert_eq!(dynamic.value(1.5), 3.);
+        assert_eq!(dynamic.asymptote_dep(), ExpVanishing);
     }
 }

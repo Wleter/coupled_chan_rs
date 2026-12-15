@@ -11,7 +11,7 @@ use coupled_chan::dispersion::{
     AnalyticInteraction,
     ExpLaw,
     PowerLaw,
-    lenard_jones,
+    lennard_jones,
 };
 use coupled_chan::interpolated::spline_interpolation::SplineBuilder;
 use coupled_chan::interpolated::{
@@ -120,7 +120,7 @@ impl LenardJones {
     pub fn interaction(&self) -> Composite<PowerLaw> {
         let converter = atomic_units::units_converter();
 
-        lenard_jones(converter.scalar_value(&self.d_e), converter.scalar_value(&self.r_e))
+        lennard_jones(converter.scalar_value(&self.d_e), converter.scalar_value(&self.r_e))
     }
 }
 
@@ -235,7 +235,7 @@ impl Interactions {
     pub fn interactions(&self) -> DynInteraction {
         match self {
             Interactions::Null => DynInteraction::new(NullInteraction),
-            Interactions::LenardJones(lenard_jones) => DynInteraction::new(lenard_jones.interaction()),
+            Interactions::LenardJones(lennard_jones) => DynInteraction::new(lennard_jones.interaction()),
             Interactions::Analytic(analytic) => DynInteraction::new(analytic.interaction()),
             Interactions::MorseLongRange(morse_long_range) => DynInteraction::new(morse_long_range.interaction()),
             Interactions::Spline(spline) => DynInteraction::new(spline.interaction()),
@@ -267,16 +267,16 @@ impl Interactions {
     pub fn scaled_interactions(&self, scaling: PecScaling) -> DynInteraction {
         match self {
             Interactions::Null => DynInteraction::new(NullInteraction),
-            Interactions::LenardJones(lenard_jones) => {
-                let mut lenard_jones = lenard_jones.clone();
-                lenard_jones.d_e.scale(scaling.short_range.0 * scaling.full.0);
+            Interactions::LenardJones(lennard_jones) => {
+                let mut lennard_jones = lennard_jones.clone();
+                lennard_jones.d_e.scale(scaling.short_range.0 * scaling.full.0);
                 // make C6 = 2.0 * d_e * r_e^6 independent of short_range
                 // and scaling linearly with long_range or full scaling
-                lenard_jones
+                lennard_jones
                     .r_e
                     .scale((scaling.long_range.0 / scaling.short_range.0).powf(1. / 6.));
 
-                DynInteraction::new(lenard_jones.interaction())
+                DynInteraction::new(lennard_jones.interaction())
             }
             Interactions::MorseLongRange(morse_long_range) => {
                 let mut mlr = morse_long_range.clone();

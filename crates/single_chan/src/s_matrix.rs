@@ -55,8 +55,7 @@ impl SValue {
         let n_last = riccati_n(l, momentum * r_last);
         let n_prev_last = riccati_n(l, momentum * r_prev_last);
 
-        let k_matrix = -(wave_ratio * j_prev_last - j_last) / (wave_ratio * n_prev_last - n_last);
-        let s_matrix = Complex64::new(1.0, k_matrix) / Complex64::new(1.0, -k_matrix);
+        let s_matrix = s_from_k_parts(wave_ratio * j_prev_last - j_last, wave_ratio * n_prev_last - n_last);
 
         SValue {
             value: s_matrix,
@@ -90,8 +89,7 @@ impl SValue {
         let n_deriv = n_deriv * momentum.sqrt();
         let n = n / momentum.sqrt();
 
-        let k_matrix = -(log_deriv * j - j_deriv) / (log_deriv * n - n_deriv);
-        let s_matrix = Complex64::new(1.0, k_matrix) / Complex64::new(1.0, -k_matrix);
+        let s_matrix = s_from_k_parts(log_deriv * j - j_deriv, log_deriv * n - n_deriv);
 
         SValue {
             value: s_matrix,
@@ -106,6 +104,12 @@ impl SValue {
     pub fn elastic_cross_sect(&self) -> f64 {
         PI / self.momentum.powi(2) * (1.0 - self.value).norm_sqr()
     }
+}
+
+/// Returns `S = (1 + iK) / (1 - iK)` for `K = -a / b`, written as `(b - ia) / (b + ia)` so that
+/// `K = ±∞` (`b = 0`) gives `S = -1` instead of NaN.
+fn s_from_k_parts(a: f64, b: f64) -> Complex64 {
+    Complex64::new(b, -a) / Complex64::new(b, a)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -133,5 +137,135 @@ pub fn scattering_suitable(dep: AsymptoteDep) -> Result<(), ScatteringSuitable> 
         AsymptoteDep::Growing => Err(ScatteringSuitable::WrongDependence),
         AsymptoteDep::Unknown => Err(ScatteringSuitable::UnknownSuitability),
         _ => Err(ScatteringSuitable::WrongDependence),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::f64::consts::PI;
+
+    use cc_math_utils::assert_approx_eq;
+
+    use super::*;
+    use crate::interaction::NullInteraction;
+    use crate::interaction::dispersion::PowerLaw;
+
+    /// Two partners with `2m = 1`, so that `W = E - V - l(l + 1) / r^2`.
+    const MASS: f64 = 0.5;
+
+    #[test]
+    fn test_observables() {
+        let (phase_shift, momentum): (f64, f64) = (0.3, 0.7);
+        let s = SValue {
+            value: Complex64::from_polar(1., 2. * phase_shift),
+            momentum,
+        };
+
+        let scattering_length = s.scattering_length();
+        assert_approx_eq!(scattering_length.re, -phase_shift.tan() / momentum, 1e-14);
+        assert_approx_eq!(scattering_length.im, 0., 1e-15);
+        assert_approx_eq!(
+            s.elastic_cross_sect(),
+            4. * PI * phase_shift.sin().powi(2) / momentum.powi(2),
+            1e-14
+        );
+    }
+
+    #[test]
+    fn test_scattering_suitable() {
+        use AsymptoteDep::*;
+
+        for dep in [Const, ExpVanishing, PowerLawVanishing(3), PowerLawVanishing(6)] {
+            assert!(scattering_suitable(dep).is_ok(), "{dep:?}");
+        }
+        for dep in [PowerLawVanishing(1), PowerLawVanishing(2), Growing, Other] {
+            assert!(
+                matches!(scattering_suitable(dep), Err(ScatteringSuitable::WrongDependence)),
+                "{dep:?}"
+            );
+        }
+        assert!(matches!(
+            scattering_suitable(Unknown),
+            Err(ScatteringSuitable::UnknownSuitability)
+        ));
+    }
+
+    /// A free wave `cos(eta) j_l(kr) + sin(eta) n_l(kr)` has `K = tan(eta)`, so `S = e^(2i eta)`.
+    /// The solutions are built from the exact wave, so this checks the extraction alone.
+    #[test]
+    fn test_s_value_free_waves() {
+        use cc_math_utils::bessel::{
+            riccati_j_deriv,
+            riccati_n_deriv,
+        };
+
+        let momentum = 1.3;
+        let (r, dr) = (40., 0.01);
+
+        for l in 0..=3 {
+            let w = CollisionWFunction::new(NullInteraction, MASS, momentum * momentum, l);
+
+            for eta in [0., 0.6, 2., PI / 2.] {
+                let wave = |r: f64| {
+                    let (j, j_deriv) = riccati_j_deriv(l, momentum * r);
+                    let (n, n_deriv) = riccati_n_deriv(l, momentum * r);
+
+                    (
+                        eta.cos() * j + eta.sin() * n,
+                        momentum * (eta.cos() * j_deriv + eta.sin() * n_deriv),
+                    )
+                };
+                let (value, derivative) = wave(r);
+                let log_deriv = Solution {
+                    r,
+                    dr,
+                    sol: LogDeriv(derivative / value),
+                };
+                // Numerov holds the ratio of `F = (1 + dr^2 W / 12) psi`
+                let f = |r: f64| 1. + dr * dr / 12. * w.value(r);
+                let ratio = Solution {
+                    r,
+                    dr,
+                    sol: Ratio(value * f(r) / (wave(r - dr).0 * f(r - dr))),
+                };
+
+                let expected = Complex64::from_polar(1., 2. * eta);
+                for (name, s) in [
+                    ("log-derivative", SValue::from_log_deriv(&log_deriv, &w)),
+                    ("ratio", SValue::from_ratio(&ratio, &w)),
+                ] {
+                    assert_approx_eq!(s.momentum, momentum, 1e-14, "{name}, l = {l}, eta = {eta}");
+                    // |S| = 1, so the absolute difference is also the relative one
+                    let error = (s.value - expected).norm();
+                    assert_approx_eq!(error, 0., 1e-10, "{name}, l = {l}, eta = {eta}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "propagated in closed channel")]
+    fn test_closed_channel() {
+        let w = CollisionWFunction::new(NullInteraction, MASS, -1., 0);
+        let sol = Solution {
+            r: 10.,
+            dr: 0.01,
+            sol: LogDeriv(1.),
+        };
+
+        SValue::from_log_deriv(&sol, &w);
+    }
+
+    #[test]
+    #[should_panic(expected = "Interaction is not suitable for scattering calculation")]
+    fn test_growing_interaction() {
+        let w = CollisionWFunction::new(PowerLaw::new(1., 2), MASS, 1., 0);
+        let sol = Solution {
+            r: 10.,
+            dr: 0.01,
+            sol: Ratio(1.),
+        };
+
+        SValue::from_ratio(&sol, &w);
     }
 }
