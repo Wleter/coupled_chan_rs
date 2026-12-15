@@ -57,13 +57,6 @@ Remove an entry once it is fixed (mention the fix in the change summary).
   2π wraps of their phases cancel in `sin(θ2 - θ1)`, so the error is in `get_imbeddings` (all
   steps here use the `x < 0, y < 0` or mixed branches) or its inputs. With `ErrorEstimated` steps
   the error was 6e-4. (found: 35fa421)
-- [ ] **single_chan** `src/interaction/morse_long_range.rs:155-157` — possible: the Douketis
-  damping divides the quadratic term by `m`; Le Roy et al., Mol. Phys. 109, 435 (2011) give
-  `D_m(r) = [1 - exp(-3.30 ρr/m - 0.423 (ρr)²/√m)]^(m-1)`, i.e. `/√m`. Confirm against the paper
-  (or a published damped MLR potential) before changing. (found: 83f6165)
-- [ ] **single_chan** `src/interaction/scaled.rs:31-46` — possible: for negative scaling,
-  `ExpVanishing` and `PowerLawVanishing` map to `Growing`, although `-V` vanishes like `V`.
-  Confirm what `Growing` is meant to describe. (found: ee97779)
 - [ ] **coupled_chan** `src/coupling/composite.rs:38-40`, `src/coupling/diagonal.rs:57-59` —
   `RCoupling::asymptote_dep` is `todo!()` for `Composite` and `Diagonal`; nothing calls it
   outside the crate today, but any caller panics. (found: ee97779)
@@ -217,14 +210,8 @@ Remove an entry once it is fixed (mention the fix in the change summary).
 
 ## Test coverage
 
-- [ ] **single_chan** `src/interaction/morse_long_range.rs:118-139` — the MLR shape between
-  `r_e` and the asymptote is untested: `V(r_e) = -d0` holds by construction, so `β(r)`, `betas`
-  and `b_inf` are only seen through the 1e-5 large-`r` check. At `r = r_ref`, `y_p = y_q = 0`
-  gives `β = betas[0]` and a closed-form value; also check `V'(r_e) = 0` numerically. Literature
-  potentials (and the Douketis damping entry above) are for the integration tests. (found: 83f6165)
-- [ ] **single_chan** `src/s_matrix.rs:30-98` — `SValue` extraction is tested only with `V = 0`
-  and `2m = 1`; add a constant offset `V0 != 0` and another mass, so that `k = sqrt(2m(E - V(r)))`
-  is checked, and `from_ratio` with an inward step (`dr < 0`, `r - dr` outside `r`).
+- [ ] **single_chan** `src/interaction/morse_long_range.rs:118-139` — the unit tests pin the MLR
+  shape only at `r_e`, at `r_ref` (`β = betas[0]`, undamped) and at large `r`; the higher
+  `betas` terms and the damped `u_LR` away from large `r` need a literature MLR potential with
+  tabulated values (integration test).
   (found: 83f6165)
-- [ ] **single_chan** `src/interaction/interpolated.rs:12-22` — `InterpolatedPotential` is
-  untested (spline value passes through, asymptote `Unknown`). (found: 83f6165)

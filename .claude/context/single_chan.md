@@ -1,4 +1,4 @@
-<!-- synced: 83f6165 -->
+<!-- synced: 6f2226d -->
 # single_chan
 
 Single-channel collision physics on top of `cc_propagator::single_channel`: the `Interaction`
@@ -62,12 +62,13 @@ External: `num-complex`, `spline-interpolation` (author's git repo, re-exported 
   `set_params(p, q, r_ref, rho)`, `set_betas`, `build` (`expect`s `p`, `q`, `r_ref`; computes
   `b_inf = ln(2 d0 / u_LR(r_e))`).
 - `MorseLongRange` — `V(r) = d0 (1 - u_LR(r)/u_LR(r_e) e^{-β(r) y_p(r; r_e)})² - d0`, so
-  `V → 0` at large `r`; asymptote of the slowest tail term.
+  `V → 0` at large `r`; asymptote of the slowest tail term. Private `douketis_damping` —
+  `[1 - exp(-3.30 ρr/m - 0.423 (ρr)²/√m)]^(m-1)` (Le Roy et al. 2011).
 
 ### `src/interaction/scaled.rs`
 - `Scaled<I> { scaling, interaction }` — `scaling · V`; `new` (scaling 1), `scale` (multiply),
-  `set_scaling`. Asymptote: unchanged for positive scaling, `Const` for zero, remapped for
-  negative scaling.
+  `set_scaling`. Asymptote: `Const` for zero scaling, otherwise that of the inner interaction
+  (`AsymptoteDep` classifies `|V|`, so the sign doesn't matter).
 
 ### `src/s_matrix.rs`
 - `SValue { value: Complex64, momentum }` — single-channel `S = (1 + iK)/(1 - iK)` and `k`.
