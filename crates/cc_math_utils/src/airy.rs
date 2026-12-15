@@ -782,8 +782,8 @@ mod tests {
         assert_eq!(airy.ai_deriv(), AI0_DERIV);
 
         let airy = eval_airy(1e-3);
-        assert_approx_eq!(airy.ai(), 0.35476923454317420, 1e-9);
-        assert_approx_eq!(airy.bi(), 0.61537491590587969, 1e-9);
+        assert_approx_eq!(airy.ai(), 0.3547692345431742, 1e-9);
+        assert_approx_eq!(airy.bi(), 0.6153749159058797, 1e-9);
         assert_approx_eq!(airy.ai_deriv(), -0.2588192263650529, 1e-9);
         assert_approx_eq!(airy.bi_deriv(), 0.44828866496656955, 1e-9);
         let (m, theta) = airy.red_moduli_phase();
@@ -795,9 +795,9 @@ mod tests {
 
         let airy = eval_airy(1.0);
         assert_approx_eq!(airy.ai(), 0.13529241631288141, 1e-9);
-        assert_approx_eq!(airy.bi(), 1.20742359495287125, 1e-9);
+        assert_approx_eq!(airy.bi(), 1.2074235949528713, 1e-9);
         assert_approx_eq!(airy.ai_deriv(), -0.1591474412967932, 1e-9);
-        assert_approx_eq!(airy.bi_deriv(), 0.93243593339277563, 1e-9);
+        assert_approx_eq!(airy.bi_deriv(), 0.9324359333927756, 1e-9);
         let (m, theta) = airy.red_moduli_phase();
         assert_approx_eq!(airy.red_ai, m * f64::sinh(theta), 1e-9);
         assert_approx_eq!(airy.red_bi, m * f64::cosh(theta), 1e-9);
@@ -807,9 +807,9 @@ mod tests {
 
         let airy = eval_airy(5.0);
         assert_approx_eq!(airy.ai(), 0.00010834442813607, 1e-9);
-        assert_approx_eq!(airy.bi(), 657.792044171171182, 1e-9);
+        assert_approx_eq!(airy.bi(), 657.7920441711711, 1e-9);
         assert_approx_eq!(airy.ai_deriv(), -0.0002474138908684, 1e-9);
-        assert_approx_eq!(airy.bi_deriv(), 1435.81908021798251, 1e-9);
+        assert_approx_eq!(airy.bi_deriv(), 1435.8190802179824, 1e-9);
         let (m, theta) = airy.red_moduli_phase();
         assert_approx_eq!(airy.red_ai, m * f64::sinh(theta), 1e-9);
         assert_approx_eq!(airy.red_bi, m * f64::cosh(theta), 1e-9);
@@ -818,10 +818,10 @@ mod tests {
         assert_approx_eq!(airy.red_bi_deriv, n * f64::cosh(phi), 1e-9);
 
         let airy = eval_airy(10.0);
-        assert_approx_eq!(airy.ai(), 1.10475325528986859e-10, 1e-9);
-        assert_approx_eq!(airy.bi(), 4.55641153548225140e8, 1e-9);
+        assert_approx_eq!(airy.ai(), 1.1047532552898686e-10, 1e-9);
+        assert_approx_eq!(airy.bi(), 4.5564115354822516e8, 1e-9);
         assert_approx_eq!(airy.ai_deriv(), -3.5206336767389236e-10, 1e-9);
-        assert_approx_eq!(airy.bi_deriv(), 1.42923613448286577e9, 1e-9);
+        assert_approx_eq!(airy.bi_deriv(), 1.4292361344828658e9, 1e-9);
         let (m, theta) = airy.red_moduli_phase();
         assert_approx_eq!(airy.red_ai, m * f64::sinh(theta), 1e-9);
         assert_approx_eq!(airy.red_bi, m * f64::cosh(theta), 1e-9);
@@ -830,10 +830,10 @@ mod tests {
         assert_approx_eq!(airy.red_bi_deriv, n * f64::cosh(phi), 1e-9);
 
         let airy = eval_airy(100.0);
-        assert_approx_eq!(airy.ai(), 2.63448215208818448e-291, 1e-9);
-        assert_approx_eq!(airy.bi(), 6.04122399667020139e288, 1e-9);
+        assert_approx_eq!(airy.ai(), 2.6344821520881846e-291, 1e-9);
+        assert_approx_eq!(airy.bi(), 6.041223996670201e288, 1e-9);
         assert_approx_eq!(airy.ai_deriv(), -2.6351403616044099e-290, 1e-9);
-        assert_approx_eq!(airy.bi_deriv(), 6.03971274531060290e289, 1e-9);
+        assert_approx_eq!(airy.bi_deriv(), 6.039712745310603e289, 1e-9);
         let (m, theta) = airy.red_moduli_phase();
         assert_approx_eq!(airy.red_ai, m * f64::sinh(theta), 1e-9);
         assert_approx_eq!(airy.red_bi, m * f64::cosh(theta), 1e-9);
@@ -842,10 +842,10 @@ mod tests {
         assert_approx_eq!(airy.red_bi_deriv, n * f64::cosh(phi), 1e-9);
 
         let airy = eval_airy(-1.0);
-        assert_approx_eq!(airy.ai(), 0.53556088329235211, 1e-9);
-        assert_approx_eq!(airy.bi(), 0.10399738949694461, 1e-9);
+        assert_approx_eq!(airy.ai(), 0.5355608832923521, 1e-9);
+        assert_approx_eq!(airy.bi(), 0.1039973894969446, 1e-9);
         assert_approx_eq!(airy.ai_deriv(), -0.0101605671166452, 1e-9);
-        assert_approx_eq!(airy.bi_deriv(), 0.59237562642279235, 1e-9);
+        assert_approx_eq!(airy.bi_deriv(), 0.5923756264227924, 1e-9);
         let (m, theta) = airy.red_moduli_phase();
         assert_approx_eq!(airy.red_ai, m * f64::cos(theta), 1e-9);
         assert_approx_eq!(airy.red_bi, m * f64::sin(theta), 1e-9);
@@ -856,7 +856,7 @@ mod tests {
         let airy = eval_airy(-10.0);
         assert_approx_eq!(airy.ai(), 0.04024123848644319, 1e-9);
         assert_approx_eq!(airy.bi(), -0.3146798296438386, 1e-9);
-        assert_approx_eq!(airy.ai_deriv(), 0.99626504413279005, 1e-9);
+        assert_approx_eq!(airy.ai_deriv(), 0.99626504413279, 1e-9);
         assert_approx_eq!(airy.bi_deriv(), 0.11941411339990923, 1e-9);
         let (m, theta) = airy.red_moduli_phase();
         assert_approx_eq!(airy.ai(), m * f64::cos(theta), 1e-9);
@@ -869,7 +869,7 @@ mod tests {
         assert_approx_eq!(airy.ai(), 0.17675339323955287, 1e-9);
         assert_approx_eq!(airy.bi(), 0.02427388768016013, 1e-9);
         assert_approx_eq!(airy.ai_deriv(), -0.2422970316605838, 1e-9);
-        assert_approx_eq!(airy.bi_deriv(), 1.76759489323406093, 1e-9);
+        assert_approx_eq!(airy.bi_deriv(), 1.7675948932340608, 1e-9);
         let (m, theta) = airy.red_moduli_phase();
         assert_approx_eq!(airy.ai(), m * f64::cos(theta), 1e-9);
         assert_approx_eq!(airy.bi(), m * f64::sin(theta), 1e-9);
