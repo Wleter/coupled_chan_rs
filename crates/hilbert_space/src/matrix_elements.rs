@@ -30,14 +30,12 @@ where
 
     let diagonal_indices: Vec<usize> = (0..subspaces_len).filter(|x| !action_indices.contains(x)).collect();
 
-    move |i, j| unsafe {
-        let indices_i = elements.elements_indices.get_unchecked(i);
-        let indices_j = elements.elements_indices.get_unchecked(j);
+    move |i, j| {
+        let indices_i = &elements.elements_indices[i];
+        let indices_j = &elements.elements_indices[j];
 
-        for &index in &diagonal_indices {
-            if indices_i.get_unchecked(index) != indices_j.get_unchecked(index) {
-                return E::zero();
-            }
+        if diagonal_indices.iter().any(|&index| indices_i[index] != indices_j[index]) {
+            return E::zero();
         }
 
         let brakets = action_subspaces.map(|index| {
@@ -91,28 +89,14 @@ where
     let indices = subspaces.map(|x| x.0);
     let indices_transform = subspaces_transform.map(|x| x.0);
 
-    let subspaces_len = subspaces.len();
-    assert_eq!(
-        subspaces_len,
-        elements.basis.subspaces_len(),
+    assert!(
+        covers_all_subspaces(&indices, elements.basis.subspaces_len()),
         "Subspaces do not cover whole basis"
     );
-    for subspace_id in indices {
-        assert!(subspace_id < subspaces_len, "Subspace ID is larger than subspace size")
-    }
-
-    let subspaces_transform_len = subspaces_transform.len();
-    assert_eq!(
-        subspaces_transform_len,
-        elements_transform.basis.subspaces_len(),
+    assert!(
+        covers_all_subspaces(&indices_transform, elements_transform.basis.subspaces_len()),
         "Transformed subspaces do not cover whole transformed basis"
     );
-    for subspace_id in indices_transform {
-        assert!(
-            subspace_id < subspaces_transform_len,
-            "Subspace ID is larger than subspace size"
-        )
-    }
 
     move |i, j| {
         let elements_i = subspaces_transform.map(|index| &elements_transform[(i, index)]);
@@ -120,6 +104,19 @@ where
 
         mat_element(elements_j, elements_i)
     }
+}
+
+/// Returns whether `indices` lists each of the subspaces `0..subspaces_len` exactly once.
+fn covers_all_subspaces(indices: &[usize], subspaces_len: usize) -> bool {
+    let mut covered = vec![false; subspaces_len];
+    for &index in indices {
+        match covered.get_mut(index) {
+            Some(seen @ false) => *seen = true,
+            _ => return false,
+        }
+    }
+
+    indices.len() == subspaces_len
 }
 
 impl<M: MatrixLike> Operator<M> {
@@ -176,7 +173,8 @@ impl<M: MatrixLike> Operator<M> {
 
 #[cfg(test)]
 mod tests {
-    use crate::operator_transform_mel;
+    use super::*;
+    use crate::cast_braket;
     use crate::space::{
         BasisElements,
         BasisId,
@@ -191,10 +189,9 @@ mod tests {
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct Vibrational(i32);
 
-    fn basis() -> (
-        BasisElements,
-        (BasisId<ElectronSpin>, BasisId<NuclearSpin>, BasisId<Vibrational>),
-    ) {
+    type Ids = (BasisId<ElectronSpin>, BasisId<NuclearSpin>, BasisId<Vibrational>);
+
+    fn basis() -> (BasisElements, Ids) {
         let mut basis = SpaceBasis::default();
 
         let e_basis = SubspaceBasisOf::new(vec![ElectronSpin(1, -1), ElectronSpin(1, 1)]);
@@ -207,6 +204,143 @@ mod tests {
         let vib_id = basis.push_subspace(vib);
 
         (basis.get_basis(), (e_id, n_id, vib_id))
+    }
+
+    /// Encodes which electron and vibrational states a matrix element was given.
+    fn encode(e: Braket<ElectronSpin>, vib: Braket<Vibrational>) -> f64 {
+        (1000 * e.bra.1 + 100 * e.ket.1 + 10 * vib.bra.0 + vib.ket.0) as f64
+    }
+
+    #[test]
+    fn test_get_mel() {
+        let (basis, (e_id, n_id, vib_id)) = basis();
+        let elements = basis.as_ref();
+
+        let mut mel = get_mel(&elements, [e_id.0, vib_id.0], |[e, vib]| {
+            encode(cast_braket!(e, ElectronSpin).map(|e| *e), vib.map(|v| vib_id.cast(v)))
+        });
+
+        for i in basis.indices_iter() {
+            for j in basis.indices_iter() {
+                // bra from row i, ket from column j; zero unless the nuclear spin agrees
+                let expected = if basis[(i, n_id)] == basis[(j, n_id)] {
+                    let e = Braket::new(basis[(i, e_id)], basis[(j, e_id)]);
+                    let vib = Braket::new(basis[(i, vib_id)], basis[(j, vib_id)]);
+
+                    encode(e, vib)
+                } else {
+                    0.0
+                };
+
+                assert_eq!(mel(i, j), expected, "i = {i}, j = {j}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_get_diagonal_mel() {
+        let (basis, (e_id, _, vib_id)) = basis();
+        let elements = basis.as_ref();
+
+        let mut mel = get_diagonal_mel(&elements, [e_id.0, vib_id.0], |[e, vib]| {
+            let e = e_id.cast(e);
+            let vib = vib_id.cast(vib);
+
+            encode(Braket::new(e, e), Braket::new(vib, vib))
+        });
+
+        for i in basis.indices_iter() {
+            for j in basis.indices_iter() {
+                let expected = if i == j {
+                    let e = basis[(i, e_id)];
+                    let vib = basis[(i, vib_id)];
+
+                    encode(Braket::new(e, e), Braket::new(vib, vib))
+                } else {
+                    0.0
+                };
+
+                assert_eq!(mel(i, j), expected, "i = {i}, j = {j}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_get_transform_mel_identity() {
+        let (basis, (e_id, n_id, vib_id)) = basis();
+        let elements = basis.as_ref();
+
+        // The subspace lists may be given in any order.
+        let mut mel = get_transform_mel(
+            &elements,
+            &elements,
+            [vib_id.0, e_id.0, n_id.0],
+            [e_id.0, n_id.0, vib_id.0],
+            |[vib, e, n], [e_t, n_t, vib_t]| {
+                let original = (e_id.cast(e), n_id.cast(n), vib_id.cast(vib));
+                let transformed = (e_id.cast(e_t), n_id.cast(n_t), vib_id.cast(vib_t));
+
+                if original == transformed { 1.0 } else { 0.0 }
+            },
+        );
+
+        for i in basis.indices_iter() {
+            for j in basis.indices_iter() {
+                assert_eq!(mel(i, j), if i == j { 1.0 } else { 0.0 }, "i = {i}, j = {j}");
+            }
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "Action subspace ID is larger than subspace size")]
+    fn test_get_mel_invalid_action() {
+        let (basis, _) = basis();
+        let elements = basis.as_ref();
+
+        let _ = get_mel(&elements, [Id(3)], |_| 1.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "Action subspace ID is larger than subspace size")]
+    fn test_get_diagonal_mel_invalid_action() {
+        let (basis, _) = basis();
+        let elements = basis.as_ref();
+
+        let _ = get_diagonal_mel(&elements, [Id(3)], |_| 1.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "Transformed subspaces do not cover whole transformed basis")]
+    fn test_transform_missing_subspace() {
+        let (basis, (e_id, n_id, vib_id)) = basis();
+        let elements = basis.as_ref();
+
+        let _ = get_transform_mel(&elements, &elements, [e_id.0, n_id.0, vib_id.0], [e_id.0, n_id.0], |_, _| 1.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "index out of bounds")]
+    fn test_get_mel_out_of_range() {
+        let (basis, (e_id, _, _)) = basis();
+        let elements = basis.as_ref();
+
+        let mut mel = get_mel(&elements, [e_id.0], |_| 1.0);
+        mel(basis.len(), 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "Subspaces do not cover whole basis")]
+    fn test_transform_repeated_subspace() {
+        let (basis, (e_id, n_id, vib_id)) = basis();
+        let elements = basis.as_ref();
+
+        let _ = get_transform_mel(
+            &elements,
+            &elements,
+            [e_id.0, e_id.0, vib_id.0],
+            [e_id.0, n_id.0, vib_id.0],
+            |_, _| 1.0,
+        );
     }
 
     #[test]
@@ -430,16 +564,18 @@ mod tests {
         assert_eq!(expected, operator_diag.0);
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq)]
-    pub struct CombinedSpin(u32, i32);
-
     #[test]
+    #[cfg(feature = "faer")]
     fn test_transform_faer() {
-        use crate::operator::Operator;
         use faer::{
             Mat,
             mat,
         };
+
+        use crate::operator_transform_mel;
+
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        struct CombinedSpin(u32, i32);
 
         let (basis, (e_id, n_id, vib_id)) = basis();
 

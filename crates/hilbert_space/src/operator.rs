@@ -113,17 +113,21 @@ impl<M: MatrixLike + Add<Output = M>> Add for Operator<M> {
 /// - `cast_variant!($value, $type)`
 #[macro_export]
 macro_rules! cast_variant {
-    ($value:expr, $type:ty) => {{ $value.downcast_ref::<$type>().expect("Could not downcast value") }};
+    ($value:expr, $type:ty) => {{
+        $value
+            .downcast_ref::<$type>()
+            .unwrap_or_else(|| panic!("Could not downcast value to `{}`", std::any::type_name::<$type>()))
+    }};
 }
 
-/// Macro for casting multiple values into know variants
+/// Macro for casting multiple values into know variants, shadowing each variable
 /// # Syntax
-/// - `cast_variants!(($value, $type),*)`
+/// - `cast_variants!($($value, $type),*)`
 #[macro_export]
 macro_rules! cast_variants {
     ($($args:ident, $type:ty),* $(,)?) => {
         $(
-            let $args = $crate::cast_variant!($args, $states);
+            let $args = $crate::cast_variant!($args, $type);
         )*
     };
 }
@@ -213,4 +217,81 @@ macro_rules! operator_transform_mel {
             }
         )
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use std::any::Any;
+
+    use super::*;
+
+    #[test]
+    fn test_braket() {
+        let braket = Braket::new(1, 2);
+        assert_eq!(braket.bra, 1);
+        assert_eq!(braket.ket, 2);
+        assert!(!braket.is_diagonal());
+        assert!(Braket::new(3, 3).is_diagonal());
+
+        assert_eq!(braket.map(|x| 10 * x), Braket::new(10, 20));
+    }
+
+    #[test]
+    fn test_kron_delta() {
+        assert_eq!(kron_delta::<i32, 0>([]), 1.0);
+        assert_eq!(kron_delta([Braket::new(1, 1), Braket::new(2, 2)]), 1.0);
+        assert_eq!(kron_delta([Braket::new(1, 1), Braket::new(2, 3)]), 0.0);
+        assert_eq!(kron_delta([Braket::new(1, 2), Braket::new(2, 2)]), 0.0);
+    }
+
+    #[test]
+    #[cfg(feature = "faer")]
+    fn test_operator_faer() {
+        use faer::{
+            Mat,
+            mat,
+        };
+
+        let mut operator = Operator::<Mat<f64>>::identity(2);
+        assert_eq!(operator.size(), 2);
+        assert_eq!(operator.0, mat![[1.0, 0.0], [0.0, 1.0]]);
+        assert_eq!(Operator::<Mat<f64>>::zeros(3).0, Mat::<f64>::zeros(3, 3));
+
+        operator += Operator::new(mat![[0.0, 0.0], [0.0, 1.0]]);
+        assert_eq!(operator.0, mat![[1.0, 0.0], [0.0, 2.0]]);
+
+        let sum = operator.clone() + Operator::new(mat![[0.0, 1.0], [0.0, 0.0]]);
+        assert_eq!(sum.0, mat![[1.0, 1.0], [0.0, 2.0]]);
+
+        let transformation = Operator::new(mat![[1.0, 2.0], [3.0, 4.0]]);
+        // U O U^T and U^T O U for O = diag(1, 2), computed by hand
+        assert_eq!(operator.transform(&transformation).0, mat![[9.0, 19.0], [19.0, 41.0]]);
+        assert_eq!(operator.transform_rev(&transformation).0, mat![[19.0, 26.0], [26.0, 36.0]]);
+    }
+
+    #[test]
+    #[cfg(feature = "faer")]
+    #[should_panic(expected = "Mismatched number of columns vs rows")]
+    fn test_operator_size_not_square() {
+        Operator::new(faer::Mat::<f64>::zeros(2, 3)).size();
+    }
+
+    #[test]
+    fn test_cast_variants() {
+        let a: &dyn Any = &1u32;
+        let b: &dyn Any = &-2i32;
+
+        crate::cast_variants!(a, u32, b, i32);
+
+        assert_eq!(*a, 1);
+        assert_eq!(*b, -2);
+    }
+
+    #[test]
+    #[should_panic(expected = "Could not downcast value to `i32`")]
+    fn test_cast_variant_wrong_type() {
+        let value: &dyn Any = &1u32;
+
+        crate::cast_variant!(value, i32);
+    }
 }

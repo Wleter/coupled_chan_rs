@@ -136,19 +136,9 @@ impl SpaceBasis {
     }
 
     pub fn get_filtered_basis(&self, f: impl Fn(SpaceElement) -> bool) -> BasisElements {
-        let iter = BasisElementIter {
-            size: self.size(),
-            basis_sizes: self.0.iter().map(|x| x.size()).collect(),
-            current: BasisElementIndices(vec![0; self.0.len()]),
-            current_index: 0,
-        };
+        let mut subspaces_elements: Vec<_> = self.0.iter().map(|b| &b.basis[0]).collect();
 
-        let mut subspaces_elements = Vec::with_capacity(self.0.len());
-        for (i, b) in iter.current.0.iter().zip(self.0.iter()) {
-            subspaces_elements.push(&b.basis[*i])
-        }
-
-        let filtered = iter
+        let filtered = BasisElementIter::new(self)
             .filter(|indices| {
                 subspaces_elements
                     .iter_mut()
@@ -166,16 +156,9 @@ impl SpaceBasis {
     }
 
     pub fn get_basis(&self) -> BasisElements {
-        let iter = BasisElementIter {
-            size: self.size(),
-            basis_sizes: self.0.iter().map(|x| x.size()).collect(),
-            current: BasisElementIndices(vec![0; self.0.len()]),
-            current_index: 0,
-        };
-
         BasisElements {
             basis: self.clone(),
-            elements_indices: iter.collect(),
+            elements_indices: BasisElementIter::new(self).collect(),
         }
     }
 }
@@ -218,6 +201,17 @@ struct BasisElementIter {
     size: usize,
 }
 
+impl BasisElementIter {
+    fn new(basis: &SpaceBasis) -> Self {
+        Self {
+            size: basis.size(),
+            basis_sizes: basis.0.iter().map(|x| x.size()).collect(),
+            current: BasisElementIndices(vec![0; basis.0.len()]),
+            current_index: 0,
+        }
+    }
+}
+
 impl Iterator for BasisElementIter {
     type Item = BasisElementIndices;
 
@@ -243,7 +237,6 @@ pub struct BasisElements {
     pub elements_indices: Vec<BasisElementIndices>,
 }
 
-// todo! duplicated code, cannot defer that easily
 impl BasisElements {
     pub fn as_ref<'a>(&'a self) -> BasisElementsRef<'a> {
         BasisElementsRef {
@@ -253,11 +246,11 @@ impl BasisElements {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.elements_indices.is_empty()
+        self.as_ref().is_empty()
     }
 
     pub fn len(&self) -> usize {
-        self.elements_indices.len()
+        self.as_ref().len()
     }
 
     pub fn indices_iter(&self) -> impl Iterator<Item = usize> {
@@ -268,23 +261,16 @@ impl BasisElements {
 impl<'a> Index<(usize, Id)> for BasisElementsRef<'a> {
     type Output = SubspaceElement;
 
-    fn index(&self, index: (usize, Id)) -> &'a Self::Output {
-        let basis_subspace = &self.basis.0[index.1.0];
-        let subspace_index = self.elements_indices[index.0].0[index.1.0];
-
-        &basis_subspace.basis[subspace_index]
+    fn index(&self, (index, id): (usize, Id)) -> &'a Self::Output {
+        self.subspace_element(index, id)
     }
 }
 
-impl<'a, T: DynSubspaceElement> Index<(usize, BasisId<T>)> for BasisElementsRef<'a> {
+impl<T: DynSubspaceElement> Index<(usize, BasisId<T>)> for BasisElementsRef<'_> {
     type Output = T;
 
-    fn index(&self, index: (usize, BasisId<T>)) -> &Self::Output {
-        let basis_subspace = &self.basis.0[index.1.0.0];
-        let subspace_index = self.elements_indices[index.0].0[index.1.0.0];
-
-        let element = &basis_subspace.basis[subspace_index];
-        cast_variant!(element, T)
+    fn index(&self, (index, id): (usize, BasisId<T>)) -> &Self::Output {
+        cast_variant!(self.subspace_element(index, id.0), T)
     }
 }
 
@@ -312,35 +298,44 @@ impl BasisElementsRef<'_> {
     }
 }
 
+impl<'a> BasisElementsRef<'a> {
+    /// Returns the state of subspace `id` in the product state `index`.
+    fn subspace_element(self, index: usize, id: Id) -> &'a SubspaceElement {
+        let subspace_index = self.elements_indices[index][id.0];
+
+        &self.basis.0[id.0].basis[subspace_index]
+    }
+
+    /// Writes the product state with the given subspace indices as `|state> ` per subspace.
+    fn fmt_element(self, f: &mut std::fmt::Formatter<'_>, indices: &BasisElementIndices) -> std::fmt::Result {
+        for (&index, b) in indices.iter().zip(self.basis.0.iter()) {
+            write!(f, "|{:?} > ", b.basis[index])?
+        }
+
+        Ok(())
+    }
+}
+
 impl Index<(usize, Id)> for BasisElements {
     type Output = SubspaceElement;
 
-    fn index(&self, index: (usize, Id)) -> &Self::Output {
-        let basis_subspace = &self.basis.0[index.1.0];
-        let subspace_index = self.elements_indices[index.0].0[index.1.0];
-
-        &basis_subspace.basis[subspace_index]
+    fn index(&self, (index, id): (usize, Id)) -> &Self::Output {
+        self.as_ref().subspace_element(index, id)
     }
 }
 
 impl<T: DynSubspaceElement> Index<(usize, BasisId<T>)> for BasisElements {
     type Output = T;
 
-    fn index(&self, index: (usize, BasisId<T>)) -> &Self::Output {
-        let basis_subspace = &self.basis.0[index.1.0.0];
-        let subspace_index = self.elements_indices[index.0].0[index.1.0.0];
-
-        let element = &basis_subspace.basis[subspace_index];
-        cast_variant!(element, T)
+    fn index(&self, (index, id): (usize, BasisId<T>)) -> &Self::Output {
+        cast_variant!(self.as_ref().subspace_element(index, id.0), T)
     }
 }
 
 impl Display for BasisElements {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         for indices in &self.elements_indices {
-            for (index, b) in indices.0.iter().zip(self.basis.0.iter()) {
-                write!(f, "|{:?} > ", b.basis[*index])?
-            }
+            self.as_ref().fmt_element(f, indices)?;
             writeln!(f)?
         }
 
@@ -352,9 +347,7 @@ impl Debug for BasisElements {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         for indices in &self.elements_indices {
             writeln!(f)?;
-            for (index, b) in indices.0.iter().zip(self.basis.0.iter()) {
-                write!(f, "|{:?} > ", b.basis[*index])?
-            }
+            self.as_ref().fmt_element(f, indices)?
         }
 
         Ok(())
@@ -415,5 +408,123 @@ mod tests {
         assert_eq!(basis_elements[(8, e_id)], ElectronSpin(2, -2));
         assert_eq!(basis_elements[(8, n_id)], NuclearSpin(1, -1));
         assert_eq!(basis_elements[(8, vib_id)], Vibrational(-2));
+    }
+
+    const ELECTRON: [ElectronSpin; 4] = [
+        ElectronSpin(2, -2),
+        ElectronSpin(2, 0),
+        ElectronSpin(2, 2),
+        ElectronSpin(0, 0),
+    ];
+    const NUCLEAR: [NuclearSpin; 2] = [NuclearSpin(1, -1), NuclearSpin(1, 1)];
+    const VIBRATIONAL: [Vibrational; 2] = [Vibrational(-1), Vibrational(-2)];
+
+    type Ids = (BasisId<ElectronSpin>, BasisId<NuclearSpin>, BasisId<Vibrational>);
+
+    fn space_basis() -> (SpaceBasis, Ids) {
+        let mut basis = SpaceBasis::default();
+
+        let e_id = basis.push_subspace(SubspaceBasisOf::new(ELECTRON.to_vec()));
+        let n_id = basis.push_subspace(SubspaceBasisOf::new(NUCLEAR.to_vec()));
+        let vib_id = basis.push_subspace(SubspaceBasisOf::new(VIBRATIONAL.to_vec()));
+
+        (basis, (e_id, n_id, vib_id))
+    }
+
+    #[test]
+    fn test_basis_order() {
+        let (basis, (e_id, n_id, vib_id)) = space_basis();
+        assert_eq!(basis.subspaces_len(), 3);
+
+        let elements = basis.get_basis();
+        assert_eq!(elements.len(), basis.size());
+
+        // mixed radix with the first pushed subspace varying fastest
+        for k in elements.indices_iter() {
+            let indices = [k % 4, (k / 4) % 2, k / 8];
+            assert_eq!(*elements.elements_indices[k], indices, "k = {k}");
+
+            assert_eq!(elements[(k, e_id)], ELECTRON[indices[0]], "k = {k}");
+            assert_eq!(elements[(k, n_id)], NUCLEAR[indices[1]], "k = {k}");
+            assert_eq!(elements[(k, vib_id)], VIBRATIONAL[indices[2]], "k = {k}");
+        }
+    }
+
+    #[test]
+    fn test_indexing_paths() {
+        let (basis, (e_id, n_id, _)) = space_basis();
+        let elements = basis.get_basis();
+        let elements_ref = elements.as_ref();
+        assert_eq!(elements_ref.len(), elements.len());
+
+        for k in elements.indices_iter() {
+            let expected = elements[(k, n_id)];
+
+            assert_eq!(elements_ref[(k, n_id)], expected);
+            assert_eq!(*elements.elements_indices[k].index(n_id, &elements.basis), expected);
+            assert_eq!(*cast_variant!(elements[(k, n_id.0)], NuclearSpin), expected);
+            assert_eq!(*cast_variant!(elements_ref[(k, n_id.0)], NuclearSpin), expected);
+            assert_eq!(e_id.cast(&elements[(k, e_id.0)]), elements[(k, e_id)]);
+        }
+    }
+
+    #[test]
+    fn test_filtered_basis() {
+        let (basis, (e_id, n_id, _)) = space_basis();
+
+        let elements = basis.get_filtered_basis(|s| s[e_id].1 + s[n_id].1 == 1);
+        let indices: Vec<&[usize]> = elements.elements_indices.iter().map(|x| &**x).collect();
+        let expected: [&[usize]; 6] = [&[2, 0, 0], &[1, 1, 0], &[3, 1, 0], &[2, 0, 1], &[1, 1, 1], &[3, 1, 1]];
+        assert_eq!(indices, expected);
+
+        let all = basis.get_filtered_basis(|_| true);
+        let indices: Vec<&[usize]> = all.elements_indices.iter().map(|x| &**x).collect();
+        let full = basis.get_basis();
+        let expected: Vec<&[usize]> = full.elements_indices.iter().map(|x| &**x).collect();
+        assert_eq!(indices, expected);
+
+        let none = basis.get_filtered_basis(|_| false);
+        assert!(none.is_empty());
+        assert!(none.as_ref().is_empty());
+    }
+
+    #[test]
+    fn test_formatting() {
+        let mut basis = SpaceBasis::default();
+        basis.push_subspace(SubspaceBasisOf::new(vec![ElectronSpin(1, -1), ElectronSpin(1, 1)]));
+        basis.push_subspace(SubspaceBasisOf::new(vec![Vibrational(0)]));
+        let elements = basis.get_basis();
+
+        assert_eq!(
+            format!("{elements}"),
+            "|ElectronSpin(1, -1) > |Vibrational(0) > \n|ElectronSpin(1, 1) > |Vibrational(0) > \n"
+        );
+        assert_eq!(
+            format!("{elements:?}"),
+            "\n|ElectronSpin(1, -1) > |Vibrational(0) > \n|ElectronSpin(1, 1) > |Vibrational(0) > "
+        );
+    }
+
+    #[test]
+    fn test_subspace_basis() {
+        let (subspace, _) = SubspaceBasisOf::new(NUCLEAR.to_vec()).forget();
+
+        assert_eq!(subspace.size(), 2);
+        assert_eq!(*cast_variant!(subspace.elements()[1], NuclearSpin), NUCLEAR[1]);
+    }
+
+    #[test]
+    #[should_panic(expected = "0 size basis is not allowed")]
+    fn test_empty_subspace() {
+        SubspaceBasisOf::<Vibrational>::new(vec![]);
+    }
+
+    #[test]
+    #[should_panic(expected = "Could not downcast value to `hilbert_space::space::tests::NuclearSpin`")]
+    fn test_wrong_id_type() {
+        let (basis, _) = space_basis();
+        let elements = basis.get_basis();
+
+        let _ = elements[(0, BasisId::<NuclearSpin>::new(0))];
     }
 }
