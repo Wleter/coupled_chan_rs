@@ -174,16 +174,9 @@ Remove an entry once it is fixed (mention the fix in the change summary).
 - [ ] **hilbert_space** `Cargo.toml` — `dyn-clone = "1.0"` is declared directly although it is a
   workspace dependency (`cc_qol_utils` uses `workspace = true`). `downcast-rs = "2.0"` is
   duplicated in both crates instead of going through `[workspace.dependencies]`. (found: 3eb8131)
-- [ ] **spin_algebra** `src/lib.rs:172-211` — `spin!` is not hygienic: the recursive arms call
-  `spin!` instead of `$crate::spin!`, and lines 176/184/190 use a bare `Spin::new`. Nested forms
-  only compile where both `spin` and `Spin` are imported. (found: 3eb8131)
-- [ ] **spin_algebra** `src/lib.rs:326,363` — `test_summed_spins` compares through `zip`, so it
-  still passes if the generated basis is shorter than `expected`. Assert the lengths first.
-  `ops.rs` tests use exact `assert_eq!` on floats; `assert_approx_eq!` would be more robust.
-  (found: 3eb8131)
-- [ ] **spin_algebra** `src/lib.rs:215-271` — `get_spin_basis` duplicates `get_spin_basis_iter`
-  (could be `.collect()` of it). `get_summed_spin_basis` and `get_spin_pair_magnitudes` repeat the
-  `|s1-s2|..=s1+s2` range logic. (found: 3eb8131)
+- [ ] **spin_algebra** `src/angular.rs:38-45` — `From<Spin> for Angular` panics on half-integer
+  values, against the API guideline that `From` cannot fail; `TryFrom` would fit (API change).
+  (found: ee612f8)
 - [ ] **cc_propagator** — duplication: the `Direction` → signed `dr` match is in all 7
   constructors (could be a `Boundary` method); `step`/`propagate_to` repeat the back-transform
   to the diabatic basis in `quasiadiabatic_log_derivative.rs:147-191` and `airy.rs:116-160`;
