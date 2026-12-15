@@ -28,22 +28,14 @@ where
         assert!(subspace_id < subspaces_len, "Action subspace ID is larger than subspace size")
     }
 
-    let diagonal_indices: Vec<usize> = (0..subspaces_len).filter(|x| !action_indices.contains(x)).collect();
+    let spectator_keys = spectator_keys(elements, &action_indices);
 
     move |i, j| {
-        let indices_i = &elements.elements_indices[i];
-        let indices_j = &elements.elements_indices[j];
-
-        if diagonal_indices.iter().any(|&index| indices_i[index] != indices_j[index]) {
+        if spectator_keys[i] != spectator_keys[j] {
             return E::zero();
         }
 
-        let brakets = action_subspaces.map(|index| {
-            let bra = &elements[(i, index)];
-            let ket = &elements[(j, index)];
-
-            Braket { bra, ket }
-        });
+        let brakets = action_subspaces.map(|index| Braket::new(&elements[(i, index)], &elements[(j, index)]));
 
         mat_element(brakets)
     }
@@ -104,6 +96,24 @@ where
 
         mat_element(elements_j, elements_i)
     }
+}
+
+/// Returns, for each product state, the mixed-radix index of its states in the subspaces not
+/// listed in `action_indices`.
+///
+/// An operator acting only on `action_indices` couples two product states only if their keys are
+/// equal. The key is bounded by `SpaceBasis::size`, so it fits in `usize`.
+fn spectator_keys(elements: &BasisElementsRef, action_indices: &[usize]) -> Vec<usize> {
+    let spectators: Vec<(usize, usize)> = (elements.basis.subspaces().iter().enumerate())
+        .filter(|(index, _)| !action_indices.contains(index))
+        .map(|(index, subspace)| (index, subspace.size()))
+        .collect();
+
+    elements
+        .elements_indices
+        .iter()
+        .map(|indices| spectators.iter().fold(0, |key, &(index, size)| key * size + indices[index]))
+        .collect()
 }
 
 /// Returns whether `indices` lists each of the subspaces `0..subspaces_len` exactly once.

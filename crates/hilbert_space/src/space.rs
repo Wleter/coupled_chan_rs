@@ -125,6 +125,10 @@ impl SpaceBasis {
         self.0.len()
     }
 
+    pub(crate) fn subspaces(&self) -> &[SubspaceBasis] {
+        &self.0
+    }
+
     pub fn push_subspace<T: DynSubspaceElement>(&mut self, mut state: SubspaceBasisOf<T>) -> BasisId<T> {
         let id = BasisId::new(self.0.len());
         state.id = id;
