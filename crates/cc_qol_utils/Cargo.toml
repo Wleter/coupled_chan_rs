@@ -6,7 +6,7 @@ edition.workspace = true
 [dependencies]
 anyhow = {workspace = true}
 dyn-clone = {workspace = true}
-downcast-rs = "2.0"
+downcast-rs = {workspace = true}
 
 serde = {workspace = true}
 serde_json = {workspace = true}

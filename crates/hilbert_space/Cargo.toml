@@ -6,8 +6,8 @@ edition.workspace = true
 [dependencies]
 cc_matrix_utils = {path = "../cc_matrix_utils"}
 
-dyn-clone = "1.0"
-downcast-rs = "2.0"
+dyn-clone = {workspace = true}
+downcast-rs = {workspace = true}
 num-traits = {workspace = true}
 
 faer = { workspace = true, optional = true}
