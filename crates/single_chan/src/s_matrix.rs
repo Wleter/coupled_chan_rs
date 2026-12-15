@@ -192,6 +192,9 @@ mod tests {
 
     /// A free wave `cos(eta) j_l(kr) + sin(eta) n_l(kr)` has `K = tan(eta)`, so `S = e^(2i eta)`.
     /// The solutions are built from the exact wave, so this checks the extraction alone.
+    ///
+    /// Cases: `2m = 1` with `V = 0`; another mass with a constant offset `V0`, so that
+    /// `k = sqrt(2m (E - V0))` is checked; the same with an inward step (`dr < 0`).
     #[test]
     fn test_s_value_free_waves() {
         use cc_math_utils::bessel::{
@@ -200,44 +203,48 @@ mod tests {
         };
 
         let momentum = 1.3;
-        let (r, dr) = (40., 0.01);
+        let r = 40.;
 
-        for l in 0..=3 {
-            let w = CollisionWFunction::new(NullInteraction, MASS, momentum * momentum, l);
+        for (mass, v0, dr) in [(MASS, 0., 0.01), (1.7, 0.4, 0.01), (1.7, 0.4, -0.01)] {
+            for l in 0..=3 {
+                let energy = momentum * momentum / (2. * mass) + v0;
+                let w = CollisionWFunction::new(PowerLaw::new(v0, 0), mass, energy, l);
 
-            for eta in [0., 0.6, 2., PI / 2.] {
-                let wave = |r: f64| {
-                    let (j, j_deriv) = riccati_j_deriv(l, momentum * r);
-                    let (n, n_deriv) = riccati_n_deriv(l, momentum * r);
+                for eta in [0., 0.6, 2., PI / 2.] {
+                    let wave = |r: f64| {
+                        let (j, j_deriv) = riccati_j_deriv(l, momentum * r);
+                        let (n, n_deriv) = riccati_n_deriv(l, momentum * r);
 
-                    (
-                        eta.cos() * j + eta.sin() * n,
-                        momentum * (eta.cos() * j_deriv + eta.sin() * n_deriv),
-                    )
-                };
-                let (value, derivative) = wave(r);
-                let log_deriv = Solution {
-                    r,
-                    dr,
-                    sol: LogDeriv(derivative / value),
-                };
-                // Numerov holds the ratio of `F = (1 + dr^2 W / 12) psi`
-                let f = |r: f64| 1. + dr * dr / 12. * w.value(r);
-                let ratio = Solution {
-                    r,
-                    dr,
-                    sol: Ratio(value * f(r) / (wave(r - dr).0 * f(r - dr))),
-                };
+                        (
+                            eta.cos() * j + eta.sin() * n,
+                            momentum * (eta.cos() * j_deriv + eta.sin() * n_deriv),
+                        )
+                    };
+                    let (value, derivative) = wave(r);
+                    let log_deriv = Solution {
+                        r,
+                        dr,
+                        sol: LogDeriv(derivative / value),
+                    };
+                    // Numerov holds the ratio of `F = (1 + dr^2 W / 12) psi`
+                    let f = |r: f64| 1. + dr * dr / 12. * w.value(r);
+                    let ratio = Solution {
+                        r,
+                        dr,
+                        sol: Ratio(value * f(r) / (wave(r - dr).0 * f(r - dr))),
+                    };
 
-                let expected = Complex64::from_polar(1., 2. * eta);
-                for (name, s) in [
-                    ("log-derivative", SValue::from_log_deriv(&log_deriv, &w)),
-                    ("ratio", SValue::from_ratio(&ratio, &w)),
-                ] {
-                    assert_approx_eq!(s.momentum, momentum, 1e-14, "{name}, l = {l}, eta = {eta}");
-                    // |S| = 1, so the absolute difference is also the relative one
-                    let error = (s.value - expected).norm();
-                    assert_approx_eq!(error, 0., 1e-10, "{name}, l = {l}, eta = {eta}");
+                    let expected = Complex64::from_polar(1., 2. * eta);
+                    for (name, s) in [
+                        ("log-derivative", SValue::from_log_deriv(&log_deriv, &w)),
+                        ("ratio", SValue::from_ratio(&ratio, &w)),
+                    ] {
+                        let case = format!("{name}, mass = {mass}, dr = {dr}, l = {l}, eta = {eta}");
+                        assert_approx_eq!(s.momentum, momentum, 1e-14, "{case}");
+                        // |S| = 1, so the absolute difference is also the relative one
+                        let error = (s.value - expected).norm();
+                        assert_approx_eq!(error, 0., 1e-10, "{case}");
+                    }
                 }
             }
         }

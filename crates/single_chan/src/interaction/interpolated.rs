@@ -96,8 +96,28 @@ pub fn sin_transition(a: f64, b: f64) -> impl Fn(f64) -> f64 + Clone {
 mod tests {
     use cc_math_utils::assert_approx_eq;
 
+    use spline_interpolation::SplineBuilder;
+
     use super::*;
     use crate::interaction::func_potential::FuncPotential;
+
+    /// An interpolating cubic spline reproduces a cubic exactly, also between the nodes.
+    #[test]
+    fn test_interpolated_potential() {
+        let cubic = |r: f64| 1. - 0.5 * r + 0.1 * r.powi(3);
+        let (r_start, r_end, n) = (1., 5., 9);
+        let values: Vec<f64> = (0..n)
+            .map(|i| cubic(r_start + (r_end - r_start) * i as f64 / (n - 1) as f64))
+            .collect();
+
+        let potential = InterpolatedPotential(SplineBuilder::new_uniform(r_start, r_end, n, &values).build());
+
+        for i in 0..=40 {
+            let r = r_start + (r_end - r_start) * i as f64 / 40.;
+            assert_approx_eq!(potential.value(r), cubic(r), 1e-12, "r = {r}");
+        }
+        assert_eq!(potential.asymptote_dep(), AsymptoteDep::Unknown);
+    }
 
     #[test]
     fn test_sin_transition() {

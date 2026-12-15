@@ -151,9 +151,14 @@ impl Interaction for MorseLongRange {
     }
 }
 
+/// Douketis damping `D_m(r) = [1 - exp(-3.30 ρr / m - 0.423 (ρr)² / √m)]^(m - 1)` of the `r^-m`
+/// tail term, Le Roy et al., Mol. Phys. 109, 435 (2011).
 #[inline]
 fn douketis_damping(r: f64, rho: f64, m: i32) -> f64 {
-    (1. - (-(3.3 + 0.423 * rho * r) * rho * r / (m as f64)).exp()).powi(m - 1)
+    let m_f64 = m as f64;
+    let rho_r = rho * r;
+
+    (1. - f64::exp(-3.3 * rho_r / m_f64 - 0.423 * rho_r * rho_r / m_f64.sqrt())).powi(m - 1)
 }
 
 #[inline]
@@ -204,7 +209,35 @@ mod tests {
             assert_approx_eq!(potential.value(r), expected, 1e-5, "{name}");
 
             assert_eq!(potential.asymptote_dep(), AsymptoteDep::PowerLawVanishing(6), "{name}");
+
+            // minimum at r_e: central difference with error ~ h^2 V''' / 6
+            let h = 1e-4;
+            let derivative = (potential.value(R_E + h) - potential.value(R_E - h)) / (2. * h);
+            assert_approx_eq!(derivative, 0., 1e-10, "{name}");
         }
+    }
+
+    /// At `r = r_ref` both `y_p(r; r_ref)` and `y_q(r; r_ref)` vanish, so `β(r_ref) = β_0` and
+    /// `V(r_ref) = d0 (1 - u_LR(r_ref) / u_LR(r_e) e^(-β_0 y_p(r_ref; r_e)))² - d0`.
+    #[test]
+    fn test_morse_long_range_at_r_ref() {
+        let builder = MorseLongRangeBuilder { rho: None, ..builder() };
+        let (r_ref, beta_0, p) = (builder.r_ref.unwrap(), builder.betas[0], builder.p.unwrap());
+        let potential = builder.build();
+
+        let u_lr = |r: f64| tail().iter().map(|t| t.value(r)).sum::<f64>();
+        let y_p = (r_ref.powi(p) - R_E.powi(p)) / (r_ref.powi(p) + R_E.powi(p));
+        let expected = D0 * (1. - u_lr(r_ref) / u_lr(R_E) * (-beta_0 * y_p).exp()).powi(2) - D0;
+
+        assert_approx_eq!(potential.value(r_ref), expected, 1e-13);
+    }
+
+    /// References: the formula of Le Roy et al., Mol. Phys. 109, 435 (2011), evaluated with 30
+    /// digit decimal arithmetic.
+    #[test]
+    fn test_douketis_damping() {
+        assert_approx_eq!(douketis_damping(1., 1., 6), 0.036_071_025_431_817_2, 1e-14);
+        assert_approx_eq!(douketis_damping(5., 0.5, 8), 0.347_865_940_151_183, 1e-14);
     }
 
     #[test]
