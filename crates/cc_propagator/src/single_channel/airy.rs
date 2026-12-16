@@ -61,10 +61,8 @@ impl<'a, W: WFunction> AiryLogDerivative<'a, W> {
     }
 
     fn step_r_target(&mut self, r: Option<f64>) {
-        if let Some(r) = r {
-            self.solution.dr = step_towards(self.solution.r, r, self.solution.dr);
-        }
-        let h = self.solution.dr;
+        let (h, r_end) = step_towards(self.solution.r, r, self.solution.dr);
+        self.solution.dr = h;
 
         let w_function_plus = self.w_function.value(self.solution.r + h / 2. * (1. + FRAC_1_SQRT_3));
         let w_function_minus = self.w_function.value(self.solution.r + h / 2. * (1. - FRAC_1_SQRT_3));
@@ -80,7 +78,7 @@ impl<'a, W: WFunction> AiryLogDerivative<'a, W> {
         if let Some(wave_storage) = &mut self.wave_storage {
             let connection = imbeddings.y23 * inversion_term;
 
-            wave_storage.connection_at(self.solution.r + h, &connection)
+            wave_storage.connection_at(r_end, &connection)
         }
 
         self.nodes.0 += if self.solution.dr > 0. {
@@ -94,13 +92,11 @@ impl<'a, W: WFunction> AiryLogDerivative<'a, W> {
         let w_dderiv_estimate = 2. / (dr_mid * dr_mid) * (w_ref - self.w_ref_prev - w_deriv_ref * dr_mid).abs();
         let wave_vector = f64::sqrt(w_ref.abs());
         // w_deriv_off_estimate = 0 so average k does not matter
-        let dr_new = self
-            .step
-            .get_step(self.solution.r + h, h, wave_vector, 0.0, Some(w_dderiv_estimate));
+        let dr_new = self.step.get_step(r_end, h, wave_vector, 0.0, Some(w_dderiv_estimate));
 
         self.w_ref_prev = w_ref;
         self.solution.sol.0 = sol_new;
-        self.solution.r += h;
+        self.solution.r = r_end;
         self.dr_prev = h;
         self.solution.dr = dr_new;
     }

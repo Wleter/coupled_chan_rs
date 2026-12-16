@@ -520,6 +520,28 @@ mod tests {
         }
     }
 
+    /// As the single-channel `test_propagate_to_small_radius`.
+    ///
+    /// Regression: the propagation stopped just before `r_end` and took a last step of ~`1e-17`,
+    /// which lost all precision.
+    #[test]
+    fn test_propagate_to_small_radius() {
+        let channels = Rotated([AnalyticChannel::free(1.3, 0, 0.6), AnalyticChannel::free(0.7, 0, 2.)]);
+
+        for method in [Method::Johnson, Method::Manolopoulos, Method::QuasiAdiabatic, Method::Airy] {
+            for r_end in (1..=40).map(|i| 1e-3 * i as f64) {
+                let mut storage = WaveStorage::default();
+                let (error, nodes) = propagate(method, &channels, 2., r_end, &mut storage);
+
+                assert_approx_eq!(error, 0., 1e-5, "{method:?}, r_end = {r_end}");
+                let shortest = storage.rs.windows(2).map(|r| r[0] - r[1]).fold(f64::INFINITY, f64::min);
+                assert_eq!(storage.rs.last(), Some(&r_end), "{method:?}, r_end = {r_end}");
+                assert!(shortest > 4e-4, "{method:?}, r_end = {r_end}, shortest step {shortest}");
+                assert_eq!(nodes, Some(channels.zeros(2., r_end)), "{method:?}, r_end = {r_end}");
+            }
+        }
+    }
+
     /// For a linear `W` the estimate of `W''` vanishes, so the error-estimated step grows to
     /// `dr_max`, and the propagator stays exact.
     #[test]

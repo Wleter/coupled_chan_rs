@@ -126,16 +126,15 @@ impl<'a, W: WMatrix<f64>> QuasiAdiabaticLogDerivative<'a, W> {
 
             2. * PI / max_g_val.abs().sqrt()
         };
-        self.solution_local.dr = self
+        let dr = self
             .step_strat
             .get_step(self.solution_local.r, self.solution_local.dr, wavelength);
 
-        if let Some(r) = r {
-            self.solution_local.dr = step_towards(self.solution_local.r, r, self.solution_local.dr);
-        }
+        let (dr, r_end) = step_towards(self.solution_local.r, r, dr);
+        self.solution_local.dr = dr;
 
         self.step
-            .perform_step(&mut self.solution_local, &mut self.nodes, self.w_matrix);
+            .perform_step(&mut self.solution_local, r_end, &mut self.nodes, self.w_matrix);
     }
 }
 
@@ -245,7 +244,7 @@ impl LogDerivativeStep<'_> {
     }
 
     #[rustfmt::skip]
-    fn perform_step(&mut self, sol: &mut Solution<LogDeriv<Matrix>>, nodes: &mut Nodes, w_matrix: &impl WMatrix<f64>) {
+    fn perform_step(&mut self, sol: &mut Solution<LogDeriv<Matrix>>, r_end: f64, nodes: &mut Nodes, w_matrix: &impl WMatrix<f64>) {
         let h = sol.dr / 2.0;
 
         // get w_ref, adiabatic_transf and adiabatic_connection
@@ -367,12 +366,12 @@ impl LogDerivativeStep<'_> {
                 faer::Par::Seq
             );
 
-            wave_storage.connection_at(sol.r + sol.dr, &self.buffer2)
+            wave_storage.connection_at(r_end, &self.buffer2)
         }
         diag_mat_mul_inplace(self.z22_23_33.as_ref(), sol.sol.0.as_mut());
         // sol is now y_3(a, b) * (y + y1(a, b))^-1 * y_2(a, b)
 
-        w_matrix.value_inplace(sol.r + sol.dr, &mut self.w_matrix_buffer);
+        w_matrix.value_inplace(r_end, &mut self.w_matrix_buffer);
         // transform W(b) to local basis
         matmul(
             self.buffer2.as_mut(),
@@ -411,6 +410,6 @@ impl LogDerivativeStep<'_> {
         }
         nodes.0 += nodes_new;
 
-        sol.r += sol.dr;
+        sol.r = r_end;
     }
 }

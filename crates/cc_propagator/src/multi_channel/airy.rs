@@ -102,12 +102,11 @@ impl<'a, W: WMatrix<f64>> AiryLogDerivative<'a, W> {
     }
 
     fn step_r_target(&mut self, r: Option<f64>) {
-        if let Some(r) = r {
-            self.step.dr_next = step_towards(self.solution_local.r, r, self.step.dr_next);
-        }
+        let (dr, r_end) = step_towards(self.solution_local.r, r, self.step.dr_next);
+        self.step.dr_next = dr;
 
         self.step
-            .perform_step(&mut self.solution_local, &mut self.nodes, self.w_matrix);
+            .perform_step(&mut self.solution_local, r_end, &mut self.nodes, self.w_matrix);
     }
 }
 
@@ -221,7 +220,7 @@ impl AiryLogDerivativeStep<'_> {
     }
 
     #[rustfmt::skip]
-    fn perform_step(&mut self, sol: &mut Solution<LogDeriv<Matrix>>, nodes: &mut Nodes, w_matrix: &impl WMatrix<f64>) {
+    fn perform_step(&mut self, sol: &mut Solution<LogDeriv<Matrix>>, r_end: f64, nodes: &mut Nodes, w_matrix: &impl WMatrix<f64>) {
         let h = self.dr_next;
         self.get_w_ref_local(sol.r, self.dr_next, sol.dr, w_matrix);
 
@@ -291,7 +290,7 @@ impl AiryLogDerivativeStep<'_> {
                 faer::Par::Seq
             );
 
-            wave_storage.connection_at(sol.r + h, &sol.sol.0)
+            wave_storage.connection_at(r_end, &sol.sol.0)
         }
         diag_mat_mul_inplace(self.y23.as_ref(), self.buffer1.as_mut());
 
@@ -309,7 +308,7 @@ impl AiryLogDerivativeStep<'_> {
         nodes.0 += nodes_new + nodes_ref;
 
         sol.dr = h;
-        sol.r += sol.dr;
+        sol.r = r_end;
     }
 
     /// calculates initial previous step w_ref, w_deriv_ref, adiabatic_transf

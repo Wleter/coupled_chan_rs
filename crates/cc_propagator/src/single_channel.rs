@@ -355,8 +355,7 @@ mod tests {
 
     /// The Airy propagator is exact for a linear `W` at any step size, so the node count must not
     /// depend on it, including steps longer than half a wavelength. The sweep of start points moves
-    /// the nodes relative to the ends of the steps; its radii and steps are exact in binary, so the
-    /// propagation ends exactly at the target.
+    /// the nodes relative to the ends of the steps.
     ///
     /// Regression: each step added at most one node, so 3 zeros of `Ai` within a single step of 7.5
     /// were counted as 0.
@@ -373,7 +372,7 @@ mod tests {
         ];
 
         for (i, (channel, r_a, r_b)) in cases.iter().enumerate() {
-            for shift in (0..16).map(|j| j as f64 / 16.) {
+            for shift in (0..20).map(|j| 0.05 * j as f64) {
                 let (r_a, r_b) = (r_a + shift, *r_b);
 
                 for (r_start, r_end) in [(r_a, r_b), (r_b, r_a)] {
@@ -421,6 +420,30 @@ mod tests {
                 let tolerance = 1e-11 + 1e-13 / (dr * dr);
                 assert_eq!(sol.r, r_end, "{direction:?}, dr = {dr}");
                 assert_approx_eq!(sol.sol.0, derivative / value, tolerance, "{direction:?}, dr = {dr}");
+            }
+        }
+    }
+
+    /// Targets comparable to the step, for which `r + (r_end - r)` may round to a value other than
+    /// `r_end`: the propagation must end at `r_end`, without a further step of the size of the
+    /// rounding error.
+    ///
+    /// Regression: the propagation stopped just before `r_end` and took a last step of ~`1e-17`,
+    /// which lost all precision.
+    #[test]
+    fn test_propagate_to_small_radius() {
+        let channel = AnalyticChannel::free(1.3, 0, 0.6);
+
+        for method in [Method::LogDerivative, Method::Airy] {
+            for r_end in (1..=40).map(|i| 1e-3 * i as f64) {
+                let mut storage = WaveStorage::default();
+                let (end, nodes) = propagate(method, &channel, 2., r_end, &mut storage);
+
+                assert_approx_eq!(end_error(end, &channel), 0., 1e-8, "{method:?}, r_end = {r_end}");
+                let shortest = storage.rs.windows(2).map(|r| r[0] - r[1]).fold(f64::INFINITY, f64::min);
+                assert_eq!(storage.rs.last(), Some(&r_end), "{method:?}, r_end = {r_end}");
+                assert!(shortest > 4e-5, "{method:?}, r_end = {r_end}, shortest step {shortest}");
+                assert_eq!(nodes, Some(Nodes(channel.zeros(2., r_end))), "{method:?}, r_end = {r_end}");
             }
         }
     }

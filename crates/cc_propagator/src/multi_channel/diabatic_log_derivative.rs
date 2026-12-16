@@ -158,13 +158,13 @@ impl<'a, R: LogDerivReference, W: WMatrix<f64>> DiabaticLogDerivative<'a, R, W> 
 
     fn step_r_target(&mut self, r: Option<f64>) {
         let wavelength = local_wavelength(&self.step.w_matrix_buffer);
-        self.solution.dr = self.step_strat.get_step(self.solution.r, self.solution.dr, wavelength);
+        let dr = self.step_strat.get_step(self.solution.r, self.solution.dr, wavelength);
 
-        if let Some(r) = r {
-            self.solution.dr = step_towards(self.solution.r, r, self.solution.dr);
-        }
+        let (dr, r_end) = step_towards(self.solution.r, r, dr);
+        self.solution.dr = dr;
 
-        self.step.perform_step(&mut self.solution, &mut self.nodes, self.w_matrix);
+        self.step
+            .perform_step(&mut self.solution, r_end, &mut self.nodes, self.w_matrix);
     }
 }
 
@@ -233,7 +233,7 @@ impl<R: LogDerivReference> LogDerivativeStep<'_, R> {
     }
 
     #[rustfmt::skip]
-    fn perform_step(&mut self, sol: &mut Solution<LogDeriv<Matrix>>, nodes: &mut Nodes, w_matrix: &impl WMatrix<f64>) {
+    fn perform_step(&mut self, sol: &mut Solution<LogDeriv<Matrix>>, r_end: f64, nodes: &mut Nodes, w_matrix: &impl WMatrix<f64>) {
         let h = sol.dr / 2.0;
 
         w_matrix.value_inplace(sol.r + h, &mut self.buffer1);
@@ -286,12 +286,12 @@ impl<R: LogDerivReference> LogDerivativeStep<'_, R> {
         matmul(self.buffer1.as_mut(), Replace, sol.sol.0.as_ref(), self.z22_23_33.as_ref(), 1.0, Seq);
         // buffer1 is now (y + y1(a, b))^-1 * y_2(a, b)
         if let Some(wave_storage) = &mut self.wave_storage {
-            wave_storage.connection_at(sol.r + sol.dr, &self.buffer1)
+            wave_storage.connection_at(r_end, &self.buffer1)
         }
         matmul(sol.sol.0.as_mut(), Replace, self.z22_23_33.as_ref(), self.buffer1.as_ref(), 1.0, Seq);
         // sol is now y_3(a, b) * (y + y1(a, b))^-1 * y_2(a, b)
 
-        w_matrix.value_inplace(sol.r + sol.dr, &mut self.w_matrix_buffer);
+        w_matrix.value_inplace(r_end, &mut self.w_matrix_buffer);
 
         // sign change because of different convention
         zip!(self.buffer1.as_mut(), self.w_matrix_buffer.as_ref())
@@ -323,7 +323,7 @@ impl<R: LogDerivReference> LogDerivativeStep<'_, R> {
         }
         nodes.0 += nodes_new;
 
-        sol.r += sol.dr;
+        sol.r = r_end;
     }
 }
 

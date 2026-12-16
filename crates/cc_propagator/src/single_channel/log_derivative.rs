@@ -52,16 +52,15 @@ impl<'a, W: WFunction> LogDerivative<'a, W> {
 
     fn step_r_target(&mut self, r: Option<f64>) {
         let wavelength = local_wavelength(self.w_function_value);
-        self.solution.dr = self.step.get_step(self.solution.r, self.solution.dr, wavelength);
+        let dr = self.step.get_step(self.solution.r, self.solution.dr, wavelength);
 
-        if let Some(r) = r {
-            self.solution.dr = step_towards(self.solution.r, r, self.solution.dr);
-        }
+        let (dr, r_end) = step_towards(self.solution.r, r, dr);
+        self.solution.dr = dr;
 
         let h = self.solution.dr / 2.;
 
         let w_function_half = self.w_function.value(self.solution.r + h);
-        let w_function_new = self.w_function.value(self.solution.r + 2. * h);
+        let w_function_new = self.w_function.value(r_end);
 
         let closed = w_function_half < 0.;
         let k = w_function_half.abs().sqrt();
@@ -88,7 +87,7 @@ impl<'a, W: WFunction> LogDerivative<'a, W> {
         if let Some(wave_storage) = &mut self.wave_storage {
             let connection = y23 * inversion_term;
 
-            wave_storage.connection_at(self.solution.r + self.solution.dr, &connection)
+            wave_storage.connection_at(r_end, &connection)
         }
 
         self.nodes.0 += if self.solution.dr > 0. {
@@ -99,7 +98,7 @@ impl<'a, W: WFunction> LogDerivative<'a, W> {
 
         self.solution.sol.0 = sol_new;
         self.w_function_value = w_function_new;
-        self.solution.r += self.solution.dr;
+        self.solution.r = r_end;
     }
 }
 

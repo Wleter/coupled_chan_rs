@@ -42,23 +42,30 @@ pub trait Propagator<R: Repr> {
     fn propagate_to(&mut self, r: f64) -> &Solution<R>;
 }
 
-/// Returns the step to take from `r` towards `r_target`, which lies ahead in the direction of the
-/// proposed step `dr`.
+/// Returns the signed length and the end radius of the step to take from `r` towards `r_target`,
+/// which lies ahead in the direction of the proposed step `dr`.
 ///
 /// Within `|dr|` of the target the step lands on it. Within `2 |dr|` it is half the remaining
-/// distance, so the last step is at least `|dr| / 2` long; otherwise it is `dr`. Imbedding-type
-/// steps lose ~`ε / |dr|` relative precision, so a last step of the size of a rounding remainder
-/// (`dr + 4e-15` left after many fixed steps) would lose all precision.
+/// distance, so the last step is at least `|dr| / 2` long; otherwise, or without a target, it is
+/// `dr`.
+///
+/// Imbedding-type steps lose ~`ε / |dr|` relative precision, so a step of the size of a rounding
+/// error would lose all precision. Halving avoids it when `dr + 4e-15` is left after many fixed
+/// steps. Returning `r_target` itself as the end radius avoids it when `r + (r_target - r)` rounds
+/// to a value just before `r_target`.
 #[cfg(feature = "single_channel")]
-pub(crate) fn step_towards(r: f64, r_target: f64, dr: f64) -> f64 {
-    let remaining = (r_target - r).abs();
+pub(crate) fn step_towards(r: f64, r_target: Option<f64>, dr: f64) -> (f64, f64) {
+    let Some(r_target) = r_target else {
+        return (dr, r + dr);
+    };
+    let remaining = r_target - r;
 
-    if remaining <= dr.abs() {
-        remaining.copysign(dr)
-    } else if remaining < 2. * dr.abs() {
-        (remaining / 2.).copysign(dr)
+    if remaining.abs() <= dr.abs() {
+        (remaining, r_target)
+    } else if remaining.abs() < 2. * dr.abs() {
+        (remaining / 2., r + remaining / 2.)
     } else {
-        dr
+        (dr, r + dr)
     }
 }
 
@@ -261,24 +268,31 @@ mod tests {
 
     #[test]
     fn test_step_towards() {
-        // (r, r_target, dr, expected)
+        // `6 + (-1.3 - 6)` rounds to the neighbour of `-1.3`
+        assert_ne!(6. + (-1.3 - 6.), -1.3);
+
+        // (r, r_target, dr, (expected step, expected end))
         let cases = [
-            (0., 10., 1., 1.),
-            (0., 0.5, 1., 0.5),
-            (0., 1., 1., 1.),
-            (0., 1.5, 1., 0.75),
-            (0., 2., 1., 1.),
+            (1., Some(10.), 1., (1., 2.)),
+            (1., Some(1.5), 1., (0.5, 1.5)),
+            (1., Some(2.), 1., (1., 2.)),
+            (1., Some(2.5), 1., (0.75, 1.75)),
+            (1., Some(3.), 1., (1., 2.)),
             // a rounding remainder is split instead of leaving a last step of 4e-15
-            (0., 1. + 4e-15, 1., (1. + 4e-15) / 2.),
-            (0., -1.5, -1., -0.75),
-            (0., -0.5, -1., -0.5),
+            (0., Some(1. + 4e-15), 1., ((1. + 4e-15) / 2., (1. + 4e-15) / 2.)),
+            (1., Some(-0.5), -1., (-0.75, 0.25)),
+            (1., Some(0.5), -1., (-0.5, 0.5)),
+            // the end is the target itself, not the rounded sum
+            (6., Some(-1.3), -8., (-1.3 - 6., -1.3)),
+            (1., None, 1., (1., 2.)),
+            (1., None, -1., (-1., 0.)),
         ];
 
         for (r, r_target, dr, expected) in cases {
             assert_eq!(
                 step_towards(r, r_target, dr),
                 expected,
-                "r = {r}, r_target = {r_target}, dr = {dr}"
+                "r = {r}, r_target = {r_target:?}, dr = {dr}"
             );
         }
     }
