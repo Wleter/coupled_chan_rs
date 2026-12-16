@@ -12,7 +12,7 @@ use crate::single_channel::airy::{
     SQRT_3,
 };
 use crate::single_channel::imbedding::{
-    get_imbeddings,
+    ReducedImbeddings,
     reference_nodes,
 };
 use crate::step_strategy::LinearRefStepStrat;
@@ -29,6 +29,7 @@ use crate::{
     step_towards,
 };
 use cc_matrix_utils::faer::{
+    copy_lower_to_upper,
     get_ldlt_inverse_buffer,
     get_self_adjoint_evd_buffer,
     inverse_ldlt_inplace_nodes,
@@ -36,7 +37,11 @@ use cc_matrix_utils::faer::{
 };
 use faer::diag::Diag;
 use faer::dyn_stack::MemBuffer;
-use faer::linalg::matmul::matmul;
+use faer::linalg::matmul::triangular::BlockStructure;
+use faer::linalg::matmul::{
+    matmul,
+    triangular,
+};
 use faer::linalg::solvers::DenseSolveCore;
 use faer::matrix_free::LinOp;
 use faer::{
@@ -188,9 +193,11 @@ pub struct AiryLogDerivativeStep<'a> {
     adiabatic_transf: Matrix,
     adiabatic_connection_buffer: Matrix,
 
+    /// Reduced imbedding `a = y1 - 1/h`, with the step `h`.
     y1: Diag<f64>,
-    y23: Diag<f64>,
-    y4: Diag<f64>,
+    /// `factor` and `shift` of [`ReducedImbeddings::factor_and_shift`].
+    factor: Diag<f64>,
+    shift: Diag<f64>,
     buffer1: Matrix,
     buffer2: Matrix,
 
@@ -207,8 +214,8 @@ impl AiryLogDerivativeStep<'_> {
             w_ref: Diag::zeros(size),
             w_deriv_ref: Matrix::zeros(size, size),
             y1: Diag::zeros(size),
-            y23: Diag::zeros(size),
-            y4: Diag::zeros(size),
+            factor: Diag::zeros(size),
+            shift: Diag::zeros(size),
             buffer1: Matrix::zeros(size, size),
             buffer2: Matrix::zeros(size, size),
 
@@ -226,26 +233,25 @@ impl AiryLogDerivativeStep<'_> {
         let h = self.dr_next;
         self.get_w_ref_local(sol.r, self.dr_next, sol.dr, w_matrix);
 
-        // calculate imbeddings y1, y23, y4
+        // calculate a = y1 - 1/h (held in self.y1), factor and shift of the reduced imbeddings
         let mut nodes_ref = 0;
         {
 	        make_guard!(n);
             let n = self.w_ref.nrows().bind(n);
 
             let mut y1 = self.y1.as_shape_mut(n);
-            let mut y23 = self.y23.as_shape_mut(n);
-            let mut y4 = self.y4.as_shape_mut(n);
+            let mut factor = self.factor.as_shape_mut(n);
+            let mut shift = self.shift.as_shape_mut(n);
 
             let w_ref = self.w_ref.as_shape(n);
             let w_deriv_ref = self.w_deriv_ref.diagonal().as_shape(n);
 
             for i in n.indices() {
-                let imbeddings = get_imbeddings(w_ref[i], w_deriv_ref[i], h);
+                let imbeddings = ReducedImbeddings::linear(w_ref[i], w_deriv_ref[i], h);
 
                 y1[i] = imbeddings.y1;
-                y23[i] = imbeddings.y23;
-                y4[i] = imbeddings.y4;
-                nodes_ref += reference_nodes(w_ref[i], w_deriv_ref[i], h, imbeddings.y23);
+                (factor[i], shift[i]) = imbeddings.factor_and_shift(h);
+                nodes_ref += reference_nodes(w_ref[i], w_deriv_ref[i], h, imbeddings.y23 + 1. / h);
             }
         }
 
@@ -268,45 +274,65 @@ impl AiryLogDerivativeStep<'_> {
         );
 
         mat_diag_add_inplace(sol.sol.0.as_mut(), self.y1.as_ref());
-        // sol is not Y + y1
+        // sol is now Y + a
 
-        let mut nodes_new = inverse_ldlt_inplace_nodes(sol.sol.0.as_ref(), self.buffer1.as_mut(), &mut self.inverse_buffer);
-        // buffer1 is (Y + y1)^-1
+        zip!(self.buffer1.as_mut(), sol.sol.0.as_ref())
+        .for_each(|unzip!(m, y)| {
+            *m = h * y
+        });
+        zip!(self.buffer1.diagonal_mut()).for_each(|unzip!(m)| *m += 1.);
 
-        mat_diag_mul_inplace(self.buffer1.as_mut(), self.y23.as_ref());
+        // 1 + h (Y + a) = h (Y + y1), since y1 = 1/h + a. The nodes are the negative eigenvalues of
+        // Y + y1 outwards (h > 0) and the positive ones inwards (h < 0), so in both directions the
+        // negative eigenvalues of h (Y + y1).
+        let nodes_new = inverse_ldlt_inplace_nodes(self.buffer1.as_ref(), self.buffer2.as_mut(), &mut self.inverse_buffer);
+        // buffer2 is (1 + h (Y + a))^-1
+
+        // The product is symmetric, since both factors are functions of Y + a. Only its lower
+        // triangle is calculated and mirrored: an antisymmetric rounding error left in Y would
+        // grow from step to step until it dominates the solution.
+        triangular::matmul(
+            self.buffer1.as_mut(),
+            BlockStructure::TriangularLower,
+            faer::Accum::Replace,
+            self.buffer2.as_ref(),
+            BlockStructure::Rectangular,
+            sol.sol.0.as_ref(),
+            BlockStructure::Rectangular,
+            1.0,
+            faer::Par::Seq
+        );
+        copy_lower_to_upper(self.buffer1.as_mut());
+        // buffer1 is S = (1 + h (Y + a))^-1 (Y + a)
+
         if let Some(wave_storage) = &mut self.wave_storage {
+            mat_diag_mul_inplace(self.buffer2.as_mut(), self.factor.as_ref());
             matmul(
-                self.buffer2.as_mut(),
+                sol.sol.0.as_mut(),
                 faer::Accum::Replace,
                 self.adiabatic_transf.as_ref().transpose(),
-                self.buffer1.as_ref(),
+                self.buffer2.as_ref(),
                 1.0,
                 faer::Par::Seq
             );
             matmul(
-                sol.sol.0.as_mut(),
+                self.buffer2.as_mut(),
                 faer::Accum::Replace,
-                self.buffer2.as_ref(),
+                sol.sol.0.as_ref(),
                 self.adiabatic_transf.as_ref(),
                 1.0,
                 faer::Par::Seq
             );
 
-            wave_storage.connection_at(r_end, &sol.sol.0)
+            wave_storage.connection_at(r_end, &self.buffer2)
         }
-        diag_mat_mul_inplace(self.y23.as_ref(), self.buffer1.as_mut());
 
-        zip!(sol.sol.0.as_mut(), self.buffer1.as_ref())
-        .for_each(|unzip!(w, b)| {
-            *w = -*b
-        });
-        mat_diag_add_inplace(sol.sol.0.as_mut(), self.y4.as_ref());
-        // sol is Y_new = y4 - y3 (Y + y1)^-1 y2 in local basis
+        sol.sol.0.copy_from(&self.buffer1);
+        mat_diag_mul_inplace(sol.sol.0.as_mut(), self.factor.as_ref());
+        diag_mat_mul_inplace(self.factor.as_ref(), sol.sol.0.as_mut());
+        mat_diag_add_inplace(sol.sol.0.as_mut(), self.shift.as_ref());
+        // sol is Y_new = shift + factor S factor in local basis
 
-        let dim = w_matrix.size();
-        if h < 0. {
-            nodes_new = dim as u64 - nodes_new
-        }
         nodes.0 += nodes_new + nodes_ref;
 
         sol.dr = h;

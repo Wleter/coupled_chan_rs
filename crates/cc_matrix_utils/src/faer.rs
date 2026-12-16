@@ -265,7 +265,7 @@ pub fn inverse_ldlt_inplace_nodes(mat: MatRef<f64>, mut out: MatMut<f64>, buffer
 /// Copies the lower triangle of the square matrix `mat` to its upper triangle.
 ///
 /// Indices are branded with the matrix dimension, so indexing needs no bounds checks.
-fn copy_lower_to_upper(mat: MatMut<f64>) {
+pub fn copy_lower_to_upper(mat: MatMut<f64>) {
     let (rows, cols) = mat.shape();
     assert_eq!(rows, cols, "copy_lower_to_upper requires a square matrix");
 

@@ -89,27 +89,35 @@ impl ReducedImbeddings {
         }
     }
 
-    /// Propagates the log-derivative `y` over the step `dr`.
-    ///
-    /// With `a`, `b`, `d` the reduced `y1`, `y23`, `y4`,
+    /// Returns the factor `f = 1 + dr b` and the shift `g = d - 2 b - dr b²` of the step
     ///
     /// ```text
-    /// y_new = d - 2 b - dr b² + (1 + dr b)² s,    s = (y + a) / (1 + dr (y + a)).
+    /// y_new = g + f s f,    s = (1 + dr (y + a))^-1 (y + a),    psi = (1 + dr (y + a))^-1 f psi_new,
     /// ```
+    ///
+    /// with `a`, `b`, `d` the reduced `y1`, `y23`, `y4`. It holds also for a matrix `y`, with
+    /// diagonal `a`, `f` and `g`.
+    pub fn factor_and_shift(&self, dr: f64) -> (f64, f64) {
+        let factor = 1. + dr * self.y23;
+
+        (factor, self.y4 - self.y23 * (1. + factor))
+    }
+
+    /// Propagates the log-derivative `y` over the step `dr` (see [`Self::factor_and_shift`]).
     ///
     /// `s` is evaluated as `1 / (1 / (y + a) + dr)`, which holds also for an infinite `y`, at a
     /// zero of `psi`.
     pub fn step(&self, y: f64, dr: f64) -> ImbeddingStep {
         let y_shifted = y + self.y1;
-        let y23_dr = 1. + dr * self.y23;
+        let (factor, shift) = self.factor_and_shift(dr);
 
         // 1 / (y + y1) with the full `y1`
         let inversion_term = dr / (1. + dr * y_shifted);
         let s = 1. / (1. / y_shifted + dr);
 
         ImbeddingStep {
-            log_deriv: self.y4 - self.y23 * (1. + y23_dr) + y23_dr * y23_dr * s,
-            connection: y23_dr / (1. + dr * y_shifted),
+            log_deriv: shift + factor * factor * s,
+            connection: factor / (1. + dr * y_shifted),
             node: if dr > 0. { inversion_term < 0. } else { inversion_term >= 0. },
         }
     }
@@ -157,7 +165,7 @@ fn series_remainders(c_0: f64, c_1: f64, w_ref: f64, w_deriv_ref: f64, dr: f64) 
 // A renormalized potential-following propagation algorithm for solving the coupled-
 // channels equations. doi: 10.1063/1.4891809, Appendix A2 equations.
 
-pub(crate) struct Imbeddings {
+struct Imbeddings {
     pub y1: f64,
     pub y23: f64,
     pub y4: f64,
@@ -167,7 +175,7 @@ const AIRY_ACC: f64 = 1e-20;
 const AIRY_N_MAX: usize = 100;
 const ASYMPTOTIC_CRITERION: f64 = 20.0;
 
-pub(crate) fn get_imbeddings(w_ref: f64, mut w_deriv_ref: f64, dr: f64) -> Imbeddings {
+fn get_imbeddings(w_ref: f64, mut w_deriv_ref: f64, dr: f64) -> Imbeddings {
     // for stability, todo! reconsider value to be on dimensionless quantity
     if w_deriv_ref == 0.0 {
         w_deriv_ref = 1e-30
