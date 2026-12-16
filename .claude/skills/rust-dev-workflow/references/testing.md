@@ -32,7 +32,11 @@ plausible bug (sign, factor, off-by-one, wrong branch, lost precision) would mak
    preconditions (`#[should_panic(expected = "...")]` for intended panics) and every error
    variant a function can return.
 5. **Regressions.** Every bug fix comes with a test that fails without the fix. Check that it
-   does (temporarily revert, or reason it through explicitly in the summary).
+   does (temporarily revert, or reason it through explicitly in the summary). Mark it in its doc
+   comment with a closing paragraph `Regression: <the bug and its symptom>.`, so a reader knows
+   why the test exists; this is the one place where a doc describes a past bug (an exception to
+   "No hidden context" in `doc-style.md`). The same applies when an existing test is extended
+   to catch a fixed bug.
 
 ## Angular-momentum operators
 

@@ -60,7 +60,8 @@ conversation that produced it.
 
 - Don't write relative to a previous version, a bug that was fixed, or an alternative that was
   considered ("now uses…", "instead of…", "no longer…", "used to stop…"). That belongs in the
-  change summary or commit message.
+  change summary or commit message. Exception: regression tests name the bug they guard against
+  (see "Regressions" in `testing.md`).
 - When code branches between methods, document every branch: which method is used in which
   case, and why it fits that case. Don't explain only the branch that changed.
   - Bad: "For `n <= x` the forward recurrence is stable; the backward recurrence would pick up
