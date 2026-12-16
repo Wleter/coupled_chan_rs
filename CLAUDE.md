@@ -27,8 +27,8 @@ descriptions live in `.claude/context/` — read `workspace.md` there before tou
 - If a request is underspecified, ask focused questions before doing anything.
 - Do not generate large amounts of code in one go. Split big tasks into subtasks, agree on the
   split, and do them one at a time.
-- After changing Rust code: `cargo +nightly fmt --all` (rustfmt.toml uses nightly options),
-  then `cargo check`/`cargo test` for the affected crates, then update `.claude/context/`.
+- After changing Rust code: `.claude/scripts/verify.sh <crate>...` (nightly fmt, tests for all
+  feature sets, clippy; compact output), then update `.claude/context/`.
 - Known problems are tracked by ID: index in `.claude/context/todo_list.md`, one full
   description per line in `todo_details.md` (look up by ID, don't read it whole). Check the
   index before working on an area; record any possible logic/numerical error, unsoundness or

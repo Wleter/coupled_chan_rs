@@ -1,7 +1,9 @@
 {
   "permissions": {
+    "blockReadsOutsideWorkingDirectories": true,
+    "blockWritesOutsideWorkingDirectories": true,
     "allow": [
-      "Bash(.claude/scripts/verify.sh)",
+      "Bash(.claude/scripts/verify.sh:*)",
       "Bash(cargo check:*)",
       "Bash(cargo test:*)",
       "Bash(cargo clippy:*)",
@@ -25,7 +27,8 @@
       "Bash(rm -rf:*)",
       "Bash(curl:*)",
       "Bash(wget:*)",
-      "Read(~/.ssh/**)"
+      "Read(~/.ssh/**)",
+      "Bash(git stash:*)"
     ]
   },
   "hooks": {

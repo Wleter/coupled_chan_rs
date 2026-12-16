@@ -121,9 +121,10 @@ themselves will be reviewed directly.
    `references/testing.md`. Every doc and code comment you write follows
    `references/doc-style.md`, in particular "No hidden context": describe the code as it is,
    every branch and why, never relative to its previous version.
-5. **Verify.** `cargo +nightly fmt --all`, then `cargo check -p <crate>` and
-   `cargo test -p <crate>` for affected crates (`cargo clippy -p <crate>` if quick). Report
-   failures honestly with the relevant output; never claim something passes that you didn't run.
+5. **Verify.** Run `.claude/scripts/verify.sh <crate>...` from the code repo for the affected
+   crates (fmt, tests with default / no / all features, clippy; `--quick` while iterating,
+   `--dir <testing worktree>` there). Report failures honestly with the relevant output; never
+   claim something passes that you didn't run.
    If a change makes any measured accuracy worse (a test error, a tolerance that no longer
    holds), report it with the numbers before and after and find out why. Never adjust a
    tolerance silently to make the new number pass; a loosened tolerance needs the reason
