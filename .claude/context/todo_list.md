@@ -83,4 +83,3 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 
 - SCH-1 **single_chan** — MLR higher `betas` / damping untested
 - PROP-15 **cc_propagator** — no `r`-dependent coupling in multi-channel tests
-- PROP-16 **cc_propagator** — accuracy table of all propagators vs analytic cases (tooling)

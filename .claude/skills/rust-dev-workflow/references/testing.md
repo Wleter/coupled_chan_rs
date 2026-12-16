@@ -77,6 +77,10 @@ The references use theorem factors as well, never hand-expanded phase formulas.
 - When a change makes a measured error worse, report it (before/after numbers, and whether it is
   systematic or noise, e.g. from such a sweep) before touching the tolerance; never change a
   tolerance silently to match the new number.
+- For the propagators, `.claude/scripts/accuracy.sh` (~15 s) prints the typical and worst errors
+  over such a sweep for a grid of step settings. For before/after numbers, check out the baseline
+  commit in the testing worktree and add `--baseline <testing worktree>`, which prints only the
+  rows that differ.
 
 ## Known, unfixed bugs
 

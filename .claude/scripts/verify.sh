@@ -10,8 +10,7 @@
 # Exits with 1 if any step fails, 2 on wrong usage.
 #
 # `--dir` selects the workspace (default: the current directory), e.g. the testing worktree.
-# Without `cargo` on PATH the script re-runs itself in the nix shell `$VERIFY_FLAKE` (default
-# `~/Documents/nixos#rust`, as in the code repo's `.envrc`).
+# Without `cargo` on PATH the script re-runs itself in a nix shell (see `ensure_cargo.sh`).
 
 set -uo pipefail
 
@@ -20,9 +19,7 @@ usage() {
     exit 2
 }
 
-if ! command -v cargo >/dev/null; then
-    exec nix develop "${VERIFY_FLAKE:-$HOME/Documents/nixos#rust}" -c "$0" "$@"
-fi
+source "$(dirname "${BASH_SOURCE[0]}")/ensure_cargo.sh"
 
 dir=$PWD
 quick=false

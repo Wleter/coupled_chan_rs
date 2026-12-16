@@ -1,4 +1,4 @@
-<!-- synced: 78f51d0 -->
+<!-- synced: 2845dc1 -->
 # cc_propagator
 
 Radial propagators for the single- and multi-channel Schrödinger equation. Each propagator holds
@@ -50,8 +50,8 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
   start radius is not stored).
 - `tests` — Numerov, log-derivative, Airy vs analytic channels (linear, free waves, power laws),
   both directions; node counts; reconstruction; Numerov step doubling; Airy imbedding branches.
-  `accuracy_table` (ignored) prints typical/worst errors per step setting: `cargo test -p
-  cc_propagator --release accuracy_table -- --ignored --nocapture`; diff it between commits.
+  `accuracy_table` (ignored) prints typical/worst errors per step setting; run with
+  `.claude/scripts/accuracy.sh`.
 
 ### `src/single_channel/numerov.rs`
 - `RatioNumerov` — renormalised Numerov (doi:10.1063/1.435384) with step halving/doubling; no
@@ -78,7 +78,7 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 - `WaveStorage<Matrix>::reconstruct(wave_init, last_first)` — as in single channel.
 - `tests` — all five propagators vs two rotated analytic channels (linear, free/closed, power
   laws), both directions; node counts; reconstruction; Numerov step doubling;
-  `from_log_derivative` handover.
+  `from_log_derivative` handover; `accuracy_table` as in single channel.
 
 ### `src/multi_channel/numerov.rs`
 - `RatioNumerov` — matrix renormalised Numerov (doi:10.1063/1.436421) with halving/doubling; no
