@@ -13,6 +13,9 @@ descriptions live in `.claude/context/` — read `workspace.md` there before tou
 - Commit hashes recorded in `.claude/context/` (sync markers, todo entries) always refer to the
   code repo (`git -C <path to coupled_chan_rs> rev-parse --short HEAD`), never to
   `claude_config`.
+- `../coupled_chan_rs_testing` (orphan branch) is the place for experiments and comparisons
+  with older code. Don't create scratch crates or copies elsewhere (e.g. `/tmp`); ask if it
+  doesn't fit the need.
 
 ## Ground rules
 
@@ -25,10 +28,20 @@ descriptions live in `.claude/context/` — read `workspace.md` there before tou
   split, and do them one at a time.
 - After changing Rust code: `cargo +nightly fmt --all` (rustfmt.toml uses nightly options),
   then `cargo check`/`cargo test` for the affected crates, then update `.claude/context/`.
-- Known problems are tracked in `.claude/context/todo_list.md`. Check it before working on an
-  area; record any possible logic/numerical error, unsoundness or style issue you encounter
-  there (not missing docs, for now); remove entries your changes fix.
-- Do not commit, push, or switch branches unless asked.
+- Known problems are tracked by ID: index in `.claude/context/todo_list.md`, one full
+  description per line in `todo_details.md` (look up by ID, don't read it whole). Check the
+  index before working on an area; record any possible logic/numerical error, unsoundness or
+  style issue you encounter (not missing docs, for now); remove entries your changes fix.
+- Refer to code by file and item name, not line numbers, in anything that persists (context,
+  todo entries).
+- Report any loss of accuracy a change causes, with numbers; never loosen a test tolerance
+  silently.
+- Change files only with Edit/Write (also temporary diagnostics), not `sed` or scripts.
+- Do not commit, push, or switch branches unless asked. After the summary of finished work,
+  ask whether to commit (with a proposed message); the author reviews first. If uncommitted
+  work gets in the way of the next step, say that a commit would help instead of working
+  around it (no `git stash`).
+- If permissions or tooling block a clean way to do something, raise it as a question.
 
 Detailed procedures for validation, documentation, implementation and context maintenance are
 in the `rust-dev-workflow` skill (`.claude/skills/rust-dev-workflow/`).

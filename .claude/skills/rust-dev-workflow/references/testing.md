@@ -71,6 +71,12 @@ The references use theorem factors as well, never hand-expanded phase formulas.
 - Choose the tolerance from the method's accuracy (stated or measured), not by loosening it until
   the test passes. If the measured error is much larger than expected, that is a finding — record
   it in the todo list instead of hiding it in the tolerance.
+- Base a measured tolerance on the typical error over a small sweep of nearby parameters (start
+  point, step, phase), with a margin of ~3×, not on a single run: round-off can make one point
+  much luckier than its neighbours, and a tolerance fitted to it breaks on any harmless change.
+- When a change makes a measured error worse, report it (before/after numbers, and whether it is
+  systematic or noise, e.g. from such a sweep) before touching the tolerance; never change a
+  tolerance silently to match the new number.
 
 ## Known, unfixed bugs
 

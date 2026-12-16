@@ -3,7 +3,8 @@
 ```
 .claude/context/
 ├── workspace.md          # overview of all crates and how they depend on each other
-├── todo_list.md          # known bugs/unsoundness/style issues (format defined in the file)
+├── todo_list.md          # index of known issues by ID (format defined in the file)
+├── todo_details.md       # one line per ID with the full description; look up by ID only
 ├── cc_propagator.md      # one file per crate, named exactly like the crate directory
 ├── hilbert_space.md
 └── ...
@@ -74,5 +75,6 @@ Guidelines:
 - List public items and important private ones; skip trivial helpers and std-trait impls.
 - One line per item. If it needs more, the explanation belongs in rustdoc, not here.
 - Describe what the code does now, verified by reading it — not what names suggest.
-- Crate files describe structure; bugs and issues go to `todo_list.md`, not here. A
+- Refer to code by item name, not line number.
+- Crate files describe structure; bugs and issues go to the todo list, not here. A
   structural fact (e.g. "module gated behind an unused feature") may appear in both.

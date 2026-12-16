@@ -18,9 +18,10 @@ reviewable steps, honest verification) matters more here, not less.
    `git log --oneline <hash>..HEAD -- crates/<crate>` shows changes since then, treat the file
    as possibly stale and check the code directly. If the context directory doesn't exist yet,
    say so and offer to generate it (see "Context generation").
-2. **Check the todo list.** Read `.claude/context/todo_list.md` and note entries in the area
-   you're about to touch — a known bug there may change the plan or be fixable along the way
-   (ask before widening the task's scope).
+2. **Check the todo list.** Read the index `.claude/context/todo_list.md` and note entries in
+   the area you're about to touch — a known bug there may change the plan or be fixable along
+   the way (ask before widening the task's scope). Look up the full description of a relevant
+   ID in `todo_details.md` by its line (Grep `^- PROP-4:`); never read that file whole.
 3. **Check the request is specified enough.** If you'd have to guess about behaviour, API shape,
    numerical method, units/conventions, or which crate something belongs in — ask. A few
    precise questions are better than a confident wrong implementation. Don't ask about things
@@ -30,18 +31,21 @@ Then follow the procedure for the task type.
 
 ## Todo list (applies to every task)
 
-`.claude/context/todo_list.md` is the single place where known problems live, so nothing
-noticed in passing gets lost. Whenever you encounter a possible logic or numerical error,
-unsoundness, or a style/structure issue — in any task, including ones where you're only
-reading code — add an entry under the matching section, in the format given at the top of the
-file, with the current short commit hash. Don't fix it unasked; recording it is the job.
+`.claude/context/todo_list.md` (index) and `todo_details.md` (one full description per line)
+are the single place where known problems live, so nothing noticed in passing gets lost.
+Whenever you encounter a possible logic or numerical error, unsoundness, or a style/structure
+issue — in any task, including ones where you're only reading code — add an entry with a new ID,
+in the formats given at the top of both files, with the current short commit hash. Don't fix it
+unasked; recording it is the job.
 
 - Add entries even when unsure; say so in the entry ("possible", plus what would confirm it).
-- Don't duplicate: update an existing entry instead (e.g. new line numbers, extra failing case).
-- Remove an entry when your change fixes it, and mention that in your summary.
-- If line numbers moved after a change, update affected entries.
+- Don't duplicate: update an existing entry instead (e.g. extra failing case).
+- Anchor issues by file and item name (function, method, type), not by line number, so entries
+  survive edits. Refer to other issues by ID.
+- Remove both lines of an entry when your change fixes it, and name the ID in your summary.
+- The author refers to issues by ID ("fix PROP-4"); use the IDs in replies too.
 - Missing or poor documentation is not tracked there for now.
-- Mention newly added entries briefly in your reply (one line each).
+- Mention newly added entries briefly in your reply (ID and one line each).
 
 ## Validation (code review)
 
@@ -70,17 +74,18 @@ Output format:
 
 ```
 ## Logic
-1. `path/file.rs:123` — <what is wrong>. <why / failing scenario>. <suggested direction>.
+1. PROP-16 `path/file.rs` (`Type::method`) — <what is wrong>. <why / failing scenario>.
+   <suggested direction>.
 ...
 (or: No logic issues found.)
 
 ## Style
-- `path/file.rs:45` — <issue> → <suggested change>
+- PROP-17 `path/file.rs` (`item`) — <issue> → <suggested change>
 ...
 Say the word and I'll fix the style points.
 ```
 
-Be concrete: a file:line, a concrete input or state that breaks, and why. If you are unsure
+Be concrete: the file and item, a concrete input or state that breaks, and why. If you are unsure
 whether something is a bug, say so and explain what would confirm it — don't inflate
 uncertain findings or pad the list.
 
@@ -119,12 +124,18 @@ themselves will be reviewed directly.
 5. **Verify.** `cargo +nightly fmt --all`, then `cargo check -p <crate>` and
    `cargo test -p <crate>` for affected crates (`cargo clippy -p <crate>` if quick). Report
    failures honestly with the relevant output; never claim something passes that you didn't run.
+   If a change makes any measured accuracy worse (a test error, a tolerance that no longer
+   holds), report it with the numbers before and after and find out why. Never adjust a
+   tolerance silently to make the new number pass; a loosened tolerance needs the reason
+   (see "Tolerances" in `references/testing.md`) and is called out in the summary.
 6. **Update context** files for every crate whose structure or public API changed, and bump
-   their synced commit. Update `todo_list.md`: remove fixed entries, add anything noticed.
+   their synced commit. Update the todo list: remove fixed entries, add anything noticed.
 
 Output: a short, precise summary for the reviewer — what changed and where, any design
 decision that isn't obvious from the diff (and the alternative you rejected), anything left
 undone or assumed, and verification results. Skip restating what the diff already shows.
+End by asking whether to commit, with a proposed commit message; the author checks the
+changes first and may ask for fixes instead (see "Commits and workspace").
 
 **Angular-momentum matrix elements.** Build operator matrix elements by composing the
 theorem factors in `spin_algebra::ops`: `wigner_eckart_factor`, the reduced recoupling factors
@@ -154,6 +165,25 @@ Format and templates are in `references/context-format.md` — read it before wr
 - Describe what is actually there (read the code — don't infer from names). Keep entries one
   line each; this is a map for orientation, not a second copy of the docs.
 - On any code change, update the affected crate files in the same task.
+
+## Commits and workspace
+
+- **Code repo:** never commit on your own. After the summary of a finished subtask, ask
+  whether to commit and propose a message. If the working tree holds uncommitted work that
+  would get mixed with a new task, or that a comparison needs as a baseline, say that a commit
+  would help before you continue, and wait.
+- **`claude_config` branch** (context, skills, `CLAUDE.md`): commits there are planned to be
+  allowed once permissions are set up; until then ask, as for the code repo. Never mix the two
+  repos in one commit.
+- **Comparisons with the old code** (does a test fail without the fix, did accuracy change):
+  use the `coupled_chan_rs_testing` worktree (orphan branch for experiments) or a checkout of
+  the committed version there. Don't use `git stash` in the shared repo and don't create
+  scratch crates or copies in `/tmp` or elsewhere on your own; if the testing worktree doesn't
+  fit the need, ask.
+- **File changes** go through Edit/Write, including temporary diagnostics, so each change is
+  visible and reviewable; no `sed`/`perl`/script edits of files.
+- If something about permissions, tooling or the setup blocks a clean way to do a step, raise
+  it as a question instead of working around it.
 
 ## Things not to do
 
