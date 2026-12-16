@@ -28,8 +28,9 @@ Core types and traits shared by all propagators.
 - `ConnectionWatcher<T>`, `WithConnectionWatcher<'a, T>` — per-step callback receiving the end
   radius `r_n` and the connection `C_n`.
 - `WaveStorage<T>` — `ConnectionWatcher` storing radii and connections.
-- `test_utils` (`cfg(test)`) — `AnalyticChannel`s, error scales, `zeros`, 45° rotation; shared
-  by the single- and multi-channel tests.
+- `test_utils` (`cfg(test)`) — `AnalyticChannel`s, error scales, `zeros`, 45° rotation,
+  NaN-propagating `max_error`; step grids, start sweep and row printing of the accuracy tables;
+  shared by the single- and multi-channel tests.
 
 ### `src/step_strategy.rs`
 Step-size rules; returned steps carry the sign of `dr_prev`.
@@ -49,6 +50,8 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
   start radius is not stored).
 - `tests` — Numerov, log-derivative, Airy vs analytic channels (linear, free waves, power laws),
   both directions; node counts; reconstruction; Numerov step doubling; Airy imbedding branches.
+  `accuracy_table` (ignored) prints typical/worst errors per step setting: `cargo test -p
+  cc_propagator --release accuracy_table -- --ignored --nocapture`; diff it between commits.
 
 ### `src/single_channel/numerov.rs`
 - `RatioNumerov` — renormalised Numerov (doi:10.1063/1.435384) with step halving/doubling; no
