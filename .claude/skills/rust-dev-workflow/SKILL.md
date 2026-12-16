@@ -176,8 +176,9 @@ Format and templates are in `references/context-format.md` — read it before wr
   allowed once permissions are set up; until then ask, as for the code repo. Never mix the two
   repos in one commit.
 - **Comparisons with the old code** (does a test fail without the fix, did accuracy change):
-  use the `coupled_chan_rs_testing` worktree (orphan branch for experiments) or a checkout of
-  the committed version there. Don't use `git stash` in the shared repo and don't create
+  use the `coupled_chan_rs_testing` worktree (detached `HEAD`): `git -C <testing> checkout
+  --detach <commit>` for the baseline, apply temporary diagnostics there, run, and discard them
+  with `git -C <testing> checkout -- .`. Always address it with `git -C <path>`. Don't use `git stash` in the shared repo and don't create
   scratch crates or copies in `/tmp` or elsewhere on your own; if the testing worktree doesn't
   fit the need, ask.
 - **File changes** go through Edit/Write, including temporary diagnostics, so each change is

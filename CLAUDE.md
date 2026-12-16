@@ -13,8 +13,9 @@ descriptions live in `.claude/context/` — read `workspace.md` there before tou
 - Commit hashes recorded in `.claude/context/` (sync markers, todo entries) always refer to the
   code repo (`git -C <path to coupled_chan_rs> rev-parse --short HEAD`), never to
   `claude_config`.
-- `../coupled_chan_rs_testing` (orphan branch) is the place for experiments and comparisons
-  with older code. Don't create scratch crates or copies elsewhere (e.g. `/tmp`); ask if it
+- `../coupled_chan_rs_testing` (a worktree of the code repo with a detached `HEAD`) is the
+  place for experiments and comparisons with older code: check out the baseline commit there,
+  run, then discard local changes. Don't create scratch crates or copies elsewhere (e.g. `/tmp`); ask if it
   doesn't fit the need.
 
 ## Ground rules

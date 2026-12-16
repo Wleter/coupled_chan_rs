@@ -11,18 +11,20 @@ registered in `cc_problems` and run from JSON/TOML input through `coupled_chan_c
 Edition 2024, resolver 3. Formatting requires nightly rustfmt (`cargo +nightly fmt --all`);
 `max_width = 125`, `comment_width = 100`, vertical one-per-line imports.
 
+Per-crate maps are `<crate>.md` in this directory.
+
 ## Crates
 
 | Crate | Path | Purpose |
 |-------|------|---------|
 | cc_math_utils | crates/cc_math_utils | Special functions (Riccati–Bessel, Airy, Legendre), grids, Brent root finding, approx-eq test macros. |
 | cc_matrix_utils | crates/cc_matrix_utils | Allocation-free faer routines (LDLᵀ/LBLᵀ/LU inverse with node counting, symmetric EVD, scratch buffers) plus minimal backend traits (`MatrixLike`, `MatrixCreation`) with faer/nalgebra/ndarray impls. |
-| cc_qol_utils | crates/cc_qol_utils | Generic helpers: `Composite`/`Pair` containers, insertion-indexed `HashVec`, `CloneAny` trait objects, threaded `DataSaver` (JSON Lines). Also legacy unused parts (problem selector, caching macros, `Params`, potential loader). |
-| cc_derive | crates/cc_derive | Proc-macro `#[derive(Parameters)]` generating `<Name>Ids` and a `cc_system::parameters::Parameters` impl (`#[parameter(nested)]` for nested structs). |
+| cc_qol_utils | crates/cc_qol_utils | Generic helpers: `Composite`/`Pair` containers, insertion-indexed `HashVec`, `CloneAny` trait objects, threaded `DataSaver` (JSON Lines); plus legacy unused items. |
+| cc_derive | crates/cc_derive | Proc-macro `#[derive(Parameters)]` generating `<Name>Ids` and a `cc_system::parameters::Parameters` impl. |
 | unit_systems | crates/unit_systems | Dimensioned physical quantities and unit-system conversion tables; atomic units behind `au`. |
 | hilbert_space | crates/hilbert_space | Typed product bases (`SpaceBasis`, `BasisId<T>`, filtering) and operator construction from matrix elements on acting subspaces (`operator_mel!`); generic over matrix backend, faer in practice. |
-| spin_algebra | crates/spin_algebra | Spin/angular-momentum state types, coupled-basis builders, and spin operators / Wigner–Eckart and 6j/9j recoupling factors for matrix elements; re-exports `clebsch-gordan`. |
-| cc_propagator | crates/cc_propagator | Propagator traits (`Propagator`, `Repr`: `Ratio`/`LogDeriv`, `Boundary`, `Solution`), step strategies, node counting and connection watchers; single-channel and allocation-free multi-channel (faer) Numerov, log-derivative (Johnson, Manolopoulos, quasi-adiabatic) and Airy propagators. |
+| spin_algebra | crates/spin_algebra | Spin/angular-momentum state types, coupled-basis builders, spin operators, Wigner–Eckart and 6j/9j recoupling factors; re-exports `clebsch-gordan`. |
+| cc_propagator | crates/cc_propagator | Propagator traits (`Propagator`, `Repr`: `Ratio`/`LogDeriv`, `Boundary`, `Solution`), step strategies, node counting, watchers; single- and multi-channel (faer, allocation-free) Numerov, log-derivative and Airy propagators. |
 | single_chan | crates/single_chan | Single-channel interactions (dispersion, function-based, interpolated, Morse/long-range, scaled) and S-matrix; re-exports single-channel propagators. |
 | coupled_chan | crates/coupled_chan | Multi-channel couplings (composite, diagonal, masked, pair), S-matrix, basis transforms; re-exports `cc_propagator` and `single_chan` interactions. |
 | cc_system | crates/cc_system | `System`: parameter registry + Hamiltonian spec (operator/potential specs) producing the coupling and angular blocks; parameter modifications. |
@@ -32,7 +34,7 @@ Edition 2024, resolver 3. Formatting requires nightly rustfmt (`cargo +nightly f
 | coupled_chan_cli | crates/coupled_chan_cli | clap CLI: run problems from input files (JSON/JSON5/TOML), list problems, print input JSON schema. |
 | benches | benches | `diol` benchmarks of operator creation (`hilbert_space`, `spin_algebra`). |
 
-`coupled_chan_py/` is a Python package for analysing results (numpy/pandas); it is not part of the
+`coupled_chan_py/` is a Python package for analysing results (numpy/pandas); not part of the
 Cargo workspace.
 
 ## Dependency layers
@@ -57,15 +59,14 @@ Bottom-up; internal dependencies only (dev-deps in parentheses).
 
 ## Cross-cutting conventions
 
-- Linear algebra: `faer` is the backend used in practice (`coupled_chan::multi_channel::Matrix`,
-  `cc_matrix_utils::faer`); nalgebra/ndarray support behind features in
-  `cc_matrix_utils`/`hilbert_space` covers matrix construction only and is never enabled. The plan
-  is to select the backend through traits. This is blocked because inversion and diagonalisation
-  in propagator loops must not allocate, and only faer's low-level API (preallocated `MemBuffer`
-  scratch) supports that. See `cc_matrix_utils.md`.
+- Linear algebra: `faer` is the backend in practice (`coupled_chan::multi_channel::Matrix`,
+  `cc_matrix_utils::faer`); nalgebra/ndarray support in `cc_matrix_utils`/`hilbert_space` covers
+  matrix construction only and is never enabled. Trait-based backend selection is blocked because
+  propagator loops must not allocate, which only faer's low-level API (preallocated `MemBuffer`
+  scratch) supports. See `cc_matrix_utils.md`.
 - Units: `unit_systems` is a workspace dependency with `au`, `serde`, `schemars` enabled.
-- Errors: `anyhow` in application-level crates; small typed errors in foundations
-  (e.g. `cc_math_utils::RootError`, `unit_systems::UnitError` via `thiserror`, a workspace dependency). Overall handling is inconsistent — see "Error handling policy".
+- Errors: `anyhow` in application-level crates; small typed `thiserror` errors in foundations
+  (e.g. `cc_math_utils::RootError`, `unit_systems::UnitError`). See "Error handling policy".
 - Input: problems/calculations deserialize with `serde` and publish JSON schemas via `schemars`
   (`deny_unknown_fields` is common); `cc_calculations` validates input against the schema.
 - Tests: `#[cfg(test)] mod tests` in the same file; floating-point checks with
@@ -73,51 +74,26 @@ Bottom-up; internal dependencies only (dev-deps in parentheses).
 - Build: `.cargo/config.toml` sets `-C target-cpu=native`; `faer` is built at `opt-level = 3` in dev.
 - External git dependencies: `clebsch-gordan` and `spline-interpolation` (author's own repos).
 
-## Error handling policy (proposed, not yet decided)
+## Error handling policy (proposed, not yet decided — WS-1)
 
-Current state: inconsistent across the workspace. Panicking on wrong state is often intentional —
-in a numerical calculation, continuing with invalid data is worse than stopping. But some crates
-panic where an error would be appropriate, notably `unit_systems` on malformed unit strings.
+Panicking on wrong state is often intentional: continuing a numerical calculation with invalid
+data is worse than stopping. Current handling is inconsistent (e.g. `unit_systems` panics on
+malformed unit strings).
 
 Design intent: foundation crates (`cc_math_utils`, `cc_matrix_utils`, `unit_systems`,
 `hilbert_space`, `spin_algebra`, `cc_propagator`) should be usable as standalone libraries, not
-shaped around `coupled_chan_cli`. `unit_systems` currently isn't (CLI-oriented `schemars` impl
-and global converter inside `atomic_units`, panicking parsing).
+shaped around `coupled_chan_cli` (see UNIT-1, WS-2).
 
-Proposed rules, to be confirmed by the author:
-1. **Panic** for programmer errors and broken invariants: violated preconditions of an API,
-   dimension/shape mismatches, impossible internal states. Document each with `# Panics`
-   (like `std` slice indexing).
-2. **Return `Result`** where the failure is caused by data from outside the program: parsing
-   input/config, unit strings, files, schema validation. The error must say what in the input
-   was wrong.
-3. **Return `Result`/`Option`** for numerical outcomes a caller may reasonably handle:
-   non-convergence, root not bracketed, no bound state in range. Important for parameter sweeps
-   run in parallel, where one panic aborts the whole run instead of skipping one grid point.
-4. Foundation crates use small typed errors (`enum` + `Display` + `Error`); they may also offer
-   panicking convenience wrappers where that's ergonomic. Application crates
-   (`cc_calculations`, `cc_problems`, `coupled_chan_cli`) use `anyhow` with `.context(...)`.
+Proposed rules:
+1. **Panic** for programmer errors and broken invariants (violated preconditions, shape
+   mismatches, impossible states); document each with `# Panics`.
+2. **Return `Result`** for failures caused by external data (input/config parsing, unit strings,
+   files, schema validation); the error says what in the input was wrong.
+3. **Return `Result`/`Option`** for numerical outcomes a caller may handle (non-convergence,
+   root not bracketed, no bound state in range), so one grid point of a parallel sweep can be
+   skipped instead of aborting the run.
+4. Foundation crates use small typed errors (`enum` + `Display` + `Error`), optionally with
+   panicking convenience wrappers; application crates (`cc_calculations`, `cc_problems`,
+   `coupled_chan_cli`) use `anyhow` with `.context(...)`.
 
-Until confirmed, treat these as guidance for reviews: report deviations as style/structure
-issues, not bugs.
-
-## Per-crate context status
-
-| Crate | File |
-|-------|------|
-| cc_math_utils | `cc_math_utils.md` |
-| unit_systems | `unit_systems.md` |
-| cc_matrix_utils | `cc_matrix_utils.md` |
-| cc_qol_utils | `cc_qol_utils.md` |
-| hilbert_space | `hilbert_space.md` |
-| spin_algebra | `spin_algebra.md` |
-| cc_propagator | `cc_propagator.md` |
-| cc_derive | `cc_derive.md` |
-| single_chan | `single_chan.md` |
-| coupled_chan | `coupled_chan.md` |
-| cc_system | `cc_system.md` |
-| atomic_systems | `atomic_systems.md` |
-| cc_calculations | `cc_calculations.md` |
-| cc_problems | `cc_problems.md` |
-| coupled_chan_cli | `coupled_chan_cli.md` |
-| benches | `benches.md` |
+Until confirmed, report deviations in reviews as style/structure issues, not bugs.

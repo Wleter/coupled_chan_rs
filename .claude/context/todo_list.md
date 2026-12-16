@@ -43,6 +43,7 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - CALC-6 **cc_calculations** — `VanishingWkb` derivative uses `max(W, 0)` (possible)
 - CALC-7 **cc_calculations** — setting a PEC scaling resets other types (possible)
 - CALC-8 **cc_calculations** — resonances dependant ignores calc-input changes (possible)
+- PRB-2 **cc_problems** — missing PES spin configuration panics on map indexing
 
 ## Style / structure
 
@@ -82,3 +83,4 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 
 - SCH-1 **single_chan** — MLR higher `betas` / damping untested
 - PROP-15 **cc_propagator** — no `r`-dependent coupling in multi-channel tests
+- PROP-16 **cc_propagator** — accuracy table of all propagators vs analytic cases (tooling)

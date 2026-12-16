@@ -1,91 +1,58 @@
 <!-- synced: f9c761a -->
 # cc_matrix_utils
 
-Foundation crate for dense linear algebra. Holds two minimal backend traits (`MatrixLike`,
-`MatrixCreation`) with faer/nalgebra/ndarray impls, and a set of faer-only routines for
-allocation-free symmetric inversion (LDLᵀ, Bunch–Kaufman LBLᵀ, LU) and symmetric
-eigendecomposition. The routines read their scratch space from a preallocated faer `MemBuffer`.
-In practice the crate is a faer helper library: the multi-channel propagators call the in-place
-routines at every step. The nalgebra/ndarray parts provide matrix construction only.
+Foundation crate for dense linear algebra: two minimal backend traits (`MatrixLike`,
+`MatrixCreation`) with faer/nalgebra/ndarray impls, and faer-only allocation-free routines for
+symmetric inversion (LDLᵀ, Bunch–Kaufman LBLᵀ, LU) and symmetric eigendecomposition that take
+scratch space from a preallocated `MemBuffer`. In practice a faer helper library for the
+multi-channel propagators' hot loops.
 
-**Depends on (internal):** none · **Used by:** `hilbert_space` (`MatrixLike`, `MatrixCreation`
-for `Operator<M>`), `cc_propagator[multi_channel]` (buffers, `inverse_ldlt_inplace[_nodes]`,
-`self_adjoint_evd_inplace` in Numerov, diabatic/quasi-adiabatic log-derivative and Airy
-propagators), `coupled_chan` (`diagonalize` in `coupling.rs`).
+**Depends on (internal):** none (dev: `cc_math_utils`) · **Used by:** `hilbert_space`
+(`MatrixLike`, `MatrixCreation`), `cc_propagator[multi_channel]` (buffers,
+`inverse_ldlt_inplace[_nodes]`, `self_adjoint_evd_inplace`), `coupled_chan` (`diagonalize`).
 
-**Features:** `faer`, `nalgebra`, `ndarray` (optional deps, all off by default); each one gates
-the module with the same name. `cc_propagator` and `coupled_chan` enable `faer`. `nalgebra` and
-`ndarray` can only be enabled through `hilbert_space`'s features of the same name, and no crate in
-the workspace enables those, so these modules are only compiled with
-`cargo check -p cc_matrix_utils --all-features`. That build passes. Tests (dev-dep
-`cc_math_utils`) cover the faer routines only: inverses checked as `A · A⁻¹ ≈ I`, node counts and
-EVDs against matrices `Q diag(λ) Qᵀ` with known eigenvalues.
+**Features:** `faer`, `nalgebra`, `ndarray` (optional, off by default), each gating the module of
+the same name. `cc_propagator` and `coupled_chan` enable `faer`; `nalgebra`/`ndarray` are reachable
+only through `hilbert_space` features nobody enables (check with `--all-features`; MATU-3).
 
 ## Files
 
 ### `src/lib.rs`
 Feature-gated module declarations and the backend traits.
-- `MatrixLike` (trait) — empty marker trait for a matrix type; the bound on
-  `hilbert_space::Operator<M>`.
-- `MatrixCreation<E>` (trait, `: MatrixLike`) — `from_fn(nrows, ncols, f)` builds a matrix from
-  an element function; the only backend-generic operation.
+- `MatrixLike` (trait) — empty marker trait; the bound on `hilbert_space::Operator<M>`.
+- `MatrixCreation<E>` (trait, `: MatrixLike`) — `from_fn(nrows, ncols, f)`; the only backend-generic operation.
 
 ### `src/faer.rs` (feature `faer`)
-Trait impls for `Mat<E>`, plus `f64`-only allocation-free factorisation/inversion/EVD routines
-built on faer's low-level API (`linalg::cholesky`, `linalg::lu`, `linalg::evd`, `dyn_stack`).
+Trait impls for `Mat<E>` plus `f64`-only in-place routines on faer's low-level API.
 - `impl MatrixLike, MatrixCreation<E> for Mat<E>`.
-- `diagonalize(mat)` (fn) — allocating symmetric EVD (reads the upper triangle) returning
-  `(Vec<f64>, Mat<f64>)`, i.e. eigenvalues in ascending order and eigenvectors. Panics on failure.
-- `get_ldlt_inverse_buffer(size)` / `get_lblt_inverse_buffer(size)` / `get_lu_inverse_buffer(size)`
-  (fns) — allocate a `MemBuffer` big enough for the matching `inverse_*_inplace` call at
-  dimension `size`.
-- `get_self_adjoint_evd_buffer(size)` (fn) — `MemBuffer` for `self_adjoint_evd_inplace` with
-  eigenvectors.
-- `inverse_ldlt_inplace_nodes(mat, out, buffer) -> u64` (fn) — `out = mat⁻¹` for symmetric `mat`
-  through unpivoted LDLᵀ, returning the number of negative entries of `D`. By Sylvester's law of
-  inertia this is the number of negative eigenvalues of `mat`, which the propagators use for node
-  counting. Panics if the factorisation fails.
-- `inverse_ldlt_inplace(mat, out, buffer)` (fn) — same, discarding the count. This is the variant
-  the propagators use.
-- `inverse_lblt_inplace_nodes(..) -> u64` (fn) — symmetric inverse through Bunch–Kaufman LBLᵀ
-  (pivoted, 1×1/2×2 blocks) plus the negative-eigenvalue count of the block diagonal
-  (`lblt_negative_count`). Unused.
-- `inverse_lblt_inplace(..)` (fn) — same, discarding the count. Unused. Its doc comment says it
-  was not observed to be faster than LDLᵀ.
-- Private: `lblt_negative_count(diag, sub_diag)` (inertia of faer's block-diagonal storage),
-  `copy_lower_to_upper(mat)`.
-- `inverse_lu_inplace(mat, out, buffer)` (fn) — general inverse through partial-pivoting LU.
-  Asserts `mat` is square. Unused.
-- `self_adjoint_evd_inplace(mat, s, u, buffer)` (fn) — symmetric EVD into the caller's
-  `DiagMut`/optional `MatMut`. Panics on failure.
+- `diagonalize(mat)` (fn) — allocating symmetric EVD → `(eigenvalues ascending, eigenvectors)`.
+- `get_ldlt_inverse_buffer` / `get_lblt_inverse_buffer` / `get_lu_inverse_buffer` / `get_self_adjoint_evd_buffer` (fns) — `MemBuffer` for the matching routine at a given size.
+- `inverse_ldlt_inplace_nodes(mat, out, buffer) -> u64` (fn) — symmetric inverse via unpivoted LDLᵀ, returns negative-eigenvalue count (MATU-1).
+- `inverse_ldlt_inplace(mat, out, buffer)` (fn) — same without the count; used by the propagators.
+- `inverse_lblt_inplace_nodes` / `inverse_lblt_inplace` (fns) — same via pivoted Bunch–Kaufman LBLᵀ (unused).
+- `inverse_lu_inplace(mat, out, buffer)` (fn) — general inverse via partial-pivoting LU (unused).
+- `self_adjoint_evd_inplace(mat, s, u, buffer)` (fn) — symmetric EVD into caller's `DiagMut` / optional `MatMut`.
+- Private: `lblt_negative_count` (inertia of faer's block diagonal), `copy_lower_to_upper`.
 
 ### `src/nalgebra.rs` (feature `nalgebra`)
-- `impl MatrixLike, MatrixCreation<E> for DMatrix<E>` and `SMatrix<E, N, M>`. For `SMatrix`,
-  `from_fn` asserts that `nrows`/`ncols` equal `N`/`M`.
+- `impl MatrixLike, MatrixCreation<E> for DMatrix<E>` and `SMatrix<E, N, M>`.
 
 ### `src/ndarray.rs` (feature `ndarray`)
-- `impl MatrixLike, MatrixCreation<E> for Array2<E>` (via `Array2::from_shape_fn`).
+- `impl MatrixLike, MatrixCreation<E> for Array2<E>`.
 
 ## Conventions and invariants
 
-- **faer is the backend in use; nalgebra and ndarray are underused.** Every numerical routine
-  (inversion, EVD, node counting) exists only for faer `f64` matrices. The nalgebra/ndarray modules
-  only implement construction (`from_fn`), and nothing in the workspace enables them.
-- **Planned: backend selection through traits.** The aim is to choose between faer, nalgebra and
-  ndarray through traits. This has proven hard because the hot loops of the propagators must not
-  allocate when they invert or diagonalise. faer supports this through its low-level API:
-  callers preallocate scratch space once (`get_*_buffer`) and pass a `MemBuffer` on every call.
-  A backend trait would have to describe that "workspace + in-place operation" pattern in a way
-  the other backends can also implement. Until then, propagator code calls `cc_matrix_utils::faer`
-  directly. Any new linear-algebra routine should follow the same buffer pattern.
-- Buffer contract: each `inverse_*_inplace` needs the buffer from its matching `get_*_buffer`,
-  created for at least the matrix dimension. A buffer that is too small makes `dyn_stack` panic.
-- The symmetric routines assume `mat` is symmetric without checking it. LDLᵀ/LBLᵀ read the lower
-  triangle, and `diagonalize` reads the upper one. `out` is fully symmetric on return.
-- Errors: failed factorisations/EVDs panic. Under the proposed error-handling policy
-  (`workspace.md`) these failures are numerical outcomes, so they would return `Result`.
-- `mat` and `out` must not alias. The signatures (`MatRef` + `MatMut`) enforce this.
-- Scratch from the buffer: float temporaries that are fully written before being read use
-  `temp_mat_uninit`; anything faer may leave partly unwritten (LBLᵀ `sub_diag`) is
-  `temp_mat_zeroed`; permutation index arrays use `stack.make_with(dim, |_| 0)`, as faer does
-  internally. No `slice::from_raw_parts_mut` over uninitialised memory.
+- faer is the only backend with numerical routines; nalgebra/ndarray only implement `from_fn`.
+- Planned: backend selection through traits. Blocker: the propagators' hot loops must not
+  allocate, so a trait would have to express faer's "preallocated workspace + in-place op"
+  pattern. Until then callers use `cc_matrix_utils::faer` directly; new routines should follow
+  the same buffer pattern.
+- Node counting: negative `D` entries of LDLᵀ = negative eigenvalues (Sylvester's law of inertia).
+- Buffer contract: each `inverse_*_inplace` needs its matching `get_*_buffer` of at least the
+  matrix dimension (too small → `dyn_stack` panic).
+- Symmetry is assumed, not checked: LDLᵀ/LBLᵀ read the lower triangle, `diagonalize` the upper;
+  `out` is fully symmetric on return.
+- Failed factorisations/EVDs panic (MATU-2).
+- Scratch: fully-written temporaries use `temp_mat_uninit`, possibly partly-unwritten ones (LBLᵀ
+  `sub_diag`) `temp_mat_zeroed`; no `from_raw_parts_mut` over uninitialised memory.
+- Tests cover the faer routines only (inverses, node counts, EVDs on known spectra).
