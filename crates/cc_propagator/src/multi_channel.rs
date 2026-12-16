@@ -173,9 +173,8 @@ mod tests {
         Airy(LinearRefStepStrat),
     }
 
-    // Each quasi-adiabatic step loses ~`ε / (dr |psi' / psi|)` to rounding, so `dr_min` is not
-    // smaller than needed; a few hundred steps per propagation give errors ~1e-6 for the
-    // constant-reference methods.
+    // A few hundred steps per propagation, which give errors ~1e-6 for the constant-reference
+    // methods.
     fn const_ref_step() -> ConstRefStepStrat {
         ConstRefStepStrat::LocalWavelength {
             dr_min: 1e-3,
@@ -705,6 +704,13 @@ mod tests {
                 .0
                 .clone()
         };
+        let quasi_adiabatic = |dr| {
+            QuasiAdiabaticLogDerivative::new(&ManyChannels, const_step(dr), boundary())
+                .propagate_to(11.)
+                .sol
+                .0
+                .clone()
+        };
         let airy = |dr| {
             AiryLogDerivative::new(&ManyChannels, LinearRefStepStrat::Fixed { dr }, boundary())
                 .propagate_to(11.)
@@ -719,6 +725,7 @@ mod tests {
         for (method, value, tolerance) in [
             ("Johnson", johnson(5e-3), 5e-8),
             ("Manolopoulos", manolopoulos(5e-3), 5e-9),
+            ("QuasiAdiabatic", quasi_adiabatic(5e-3), 5e-9),
             ("Airy", airy(5e-3), 2e-7),
         ] {
             assert_approx_eq!((&value - value.transpose()).norm_max() / scale, 0., 1e-14, "{method}");
@@ -731,7 +738,7 @@ mod tests {
     /// For the power laws with a small `dr_min` it must stay below the error of the method.
     ///
     /// Regression: the imbeddings `~1 / dr` cancelled in each step, which lost `~ε / dr`, and were
-    /// NaN at `W = 0` for Manolopoulos.
+    /// NaN at `W = 0` for Manolopoulos and the quasi-adiabatic method.
     #[test]
     fn test_short_steps() {
         // psi = r - r_0, with r_0 not at the end of a step, where the log-derivative is infinite
@@ -747,14 +754,18 @@ mod tests {
             })
         };
 
+        let const_ref_methods: [fn(ConstRefStepStrat) -> Method; 3] =
+            [Method::Johnson, Method::Manolopoulos, Method::QuasiAdiabatic];
+
         for dr in [1e-2, 1e-3] {
-            let const_ref_step = ConstRefStepStrat::Fixed { dr };
+            let step = ConstRefStepStrat::Fixed { dr };
             let airy = Method::Airy(LinearRefStepStrat::Fixed { dr });
 
             // the reconstruction error is relative to the WKB amplitude, infinite for `W = 0`
             let tolerances = (1e-11, 1e-11);
-            check(&Method::Johnson(const_ref_step.clone()), zero_w().into(), tolerances);
-            check(&Method::Manolopoulos(const_ref_step), zero_w().into(), tolerances);
+            for method in const_ref_methods {
+                check(&method(step.clone()), zero_w().into(), tolerances);
+            }
             check(&airy, zero_w().into(), tolerances);
             check(&airy, linear(), tolerances);
         }
@@ -764,8 +775,9 @@ mod tests {
             dr_max: 0.01,
             wave_ratio: 1000.,
         };
-        check(&Method::Johnson(step.clone()), power_laws(), (1e-9, 1e-9));
-        check(&Method::Manolopoulos(step), power_laws(), (1e-9, 1e-9));
+        for method in const_ref_methods {
+            check(&method(step.clone()), power_laws(), (1e-9, 1e-9));
+        }
     }
 
     /// Switching the propagator mid-way, as for different short- and long-range methods: the new

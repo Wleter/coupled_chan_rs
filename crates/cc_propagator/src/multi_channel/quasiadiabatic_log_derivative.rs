@@ -2,14 +2,17 @@ use std::f64::consts::PI;
 
 use crate::multi_channel::diabatic_log_derivative::{
     diag_mat_mul_inplace,
+    identity_plus_scaled,
     mat_diag_add_inplace,
     mat_diag_mul_inplace,
     mat_diag_sub_inplace,
+    symmetric_matmul,
 };
 use crate::multi_channel::{
     Matrix,
     WMatrix,
 };
+use crate::single_channel::imbedding::ReducedImbeddings;
 use crate::step_strategy::ConstRefStepStrat;
 use crate::{
     Boundary,
@@ -204,7 +207,19 @@ impl<'a, W: WMatrix<f64>> WithConnectionWatcher<'a, Matrix> for QuasiAdiabaticLo
     }
 }
 
-/// https://doi.org/10.1016/0010-4655(94)90200-3
+/// Step `dr` from `r_a` to `r_b` in the eigenbasis of `W` at its middle, with the eigenvalues as
+/// the reference `W_ref` (<https://doi.org/10.1016/0010-4655(94)90200-3>).
+///
+/// The difference from the reference vanishes at the middle and enters by the Simpson rule, with
+/// weights `dr / 6` at the ends. The imbeddings are `~1 / dr`, which cancels in the new
+/// log-derivative and would lose `~ε / dr` to rounding, so the step is written without it. With the
+/// reduced imbedding `a = y1 - 1/dr` of the reference, the `factor` `f` and `shift` `g` of
+/// [`ReducedImbeddings::factor_and_shift`], and `1` the identity matrix,
+///
+/// ```text
+/// A = a - dr/6 (W_a - W_ref),    S = (1 + dr (Y + A))^-1 (Y + A),
+/// Y_new = g - dr/6 (W_b - W_ref) + f S f,    Psi(r_a) = (1 + dr (Y + A))^-1 f Psi(r_b).
+/// ```
 struct LogDerivativeStep<'a> {
     buffer1: Matrix,
     buffer2: Matrix,
@@ -212,8 +227,10 @@ struct LogDerivativeStep<'a> {
     inverse_buffer: MemBuffer,
     diagonalisation_buffer: MemBuffer,
 
-    y14: Diag<f64>,
-    z22_23_33: Diag<f64>,
+    /// `a`
+    y1: Diag<f64>,
+    factor: Diag<f64>,
+    shift: Diag<f64>,
 
     w_matrix_buffer: Matrix,
     w_ref: Diag<f64>,
@@ -231,8 +248,9 @@ impl LogDerivativeStep<'_> {
             inverse_buffer: get_ldlt_inverse_buffer(size),
             diagonalisation_buffer: get_self_adjoint_evd_buffer(size),
 
-            y14: Diag::zeros(size),
-            z22_23_33: Diag::zeros(size),
+            y1: Diag::zeros(size),
+            factor: Diag::zeros(size),
+            shift: Diag::zeros(size),
 
             w_matrix_buffer: Matrix::zeros(size, size),
             w_ref: Diag::zeros(size),
@@ -245,10 +263,10 @@ impl LogDerivativeStep<'_> {
 
     #[rustfmt::skip]
     fn perform_step(&mut self, sol: &mut Solution<LogDeriv<Matrix>>, r_end: f64, nodes: &mut Nodes, w_matrix: &impl WMatrix<f64>) {
-        let h = sol.dr / 2.0;
+        let dr = sol.dr;
 
         // get w_ref, adiabatic_transf and adiabatic_connection
-        w_matrix.value_inplace(sol.r + h, &mut self.buffer1);
+        w_matrix.value_inplace(sol.r + dr / 2., &mut self.buffer1);
         self_adjoint_evd_inplace(
             self.buffer1.as_ref(),
             self.w_ref.as_mut(),
@@ -265,33 +283,22 @@ impl LogDerivativeStep<'_> {
         );
         self.adiabatic_transf.copy_from(self.buffer2.transpose());
 
-        // calculate imbeddings y14, y23 and z22_23_33 (meaning y2/3 z y2/3, y2 and y3 are the same)
+        // calculate y1, factor and shift of the reduced imbeddings
         {
 	        make_guard!(n);
             let n = self.w_ref.nrows().bind(n);
 
-            let mut y14 = self.y14.as_shape_mut(n);
-            let mut z22_23_33 = self.z22_23_33.as_shape_mut(n);
+            let mut y1 = self.y1.as_shape_mut(n);
+            let mut factor = self.factor.as_shape_mut(n);
+            let mut shift = self.shift.as_shape_mut(n);
 
             let w_ref = self.w_ref.as_shape(n);
 
             for i in n.indices() {
-                let p2 = w_ref[i];
+                let imbeddings = ReducedImbeddings::constant(w_ref[i], dr);
 
-                let (y14_i, y23_i) = if p2 < 0.0 {
-                    (
-                        (-p2).sqrt() / f64::tanh((-p2).sqrt() * h),
-                        (-p2).sqrt() / f64::sinh((-p2).sqrt() * h)
-                    )
-                } else {
-                    (
-                        p2.sqrt() / f64::tan(p2.sqrt() * h),
-                        p2.sqrt() / f64::sin(p2.sqrt() * h)
-                    )
-                };
-
-                y14[i] = y14_i;
-                z22_23_33[i] = y23_i * y23_i / (2. * y14_i);
+                y1[i] = imbeddings.y1;
+                (factor[i], shift[i]) = imbeddings.factor_and_shift(dr);
             }
         }
 
@@ -333,34 +340,38 @@ impl LogDerivativeStep<'_> {
         // buffer1 has W(a) in local basis
 
         mat_diag_sub_inplace(self.buffer1.as_mut(), self.w_ref.as_ref());
-        // buffer1 is -W^1(a) (sign change because of different convention)
-        self.buffer1 *= -h / 3.;
-        mat_diag_add_inplace(self.buffer1.as_mut(), self.y14.as_ref());
-        mat_diag_sub_inplace(self.buffer1.as_mut(), self.z22_23_33.as_ref());
-        // buffer1 is a y_1(a, b)
-
-        zip!(self.buffer1.as_mut(), sol.sol.0.as_ref())
-        .for_each(|unzip!(y1, sol)| {
-            *y1 += sol
+        zip!(sol.sol.0.as_mut(), self.buffer1.as_ref())
+        .for_each(|unzip!(y, w_a)| {
+            *y -= dr / 6. * w_a
         });
-        let mut nodes_new = inverse_ldlt_inplace_nodes(self.buffer1.as_ref(), sol.sol.0.as_mut(), &mut self.inverse_buffer);
-        // sol is now (y + y1(a, b))^-1
+        mat_diag_add_inplace(sol.sol.0.as_mut(), self.y1.as_ref());
+        // sol is now Y + A
 
-        mat_diag_mul_inplace(sol.sol.0.as_mut(), self.z22_23_33.as_ref());
-        // sol is now (y + y1(a, b))^-1 * y_2(a, b)
+        // 1 + dr (Y + A) = dr (Y + y1), with the imbedding y1 = 1/dr + A of the step. The nodes are
+        // the negative eigenvalues of Y + y1 outwards (dr > 0) and the positive ones inwards
+        // (dr < 0), so in both directions the negative eigenvalues of dr (Y + y1).
+        identity_plus_scaled(self.buffer1.as_mut(), dr, sol.sol.0.as_ref());
+        nodes.0 += inverse_ldlt_inplace_nodes(self.buffer1.as_ref(), self.buffer2.as_mut(), &mut self.inverse_buffer);
+        // buffer2 is (1 + dr (Y + A))^-1
+
+        // symmetric, since both factors are functions of Y + A
+        symmetric_matmul(self.buffer1.as_mut(), self.buffer2.as_ref(), sol.sol.0.as_ref(), 1.);
+        // buffer1 is S
+
         if let Some(wave_storage) = &mut self.wave_storage {
+            mat_diag_mul_inplace(self.buffer2.as_mut(), self.factor.as_ref());
             matmul(
-                self.buffer1.as_mut(),
+                sol.sol.0.as_mut(),
                 faer::Accum::Replace,
                 self.adiabatic_transf.as_ref().transpose(),
-                sol.sol.0.as_ref(),
+                self.buffer2.as_ref(),
                 1.0,
                 faer::Par::Seq
             );
             matmul(
                 self.buffer2.as_mut(),
                 faer::Accum::Replace,
-                self.buffer1.as_ref(),
+                sol.sol.0.as_ref(),
                 self.adiabatic_transf.as_ref(),
                 1.0,
                 faer::Par::Seq
@@ -368,8 +379,12 @@ impl LogDerivativeStep<'_> {
 
             wave_storage.connection_at(r_end, &self.buffer2)
         }
-        diag_mat_mul_inplace(self.z22_23_33.as_ref(), sol.sol.0.as_mut());
-        // sol is now y_3(a, b) * (y + y1(a, b))^-1 * y_2(a, b)
+
+        sol.sol.0.copy_from(&self.buffer1);
+        mat_diag_mul_inplace(sol.sol.0.as_mut(), self.factor.as_ref());
+        diag_mat_mul_inplace(self.factor.as_ref(), sol.sol.0.as_mut());
+        mat_diag_add_inplace(sol.sol.0.as_mut(), self.shift.as_ref());
+        // sol is now g + f S f
 
         w_matrix.value_inplace(r_end, &mut self.w_matrix_buffer);
         // transform W(b) to local basis
@@ -392,23 +407,11 @@ impl LogDerivativeStep<'_> {
         // buffer1 has W(b) in local basis
 
         mat_diag_sub_inplace(self.buffer1.as_mut(), self.w_ref.as_ref());
-        // buffer1 is -W^1(b) (sign change because of different convention)
-        self.buffer1 *= -h / 3.;
-        mat_diag_add_inplace(self.buffer1.as_mut(), self.y14.as_ref());
-        mat_diag_sub_inplace(self.buffer1.as_mut(), self.z22_23_33.as_ref());
-        // buffer1 is a y_4(a, b)
-
         zip!(sol.sol.0.as_mut(), self.buffer1.as_ref())
-        .for_each(|unzip!(y, y4)| {
-            *y = y4 - *y
+        .for_each(|unzip!(y, w_b)| {
+            *y -= dr / 6. * w_b
         });
-        // sol is y(b) in local basis
-
-        let dim = w_matrix.size();
-        if sol.dr < 0. {
-            nodes_new = dim as u64 - nodes_new
-        }
-        nodes.0 += nodes_new;
+        // sol is Y_new in local basis
 
         sol.r = r_end;
     }
