@@ -1,4 +1,4 @@
-<!-- synced: 2845dc1 -->
+<!-- synced: 8f39a62 -->
 # cc_propagator
 
 Radial propagators for the single- and multi-channel Schrödinger equation. Each propagator holds
@@ -12,7 +12,7 @@ connection matrices to a watcher (for wavefunction reconstruction).
 (`multi_channel`), `cc_calculations` (through `coupled_chan` re-exports)
 
 Features: `single_channel` (default), `multi_channel` (faer; enables `single_channel`, since
-`multi_channel::airy` uses `single_channel::airy::get_imbeddings`).
+`multi_channel::airy` uses `single_channel::imbedding`).
 
 ## Files
 
@@ -59,6 +59,17 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 - `w_derivatives`, `taylor_solution` (`pub(crate)`, generic over `f64`/`Matrix`) — Taylor start
   values from the boundary; shared with the multi-channel Numerov.
 
+### `src/single_channel/imbedding.rs` (`pub(crate)`)
+- `ReducedImbeddings` — `y1`, `y23`, `y4` less `1/dr`; `constant(w, dr)`, `linear(w, w', dr)`
+  (series for `|W| dr² < 1`, otherwise closed forms / `get_imbeddings`), `step(y, dr)` without the
+  `1/dr` cancellation, returning an `ImbeddingStep`. Used by both single-channel log-derivative
+  propagators; the multi-channel ones still use the full imbeddings (PROP-2).
+- `get_imbeddings(w_ref, w_deriv_ref, dr)` — full Airy imbeddings `y1`, `y23`, `y4`
+  (doi:10.1063/1.4891809), with the asymptotic expansions they use; shared with the multi-channel
+  Airy propagator.
+- `reference_nodes(w_ref, w_deriv_ref, dr, y23)` — zeros of the reference solution within a step,
+  for the node count of long steps; shared with the multi-channel Airy propagator.
+
 ### `src/single_channel/log_derivative.rs`
 - `LogDerivative` — Manolopoulos-style log-derivative, constant reference at the half step;
   counts nodes.
@@ -66,10 +77,6 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 ### `src/single_channel/airy.rs`
 - `AiryLogDerivative` — Airy (linear-reference) log-derivative with `LinearRefStepStrat`; counts
   nodes.
-- `get_imbeddings(w_ref, w_deriv_ref, dr)` (`pub(crate)`) — Airy imbeddings `y1`, `y23`, `y4`
-  (doi:10.1063/1.4891809); shared with the multi-channel Airy propagator.
-- `reference_nodes(w_ref, w_deriv_ref, dr, y23)` (`pub(crate)`) — zeros of the reference solution
-  within a step, for the node count of long steps; shared with the multi-channel Airy propagator.
 
 ### `src/multi_channel.rs` (feature `multi_channel`)
 - `Matrix = Mat<f64>` — matrix type of all multi-channel propagators.
