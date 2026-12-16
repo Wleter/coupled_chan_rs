@@ -88,6 +88,7 @@ impl<'a, W: WFunction> AiryLogDerivative<'a, W> {
         } else {
             (inversion_term >= 0.) as u64
         };
+        self.nodes.0 += reference_nodes(w_ref, w_deriv_ref, h, imbeddings.y23);
 
         let dr_mid = (self.dr_prev + h) / 2.;
         let w_dderiv_estimate = 2. / (dr_mid * dr_mid) * (w_ref - self.w_ref_prev - w_deriv_ref * dr_mid).abs();
@@ -236,6 +237,39 @@ pub(crate) fn get_imbeddings(w_ref: f64, mut w_deriv_ref: f64, dr: f64) -> Imbed
             }
         }
     }
+}
+
+/// Returns the number of zeros within the step `dr` of the reference solution that vanishes at its
+/// start, for the linear reference `w_ref + w_deriv_ref (r - r_mid)` and its imbedding `y23`.
+///
+/// The propagated solution has this many nodes in the step, plus one if `y + y1 < 0` (`>= 0` for
+/// inward steps). The number is nonzero only for steps longer than half a local wavelength.
+///
+/// It is `floor(phase / PI)` for the phase accumulated over the step. `y23 dr` changes sign at
+/// each zero, which gives the parity of the number. The WKB phase `∫ sqrt(W) dr` over the
+/// classically allowed part of the step then only has to select among numbers of that parity; it
+/// differs from the phase of the Airy functions by at most `PI / 4`, also across a turning point.
+pub(crate) fn reference_nodes(w_ref: f64, w_deriv_ref: f64, dr: f64, y23: f64) -> u64 {
+    let w_change = w_deriv_ref.abs() * dr.abs() / 2.;
+    let w_max = w_ref + w_change;
+    let w_min = w_ref - w_change;
+
+    let phase = if w_max <= 0. {
+        0.
+    } else if w_min > 0. {
+        let (k_max, k_min) = (w_max.sqrt(), w_min.sqrt());
+
+        2. / 3. * dr.abs() * (w_max + k_max * k_min + w_min) / (k_max + k_min)
+    } else {
+        let allowed = dr.abs() * w_max / (w_max - w_min);
+
+        2. / 3. * allowed * w_max.sqrt()
+    };
+
+    let parity = if y23 * dr < 0. { 1. } else { 0. };
+    let pairs = ((phase / PI - 0.5 - parity) / 2.).round().max(0.);
+
+    (parity + 2. * pairs) as u64
 }
 
 /// Calculates X = [Ai(x)*Bi(x+delta)-Ai(x+delta)*BI(x)] using asymptotic expansion in x,

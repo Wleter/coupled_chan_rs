@@ -11,6 +11,7 @@ use crate::single_channel::airy::{
     FRAC_1_SQRT_3,
     SQRT_3,
     get_imbeddings,
+    reference_nodes,
 };
 use crate::step_strategy::LinearRefStepStrat;
 use crate::{
@@ -225,6 +226,7 @@ impl AiryLogDerivativeStep<'_> {
         self.get_w_ref_local(sol.r, self.dr_next, sol.dr, w_matrix);
 
         // calculate imbeddings y1, y23, y4
+        let mut nodes_ref = 0;
         {
 	        make_guard!(n);
             let n = self.w_ref.nrows().bind(n);
@@ -242,6 +244,7 @@ impl AiryLogDerivativeStep<'_> {
                 y1[i] = imbeddings.y1;
                 y23[i] = imbeddings.y23;
                 y4[i] = imbeddings.y4;
+                nodes_ref += reference_nodes(w_ref[i], w_deriv_ref[i], h, imbeddings.y23);
             }
         }
 
@@ -303,7 +306,7 @@ impl AiryLogDerivativeStep<'_> {
         if h < 0. {
             nodes_new = dim as u64 - nodes_new
         }
-        nodes.0 += nodes_new;
+        nodes.0 += nodes_new + nodes_ref;
 
         sol.dr = h;
         sol.r += sol.dr;

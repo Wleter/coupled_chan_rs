@@ -178,9 +178,8 @@ mod tests {
         }
     }
 
-    // as in the single-channel tests, except that `dr_max` keeps the steps shorter than half a
-    // wavelength in the linear case, as the node count misses further zeros within a step (see
-    // the single-channel `test_airy_node_count_long_steps`)
+    // as in the single-channel tests, except for `dr_max`: steps of up to 1 give an error of 2e-8
+    // for the free waves with a closed channel
     fn linear_ref_step() -> LinearRefStepStrat {
         LinearRefStepStrat::ErrorEstimated {
             tolerance: 1e-7,
@@ -541,6 +540,29 @@ mod tests {
         assert_eq!(airy.step().dr, 1.);
 
         assert_approx_eq!(log_deriv_error(&channels, airy.propagate_to(1.5)), 0., 1e-9);
+    }
+
+    /// The Airy propagator is exact for a linear `W` at any step size, so the node count, summed
+    /// over the channels, must not depend on it, including steps longer than half a wavelength.
+    ///
+    /// Regression: each step added at most one node per channel.
+    #[test]
+    fn test_airy_node_count_long_steps() {
+        let channels = Rotated([AnalyticChannel::linear(1., 0.), AnalyticChannel::linear(2., 0.5)]);
+
+        for (r_start, r_end) in [(-6., 1.5), (1.5, -6.)] {
+            for dr in [0.5, 1.5, 2.5, 7.5] {
+                let step = LinearRefStepStrat::Fixed { dr };
+                let mut airy = AiryLogDerivative::new(&channels, step, channels.boundary(r_start, r_end));
+                airy.propagate_to(r_end);
+
+                assert_eq!(
+                    airy.nodes(),
+                    channels.zeros(r_start, r_end),
+                    "{r_start} -> {r_end}, dr = {dr}"
+                );
+            }
+        }
     }
 
     /// Switching the propagator mid-way, as for different short- and long-range methods: the new

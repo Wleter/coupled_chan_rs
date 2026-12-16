@@ -354,25 +354,44 @@ mod tests {
     }
 
     /// The Airy propagator is exact for a linear `W` at any step size, so the node count must not
-    /// depend on it; `Ai` has three zeros in `[-6, 1.5]`.
+    /// depend on it, including steps longer than half a wavelength. The sweep of start points moves
+    /// the nodes relative to the ends of the steps; its radii and steps are exact in binary, so the
+    /// propagation ends exactly at the target.
+    ///
+    /// Regression: each step added at most one node, so 3 zeros of `Ai` within a single step of 7.5
+    /// were counted as 0.
     #[test]
-    #[ignore = "todo: the node count adds at most one node per step"]
     fn test_airy_node_count_long_steps() {
-        let channel = AnalyticChannel::linear(1., 0.);
+        let cases = [
+            // across the turning point, with `W' < 0` and `W' > 0`
+            (AnalyticChannel::linear(1., 0.), -6., 1.5),
+            (AnalyticChannel::linear(-1., 0.), -1.5, 6.),
+            // asymptotic branch of `get_imbeddings`, up to 19 zeros in a step
+            (AnalyticChannel::linear(1., 0.), -40., -30.),
+            // constant `W`
+            (AnalyticChannel::free(1.3, 0, 0.6), 2., 12.),
+        ];
 
-        for (r_start, r_end) in [(-6., 1.5), (1.5, -6.)] {
-            for dr in [0.5, 1.5, 2.5, 7.5] {
-                let (value, derivative) = (channel.wave)(r_start);
-                let boundary = Boundary {
-                    r_start,
-                    direction: direction(r_start, r_end),
-                    value,
-                    derivative,
-                };
-                let mut airy = AiryLogDerivative::new(&channel, LinearRefStepStrat::Fixed { dr }, boundary);
-                airy.propagate_to(r_end);
+        for (i, (channel, r_a, r_b)) in cases.iter().enumerate() {
+            for shift in (0..16).map(|j| j as f64 / 16.) {
+                let (r_a, r_b) = (r_a + shift, *r_b);
 
-                assert_eq!(airy.nodes(), Nodes(3), "{r_start} -> {r_end}, dr = {dr}");
+                for (r_start, r_end) in [(r_a, r_b), (r_b, r_a)] {
+                    for dr in [0.5, 1.5, 2.5, 10.] {
+                        let (value, derivative) = (channel.wave)(r_start);
+                        let boundary = Boundary {
+                            r_start,
+                            direction: direction(r_start, r_end),
+                            value,
+                            derivative,
+                        };
+                        let mut airy = AiryLogDerivative::new(channel, LinearRefStepStrat::Fixed { dr }, boundary);
+                        airy.propagate_to(r_end);
+
+                        let expected = Nodes(channel.zeros(r_start, r_end));
+                        assert_eq!(airy.nodes(), expected, "case {i}, {r_start} -> {r_end}, dr = {dr}");
+                    }
+                }
             }
         }
     }
