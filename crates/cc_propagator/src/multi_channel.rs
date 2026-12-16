@@ -112,9 +112,15 @@ mod tests {
     };
     use crate::test_utils::{
         AnalyticChannel,
+        const_ref_grid,
         direction,
+        linear_ref_grid,
+        max_error,
+        print_accuracy_header,
+        print_accuracy_row,
         rotate_diag,
         rotation,
+        start_sweep,
     };
     use crate::{
         Boundary,
@@ -158,13 +164,13 @@ mod tests {
         }
     }
 
-    #[derive(Clone, Copy, Debug)]
+    #[derive(Clone, Debug)]
     enum Method {
-        Numerov,
-        Johnson,
-        Manolopoulos,
-        QuasiAdiabatic,
-        Airy,
+        Numerov(ConstRefStepStrat),
+        Johnson(ConstRefStepStrat),
+        Manolopoulos(ConstRefStepStrat),
+        QuasiAdiabatic(ConstRefStepStrat),
+        Airy(LinearRefStepStrat),
     }
 
     // Each step loses ~`ε / (dr |psi' / psi|)` to rounding, so `dr_min` is not smaller than
@@ -193,36 +199,35 @@ mod tests {
     /// `storage`. Returns the error of the end solution (see [`log_deriv_error`] and
     /// [`numerov_error`]) and the node count, which Numerov does not keep.
     fn propagate(
-        method: Method,
+        method: &Method,
         channels: &Rotated,
         r_start: f64,
         r_end: f64,
         storage: &mut WaveStorage<Matrix>,
     ) -> (f64, Option<Nodes>) {
         let boundary = channels.boundary(r_start, r_end);
-        let step = const_ref_step();
 
         match method {
-            Method::Numerov => {
-                let mut numerov = RatioNumerov::new(channels, step, boundary);
+            Method::Numerov(step) => {
+                let mut numerov = RatioNumerov::new(channels, step.clone(), boundary);
                 numerov.insert_watcher(storage);
 
                 (numerov_error(channels, numerov.propagate_to(r_end)), None)
             }
-            Method::Johnson => {
-                let propagator = JohnsonLogDerivative::new(channels, step, boundary);
+            Method::Johnson(step) => {
+                let propagator = JohnsonLogDerivative::new(channels, step.clone(), boundary);
                 propagate_log_deriv(channels, propagator, storage, r_end)
             }
-            Method::Manolopoulos => {
-                let propagator = ManolopoulosLogDerivative::new(channels, step, boundary);
+            Method::Manolopoulos(step) => {
+                let propagator = ManolopoulosLogDerivative::new(channels, step.clone(), boundary);
                 propagate_log_deriv(channels, propagator, storage, r_end)
             }
-            Method::QuasiAdiabatic => {
-                let propagator = QuasiAdiabaticLogDerivative::new(channels, step, boundary);
+            Method::QuasiAdiabatic(step) => {
+                let propagator = QuasiAdiabaticLogDerivative::new(channels, step.clone(), boundary);
                 propagate_log_deriv(channels, propagator, storage, r_end)
             }
-            Method::Airy => {
-                let propagator = AiryLogDerivative::new(channels, linear_ref_step(), boundary);
+            Method::Airy(step) => {
+                let propagator = AiryLogDerivative::new(channels, step.clone(), boundary);
                 propagate_log_deriv(channels, propagator, storage, r_end)
             }
         }
@@ -276,14 +281,14 @@ mod tests {
         let value = u.transpose() * value * &u;
         let off_diagonal_scale = scales[0].max(scales[1]);
 
-        [
+        let errors = [
             (value[(0, 0)] - expected[0]) / scales[0],
             (value[(1, 1)] - expected[1]) / scales[1],
             value[(0, 1)] / off_diagonal_scale,
             value[(1, 0)] / off_diagonal_scale,
-        ]
-        .into_iter()
-        .fold(0., |max, error| f64::max(max, error.abs()))
+        ];
+
+        max_error(errors.map(f64::abs))
     }
 
     /// Returns the largest error of the eigenchannel solutions `U e_i psi_i` reconstructed from
@@ -295,7 +300,7 @@ mod tests {
     /// propagation, only the other channel is reconstructed, from the end of the propagation.
     fn reconstruction_error(storage: &WaveStorage<Matrix>, channels: &Rotated, closed: [bool; 2]) -> f64 {
         let u = rotation();
-        let mut error: f64 = 0.;
+        let mut error = 0.;
         let directions: &[bool] = if closed.contains(&true) { &[true] } else { &[true, false] };
 
         for (i, channel) in channels.0.iter().enumerate().filter(|&(i, _)| !closed[i]) {
@@ -313,9 +318,11 @@ mod tests {
                     let value = u.transpose() * Col::from_fn(2, |j| value[j]);
                     let amplitude = channel.amplitude(r);
 
-                    error = error
-                        .max((value[i] - (channel.wave)(r).0).abs() / amplitude)
-                        .max(value[1 - i].abs() / amplitude);
+                    error = max_error([
+                        error,
+                        (value[i] - (channel.wave)(r).0).abs() / amplitude,
+                        value[1 - i].abs() / amplitude,
+                    ]);
                 }
             }
         }
@@ -323,78 +330,96 @@ mod tests {
         error
     }
 
-    /// Propagates the exact solution of `channels` from `r_start` to `r_end` and compares the end
-    /// solution, the reconstructed wavefunction and the node count with the exact ones.
-    fn check(
-        method: Method,
-        channels: &Rotated,
-        (r_start, r_end): (f64, f64),
-        (tolerance, wave_tolerance): (f64, f64),
-        label: &str,
-    ) {
-        let label = format!("{method:?}, {label}, {r_start} -> {r_end}");
+    /// Propagates the exact solution of `channels` from `r_start` to `r_end`. Returns the errors of
+    /// the end solution and of the reconstructed wavefunction, and the node count.
+    fn propagation_errors(method: &Method, channels: &Rotated, r_start: f64, r_end: f64) -> ((f64, f64), Option<Nodes>) {
         let mut storage = WaveStorage::default();
         let (error, nodes) = propagate(method, channels, r_start, r_end, &mut storage);
-
         let closed = channels.0.each_ref().map(|c| (c.w)(r_start) < 0. && (c.w)(r_end) < 0.);
-        assert_approx_eq!(error, 0., tolerance, "{label}");
-        assert_approx_eq!(
-            reconstruction_error(&storage, channels, closed),
-            0.,
-            wave_tolerance,
-            "{label}"
-        );
-        if let Some(nodes) = nodes {
-            assert_eq!(nodes, channels.zeros(r_start, r_end), "{label}");
-        }
+
+        ((error, reconstruction_error(&storage, channels, closed)), nodes)
+    }
+
+    /// Channels propagated from the first to the second radius of `range`. The direction is fixed,
+    /// since a closed channel has to grow in it.
+    struct Case {
+        label: String,
+        channels: Rotated,
+        range: (f64, f64),
     }
 
     /// `W_1 = -(r - 7)` and `W_2 = -2 (r - 7.5)` (Airy functions); both channels cross their
     /// turning points, at different `r`.
-    fn check_linear(method: Method, tolerances: (f64, f64)) {
-        let channels = Rotated([AnalyticChannel::linear(1., 7.), AnalyticChannel::linear(2., 7.5)]);
-
-        for range in [(1., 8.5), (8.5, 1.)] {
-            check(method, &channels, range, tolerances, "linear");
-        }
+    fn linear() -> Vec<Case> {
+        [(1., 8.5), (8.5, 1.)]
+            .into_iter()
+            .map(|range| Case {
+                label: "linear".to_string(),
+                channels: Rotated([AnalyticChannel::linear(1., 7.), AnalyticChannel::linear(2., 7.5)]),
+                range,
+            })
+            .collect()
     }
 
     /// Free waves with different `k`, `l` and phases, and free waves with a closed channel, which
     /// grows from 1 at the start in the direction of propagation.
-    fn check_free_waves(method: Method, tolerances: (f64, f64)) {
-        let open = || [AnalyticChannel::free(1.3, 0, 0.6), AnalyticChannel::free(0.7, 2, 2.)];
-        let with_closed = |sign: f64, r_start: f64| {
-            [
-                [AnalyticChannel::free(1.3, 1, 0.), AnalyticChannel::closed(2. * sign, r_start)],
-                [
-                    AnalyticChannel::free(0.9, 3, PI / 2.),
-                    AnalyticChannel::closed(0.5 * sign, r_start),
-                ],
-            ]
-        };
+    fn free_waves() -> Vec<Case> {
+        let mut cases = vec![];
+        for (range, sign) in [((2., 40.), 1.), ((40., 2.), -1.)] {
+            let pairs = [
+                (
+                    "open",
+                    [AnalyticChannel::free(1.3, 0, 0.6), AnalyticChannel::free(0.7, 2, 2.)],
+                ),
+                (
+                    "closed pair 0",
+                    [AnalyticChannel::free(1.3, 1, 0.), AnalyticChannel::closed(2. * sign, range.0)],
+                ),
+                (
+                    "closed pair 1",
+                    [
+                        AnalyticChannel::free(0.9, 3, PI / 2.),
+                        AnalyticChannel::closed(0.5 * sign, range.0),
+                    ],
+                ),
+            ];
 
-        for ((r_start, r_end), sign) in [((2., 40.), 1.), ((40., 2.), -1.)] {
-            check(method, &Rotated(open()), (r_start, r_end), tolerances, "open");
-
-            for (i, pair) in with_closed(sign, r_start).into_iter().enumerate() {
-                check(
-                    method,
-                    &Rotated(pair),
-                    (r_start, r_end),
-                    tolerances,
-                    &format!("closed pair {i}"),
-                );
-            }
+            cases.extend(pairs.map(|(label, pair)| Case {
+                label: label.to_string(),
+                channels: Rotated(pair),
+                range,
+            }));
         }
+
+        cases
     }
 
     /// Zero-energy s-waves in `1/r^4` and `1/r^6` with a common hard wall at `r0 = 0.25`; the
     /// reconstruction covers the whole range from the wall region to the long range.
-    fn check_power_laws(method: Method, tolerances: (f64, f64)) {
-        let channels = Rotated([AnalyticChannel::power_law(4, 0.25), AnalyticChannel::power_law(6, 0.25)]);
+    fn power_laws() -> Vec<Case> {
+        [(0.275, 30.), (30., 0.275)]
+            .into_iter()
+            .map(|range| Case {
+                label: "power laws".to_string(),
+                channels: Rotated([AnalyticChannel::power_law(4, 0.25), AnalyticChannel::power_law(6, 0.25)]),
+                range,
+            })
+            .collect()
+    }
 
-        for range in [(0.275, 30.), (30., 0.275)] {
-            check(method, &channels, range, tolerances, "power laws");
+    /// Compares the end solution, the reconstructed wavefunction and the node count of each case
+    /// with the exact ones.
+    fn check(method: &Method, cases: Vec<Case>, (tolerance, wave_tolerance): (f64, f64)) {
+        for Case { label, channels, range } in &cases {
+            let (r_start, r_end) = *range;
+            let label = format!("{method:?}, {label}, {r_start} -> {r_end}");
+            let ((error, wave_error), nodes) = propagation_errors(method, channels, r_start, r_end);
+
+            assert_approx_eq!(error, 0., tolerance, "{label}");
+            assert_approx_eq!(wave_error, 0., wave_tolerance, "{label}");
+            if let Some(nodes) = nodes {
+                assert_eq!(nodes, channels.zeros(r_start, r_end), "{label}");
+            }
         }
     }
 
@@ -402,39 +427,81 @@ mod tests {
 
     #[test]
     fn test_analytic_numerov() {
-        check_linear(Method::Numerov, (2e-6, 2e-5));
-        check_free_waves(Method::Numerov, (1e-5, 5e-5));
-        check_power_laws(Method::Numerov, (2e-6, 2e-5));
+        let method = Method::Numerov(const_ref_step());
+
+        check(&method, linear(), (2e-6, 2e-5));
+        check(&method, free_waves(), (1e-5, 5e-5));
+        check(&method, power_laws(), (2e-6, 2e-5));
     }
 
     #[test]
     fn test_analytic_johnson() {
-        check_linear(Method::Johnson, (1e-5, 5e-6));
-        check_free_waves(Method::Johnson, (3e-5, 3e-5));
-        check_power_laws(Method::Johnson, (1e-5, 1e-5));
+        let method = Method::Johnson(const_ref_step());
+
+        check(&method, linear(), (1e-5, 5e-6));
+        check(&method, free_waves(), (3e-5, 3e-5));
+        check(&method, power_laws(), (1e-5, 1e-5));
     }
 
     #[test]
     fn test_analytic_manolopoulos() {
-        check_linear(Method::Manolopoulos, (2e-5, 1e-5));
-        check_free_waves(Method::Manolopoulos, (3e-5, 3e-5));
-        check_power_laws(Method::Manolopoulos, (1e-5, 1e-5));
+        let method = Method::Manolopoulos(const_ref_step());
+
+        check(&method, linear(), (2e-5, 1e-5));
+        check(&method, free_waves(), (3e-5, 3e-5));
+        check(&method, power_laws(), (1e-5, 1e-5));
     }
 
     #[test]
     fn test_analytic_quasi_adiabatic() {
-        check_linear(Method::QuasiAdiabatic, (5e-6, 5e-6));
+        let method = Method::QuasiAdiabatic(const_ref_step());
+
+        check(&method, linear(), (5e-6, 5e-6));
         // the last pair has an exact crossing of the eigenvalues of `W` at r = 3.4, where the
         // eigenvectors are ill-conditioned (3e-5; 1e-8 with 10 times smaller steps)
-        check_free_waves(Method::QuasiAdiabatic, (1e-4, 1e-4));
-        check_power_laws(Method::QuasiAdiabatic, (1e-5, 1e-5));
+        check(&method, free_waves(), (1e-4, 1e-4));
+        check(&method, power_laws(), (1e-5, 1e-5));
     }
 
     #[test]
     fn test_analytic_airy() {
-        check_linear(Method::Airy, (5e-12, 5e-12));
-        check_free_waves(Method::Airy, (1e-8, 1e-8));
-        check_power_laws(Method::Airy, (5e-8, 5e-8));
+        let method = Method::Airy(linear_ref_step());
+
+        check(&method, linear(), (5e-12, 5e-12));
+        check(&method, free_waves(), (1e-8, 1e-8));
+        check(&method, power_laws(), (5e-8, 5e-8));
+    }
+
+    /// As the single-channel `accuracy_table`, for the coupled propagators.
+    #[test]
+    #[ignore = "prints a table; run in release mode with `accuracy_table -- --ignored --nocapture --test-threads=1`"]
+    fn accuracy_table() {
+        let const_ref_methods: [fn(ConstRefStepStrat) -> Method; 4] =
+            [Method::Numerov, Method::Johnson, Method::Manolopoulos, Method::QuasiAdiabatic];
+        let methods: Vec<Method> = const_ref_methods
+            .into_iter()
+            .flat_map(|method| const_ref_grid().into_iter().map(method))
+            .chain(linear_ref_grid(0.5).into_iter().map(Method::Airy))
+            .collect();
+
+        for (title, cases) in [
+            ("linear", linear()),
+            ("free waves", free_waves()),
+            ("power laws", power_laws()),
+        ] {
+            print_accuracy_header(&format!("multi channel, {title}"));
+
+            for method in &methods {
+                let mut errors = vec![];
+                for case in &cases {
+                    let (r_start, r_end) = case.range;
+                    errors.extend(
+                        start_sweep(r_start).map(|r_start| propagation_errors(method, &case.channels, r_start, r_end).0),
+                    );
+                }
+                print_accuracy_row(&format!("{method:?}"), errors);
+            }
+        }
     }
 
     /// The Numerov step doubles from `dr_min` until doubling would exceed
@@ -528,10 +595,17 @@ mod tests {
     fn test_propagate_to_small_radius() {
         let channels = Rotated([AnalyticChannel::free(1.3, 0, 0.6), AnalyticChannel::free(0.7, 0, 2.)]);
 
-        for method in [Method::Johnson, Method::Manolopoulos, Method::QuasiAdiabatic, Method::Airy] {
+        let methods = [
+            Method::Johnson(const_ref_step()),
+            Method::Manolopoulos(const_ref_step()),
+            Method::QuasiAdiabatic(const_ref_step()),
+            Method::Airy(linear_ref_step()),
+        ];
+
+        for method in methods {
             for r_end in (1..=40).map(|i| 1e-3 * i as f64) {
                 let mut storage = WaveStorage::default();
-                let (error, nodes) = propagate(method, &channels, 2., r_end, &mut storage);
+                let (error, nodes) = propagate(&method, &channels, 2., r_end, &mut storage);
 
                 assert_approx_eq!(error, 0., 1e-5, "{method:?}, r_end = {r_end}");
                 let shortest = storage.rs.windows(2).map(|r| r[0] - r[1]).fold(f64::INFINITY, f64::min);
@@ -598,9 +672,9 @@ mod tests {
         let solution = first.propagate_to(r_switch).clone();
         let nodes = first.nodes();
 
-        let continued: [(Method, Box<dyn LogDerivativePropagator>); 4] = [
+        let continued: [(&str, Box<dyn LogDerivativePropagator>); 4] = [
             (
-                Method::Johnson,
+                "Johnson",
                 Box::new(JohnsonLogDerivative::from_log_derivative(
                     &channels,
                     const_ref_step(),
@@ -609,7 +683,7 @@ mod tests {
                 )),
             ),
             (
-                Method::Manolopoulos,
+                "Manolopoulos",
                 Box::new(ManolopoulosLogDerivative::from_log_derivative(
                     &channels,
                     const_ref_step(),
@@ -618,7 +692,7 @@ mod tests {
                 )),
             ),
             (
-                Method::QuasiAdiabatic,
+                "QuasiAdiabatic",
                 Box::new(QuasiAdiabaticLogDerivative::from_log_derivative(
                     &channels,
                     const_ref_step(),
@@ -627,7 +701,7 @@ mod tests {
                 )),
             ),
             (
-                Method::Airy,
+                "Airy",
                 Box::new(AiryLogDerivative::from_log_derivative(
                     &channels,
                     linear_ref_step(),
@@ -641,8 +715,8 @@ mod tests {
             let error = log_deriv_error(&channels, propagator.propagate_to(r_end));
 
             // dominated by the first propagator (2e-6)
-            assert_approx_eq!(error, 0., 1e-5, "{method:?}");
-            assert_eq!(propagator.nodes(), channels.zeros(r_start, r_end), "{method:?}");
+            assert_approx_eq!(error, 0., 1e-5, "{method}");
+            assert_eq!(propagator.nodes(), channels.zeros(r_start, r_end), "{method}");
         }
     }
 }

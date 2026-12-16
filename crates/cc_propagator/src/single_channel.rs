@@ -348,7 +348,7 @@ mod tests {
     /// directions and nearby start points, for a grid of step settings. Compare the output of two
     /// commits to see how a change affects the accuracy.
     #[test]
-    #[ignore = "prints a table; run in release mode with `accuracy_table -- --ignored --nocapture`"]
+    #[ignore = "prints a table; run in release mode with `accuracy_table -- --ignored --nocapture --test-threads=1`"]
     fn accuracy_table() {
         let methods: Vec<Method> = const_ref_grid()
             .into_iter()
