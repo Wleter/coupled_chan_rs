@@ -48,8 +48,9 @@ Remove an entry once it is fixed (mention the fix in the change summary).
   and a small `dr_min` costs ~`ε / (dr_min |y|)` per initial step. This is worst when starting
   in the long range, where `|y| ~ 1/r` and `W ~ 0`: inward from `r = 30` in `1/r^4`,
   `dr_min = 1e-6` gives 1e-8 (log-derivative) instead of 2e-11 at `dr_min = 1e-4`. Airy
-  inward from 30: 3e-7 at `dr_min = 1e-4`, 4e-8 at 1e-3. (The Numerov wavefunction error seen
-  there, 1e-5 vs 3e-9, is mostly the doubling bug below; with `f` recomputed it drops to ~2e-7.) Writing the step as the Möbius map
+  inward from 30: 3e-7 at `dr_min = 1e-4`, 4e-8 at 1e-3. The Numerov wavefunction error there
+  (2e-7 for `1/r^4`) does not depend on `dr_min` between 1e-4 and 1e-6. Writing the step as the
+  Möbius map
   `(T22 y + T21) / (T12 y + T11)` of the transfer matrix avoids the 1/h terms, but only helps if
   `T21 ~ h W` is computed without the phase-difference cancellation (e.g. series in `dx` for
   small steps). (found: 1ae06b8)
@@ -65,18 +66,7 @@ Remove an entry once it is fixed (mention the fix in the change summary).
   `quasiadiabatic_log_derivative.rs:295`) eliminate the midpoint through `z^-1 = 2 y14 + ...`
   without counting its negative eigenvalues; `y14 = k cot(k h)` turns negative for `h > λ/4`, so
   for long steps zeros inside a half-sector are missed as well. (found: a64f731)
-- [ ] **cc_propagator** `src/single_channel/numerov.rs:178-179`, `src/multi_channel/numerov.rs:251-254`
-  — Numerov step doubling rescales `f = 1 + dr² W / 12` as `4 f - 3` instead of recomputing it
-  from `W`. Each doubling multiplies the absolute error of `f` by 4, so after doubling from
-  `dr_min` the `dr² W / 12` part of `f` keeps the relative error `~ ε / (dr_min² W / 12)` (1e-3
-  for `dr_min = 1e-6`, `W = 1`), which enters `U = 12 / f - 10` of the next steps. Measured
-  (single channel, `LocalWavelength { dr_max: 1e-2, wave_ratio: 1000 }`, wavefunction error),
-  current vs `f` recomputed as `1 + dr² W(r) / 12` (`w_function_buffer`) and
-  `1 + dr² W(r - dr) / 12` (one extra evaluation): free wave `k = 1.3`, `dr_min = 1e-8`: 7.8e-4
-  vs 6.1e-8; `dr_min = 1e-6`: 4.9e-7 vs 1.1e-9 (`k = 0.3` inwards: 3.6e-6 vs 1.5e-9); `1/r^4`
-  from `r = 20` inwards: 6.4e-6 vs 8.3e-8; equal at `dr_min = 1e-4`. Halving (`f / 4 + 0.75`)
-  does not amplify. Likely the reported doubling/halving instability. (found: a64f731)
-- [ ] **cc_propagator** `src/multi_channel/numerov.rs:204,287-291,308` — possible: the ratio
+- [ ] **cc_propagator** `src/multi_channel/numerov.rs:219,307-311,328` — possible: the ratio
   `R = F(r) F(r - dr)^-1` is inverted with `inverse_ldlt_inplace`, which reads only the lower
   triangle. `R` is symmetric for the discrete Numerov sequence (conserved discrete Wronskian),
   but the Taylor start (`partial_piv_lu`) and the halving/doubling rescalings
@@ -122,7 +112,7 @@ Remove an entry once it is fixed (mention the fix in the change summary).
   tolerance is relative to `k`, so near a threshold (`k → 0`, e.g. zero-energy scattering
   length) `factor = (tolerance k / error)^(1/3) → 0` and steps fall to `dr_min` with the
   round-off cost of the first entry. (found: a64f731)
-- [ ] **cc_propagator** `src/single_channel/numerov.rs:121-123,187`, `src/multi_channel/numerov.rs`
+- [ ] **cc_propagator** `src/single_channel/numerov.rs:114,178,207`, `src/multi_channel/numerov.rs`
   — possible: nothing guards `f = 1 + dr² W / 12 ≤ 0` (`dr² |W| ≥ 12` in a closed channel),
   where `U = 12 / f - 10` diverges or changes sign; `LocalWavelength` clamps the step to
   `dr_min`, which can be too large deep in a repulsive wall (`|W| ~ 1e6` with `dr_min = 1e-2`).
@@ -237,12 +227,10 @@ Remove an entry once it is fixed (mention the fix in the change summary).
   `AiryLogDerivativeStep` is `pub` but internal. The diagonal helpers shared by three
   propagators live in `diabatic_log_derivative.rs`; `multi_channel.rs` would fit better.
   `average_wave_length` in `multi_channel/airy.rs:354` holds a wave vector. (found: 4eeed5f)
-- [ ] **cc_propagator** `src/multi_channel/numerov.rs:36,119,281` — stale comments: "look whether
-  V(r) is evaluated at correct values" (checked: `f` is at `r`, `r - dr`, `r - 2 dr`, `W` at the
-  new point before `perform_step`, the midpoint at `r - dr/2` when halving), "small error here"
-  on `halve_the_step` (see the asymmetry entry), and "prev_sol is (1 - T_n)^-1" where `buffer3`
-  is `f^-1`. `multi_channel/airy.rs:368` stores the previous `w_ref` in `y1` as scratch space.
-  (found: a64f731)
+- [ ] **cc_propagator** `src/multi_channel/numerov.rs:36` — stale comment: "look whether V(r) is
+  evaluated at correct values" (checked: `f` and `W` are at `r`, `r - dr`, `r - 2 dr`, the
+  midpoint at `r - dr/2` when halving). `multi_channel/airy.rs:368` stores the previous `w_ref`
+  in `y1` as scratch space. (found: a64f731)
 - [ ] **coupled_chan** `src/s_matrix.rs:58-156,158-260` — `from_log_deriv` and `from_ratio`
   duplicate the open/closed classification, momenta, reduction of `K` to the open–open block,
   `S` construction and entrance lookup; only the matching functions differ. (found: ee97779)

@@ -1,4 +1,4 @@
-<!-- synced: 1ae06b8 -->
+<!-- synced: a64f731 -->
 # cc_propagator
 
 Radial propagators for the single- and multi-channel Schrödinger equation. Each propagator holds
@@ -72,7 +72,7 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
   (relative to `amplitude`; Numerov's global phase error shows only here) and the node count
   against `zeros`. Steps `LocalWavelength { dr_min: 1e-4, dr_max: 1e-2, wave_ratio: 1000 }`,
   Airy `ErrorEstimated { tolerance: 1e-7, dr_min: 1e-3, dr_max: 1 }`. Also: Numerov step
-  doubling (inward, `dr = -6.4e-4`); Airy every `get_imbeddings` branch with one step
+  doubling from `dr_min = 1e-8` (inward, `dr = -6.5536e-4`, solution and wavefunction); Airy every `get_imbeddings` branch with one step
   (`test_airy_single_step_branches`), fixed steps in both directions (tolerance
   `1e-11 + 1e-13 / dr²`), `ErrorEstimated` growing to `dr_max` for linear `W` (W'' regression);
   fixed-step landing for constant `W` (`test_log_derivative_fixed_steps`); ignored
@@ -85,7 +85,10 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 - `RatioNumerov` — renormalised Numerov (doi:10.1063/1.435384), `ConstRefStepStrat`, step
   halving/doubling; no node count. State: `sol = F(r) / F(r - dr)`, `prev_sol` one step back,
   `F = (1 + dr² W / 12) psi`; the constructor gets `psi(r - dr)`, `psi(r - 2 dr)` from the
-  boundary by `taylor_solution` (evaluates `W` at `r ± dr`, `r ± 2 dr`).
+  boundary by `taylor_solution` (evaluates `W` at `r ± dr`, `r ± 2 dr`). Keeps `W` and `f`
+  at `r`, `r - dr`, `r - 2 dr`; halving/doubling rebuild `f` from the stored `W` (only halving
+  evaluates `W`, at the new midpoint) instead of rescaling `f`, whose `dr² W / 12` part is
+  rounded at small `dr`.
 - `w_derivatives(w, h)`, `taylor_solution(w_derivatives, value, derivative, shifts, mul)`
   (`pub(crate)`, generic over `f64`/`Matrix`) — `W^(0..=4)` by five-point central differences;
   order-12 Taylor series of `psi'' = -W psi` (higher `W` derivatives taken as zero). Shared with
@@ -119,7 +122,7 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
   direction, power laws `1/r^4` + `1/r^6` from 0.275 to 30. Steps `LocalWavelength { dr_min:
   1e-3, dr_max: 0.1, wave_ratio: 100 }` (errors ~1e-5), Airy `dr_max: 0.5` (shorter than half a
   wavelength, see the node-count todo; errors ~1e-8); quasi-adiabatic is worst (3e-5) for a pair
-  with an exact eigenvalue crossing. Also: Numerov step doubling, fixed-step landing
+  with an exact eigenvalue crossing. Also: Numerov step doubling from `dr_min = 1e-8`, fixed-step landing
   (Manolopoulos diagonal / quasi-adiabatic coupled constant `W`), Airy W'' regression,
   `test_from_log_derivative` (Manolopoulos to 15, then each log-derivative propagator via
   `from_log_derivative` to 40, checking solution and node count).
@@ -127,7 +130,8 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 ### `src/multi_channel/numerov.rs`
 - `RatioNumerov` — matrix renormalised Numerov (doi:10.1063/1.436421) with halving/doubling;
   no node count. Not used outside the crate. Start as in single channel (`sol = F(r) F(r -
-  dr)^-1`, Taylor start on matrices).
+  dr)^-1`, Taylor start on matrices) and the same stored `W`/`f` scheme, with matrix swaps
+  instead of allocations.
 
 ### `src/multi_channel/diabatic_log_derivative.rs`
 - `DiabaticLogDerivative<'a, R, W>` — log-derivative in the diabatic basis, reference chosen by
