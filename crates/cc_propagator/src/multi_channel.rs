@@ -173,7 +173,7 @@ mod tests {
         Airy(LinearRefStepStrat),
     }
 
-    // Each step of these methods loses ~`ε / (dr |psi' / psi|)` to rounding, so `dr_min` is not
+    // Each quasi-adiabatic step loses ~`ε / (dr |psi' / psi|)` to rounding, so `dr_min` is not
     // smaller than needed; a few hundred steps per propagation give errors ~1e-6 for the
     // constant-reference methods.
     fn const_ref_step() -> ConstRefStepStrat {
@@ -662,10 +662,10 @@ mod tests {
     }
 
     /// Many open and closed channels with a coupling that varies with `r`, so that the local basis
-    /// rotates. The log-derivative must stay symmetric and converge with the step size; rounding
-    /// errors that grow from step to step show up in both.
+    /// rotates. The log-derivative must stay symmetric and the methods must agree with Johnson's at
+    /// a smaller step; rounding errors that grow from step to step show up in both.
     #[test]
-    fn test_airy_many_channels() {
+    fn test_many_channels() {
         struct ManyChannels;
 
         impl WMatrix<f64> for ManyChannels {
@@ -684,57 +684,88 @@ mod tests {
             }
         }
 
-        let solution = |dr: f64| {
-            let boundary = Boundary {
-                r_start: 1.,
-                direction: Direction::Outwards,
-                value: Matrix::identity(30, 30),
-                derivative: Matrix::identity(30, 30),
-            };
-            let mut airy = AiryLogDerivative::new(&ManyChannels, LinearRefStepStrat::Fixed { dr }, boundary);
-
-            airy.propagate_to(11.).sol.0.clone()
+        let boundary = || Boundary {
+            r_start: 1.,
+            direction: Direction::Outwards,
+            value: Matrix::identity(30, 30),
+            derivative: Matrix::identity(30, 30),
+        };
+        let const_step = |dr| ConstRefStepStrat::Fixed { dr };
+        let johnson = |dr| {
+            JohnsonLogDerivative::new(&ManyChannels, const_step(dr), boundary())
+                .propagate_to(11.)
+                .sol
+                .0
+                .clone()
+        };
+        let manolopoulos = |dr| {
+            ManolopoulosLogDerivative::new(&ManyChannels, const_step(dr), boundary())
+                .propagate_to(11.)
+                .sol
+                .0
+                .clone()
+        };
+        let airy = |dr| {
+            AiryLogDerivative::new(&ManyChannels, LinearRefStepStrat::Fixed { dr }, boundary())
+                .propagate_to(11.)
+                .sol
+                .0
+                .clone()
         };
 
-        let coarse = solution(1e-2);
-        let fine = solution(5e-3);
-        let scale = fine.norm_max();
-
-        assert_approx_eq!((&fine - fine.transpose()).norm_max() / scale, 0., 1e-14);
-        // the error ~dr² of neglecting the off-diagonal derivative of W in the local basis (2.2e-7)
-        assert_approx_eq!((&coarse - &fine).norm_max() / scale, 0., 5e-7);
+        let reference = johnson(2.5e-3);
+        let scale = reference.norm_max();
+        // Airy neglects the off-diagonal derivative of `W` in the local basis, an error ~`dr²`
+        for (method, value, tolerance) in [
+            ("Johnson", johnson(5e-3), 5e-8),
+            ("Manolopoulos", manolopoulos(5e-3), 5e-9),
+            ("Airy", airy(5e-3), 2e-7),
+        ] {
+            assert_approx_eq!((&value - value.transpose()).norm_max() / scale, 0., 1e-14, "{method}");
+            assert_approx_eq!((&value - &reference).norm_max() / scale, 0., tolerance, "{method}");
+        }
     }
 
-    /// `W` linear in `r`, for which the propagator is exact at any step size, and the free `W = 0`,
-    /// in short steps: only the rounding error is left, and it must not grow as `1 / dr`.
+    /// `W = 0`, for which the propagators are exact at any step size, and `W` linear in `r` for
+    /// Airy, in short steps: only the rounding error is left, and it must not grow as `1 / dr`.
+    /// For the power laws with a small `dr_min` it must stay below the error of the method.
     ///
-    /// Regression: the imbeddings `~1 / dr` cancelled in each step, which lost `~ε / dr`.
+    /// Regression: the imbeddings `~1 / dr` cancelled in each step, which lost `~ε / dr`, and were
+    /// NaN at `W = 0` for Manolopoulos.
     #[test]
-    fn test_airy_short_steps() {
+    fn test_short_steps() {
         // psi = r - r_0, with r_0 not at the end of a step, where the log-derivative is infinite
         let zero_energy = |r_0: f64| AnalyticChannel {
             w: Box::new(|_| 0.),
             wave: Box::new(move |r| (r - r_0, 1.)),
         };
-        let mut cases = linear();
-        cases.extend([(1., 8.5), (8.5, 1.)].map(|range| Case {
-            label: "W = 0".to_string(),
-            channels: Rotated([zero_energy(3.3034), zero_energy(5.1047)]),
-            range,
-        }));
+        let zero_w = || {
+            [(1., 8.5), (8.5, 1.)].map(|range| Case {
+                label: "W = 0".to_string(),
+                channels: Rotated([zero_energy(3.3034), zero_energy(5.1047)]),
+                range,
+            })
+        };
 
         for dr in [1e-2, 1e-3] {
-            let step = LinearRefStepStrat::Fixed { dr };
-            for Case { label, channels, range } in &cases {
-                let (r_start, r_end) = *range;
-                let mut airy = AiryLogDerivative::new(channels, step.clone(), channels.boundary(r_start, r_end));
-                let error = log_deriv_error(channels, airy.propagate_to(r_end));
-                let label = format!("{label}, {r_start} -> {r_end}, dr = {dr}");
+            let const_ref_step = ConstRefStepStrat::Fixed { dr };
+            let airy = Method::Airy(LinearRefStepStrat::Fixed { dr });
 
-                assert_approx_eq!(error, 0., 1e-11, "{label}");
-                assert_eq!(airy.nodes(), channels.zeros(r_start, r_end), "{label}");
-            }
+            // the reconstruction error is relative to the WKB amplitude, infinite for `W = 0`
+            let tolerances = (1e-11, 1e-11);
+            check(&Method::Johnson(const_ref_step.clone()), zero_w().into(), tolerances);
+            check(&Method::Manolopoulos(const_ref_step), zero_w().into(), tolerances);
+            check(&airy, zero_w().into(), tolerances);
+            check(&airy, linear(), tolerances);
         }
+
+        let step = ConstRefStepStrat::LocalWavelength {
+            dr_min: 1e-5,
+            dr_max: 0.01,
+            wave_ratio: 1000.,
+        };
+        check(&Method::Johnson(step.clone()), power_laws(), (1e-9, 1e-9));
+        check(&Method::Manolopoulos(step), power_laws(), (1e-9, 1e-9));
     }
 
     /// Switching the propagator mid-way, as for different short- and long-range methods: the new

@@ -1,7 +1,9 @@
 use crate::multi_channel::diabatic_log_derivative::{
     diag_mat_mul_inplace,
+    identity_plus_scaled,
     mat_diag_add_inplace,
     mat_diag_mul_inplace,
+    symmetric_matmul,
 };
 use crate::multi_channel::{
     Matrix,
@@ -29,7 +31,6 @@ use crate::{
     step_towards,
 };
 use cc_matrix_utils::faer::{
-    copy_lower_to_upper,
     get_ldlt_inverse_buffer,
     get_self_adjoint_evd_buffer,
     inverse_ldlt_inplace_nodes,
@@ -37,11 +38,7 @@ use cc_matrix_utils::faer::{
 };
 use faer::diag::Diag;
 use faer::dyn_stack::MemBuffer;
-use faer::linalg::matmul::triangular::BlockStructure;
-use faer::linalg::matmul::{
-    matmul,
-    triangular,
-};
+use faer::linalg::matmul::matmul;
 use faer::linalg::solvers::DenseSolveCore;
 use faer::matrix_free::LinOp;
 use faer::{
@@ -276,11 +273,7 @@ impl AiryLogDerivativeStep<'_> {
         mat_diag_add_inplace(sol.sol.0.as_mut(), self.y1.as_ref());
         // sol is now Y + a
 
-        zip!(self.buffer1.as_mut(), sol.sol.0.as_ref())
-        .for_each(|unzip!(m, y)| {
-            *m = h * y
-        });
-        zip!(self.buffer1.diagonal_mut()).for_each(|unzip!(m)| *m += 1.);
+        identity_plus_scaled(self.buffer1.as_mut(), h, sol.sol.0.as_ref());
 
         // 1 + h (Y + a) = h (Y + y1), since y1 = 1/h + a. The nodes are the negative eigenvalues of
         // Y + y1 outwards (h > 0) and the positive ones inwards (h < 0), so in both directions the
@@ -288,21 +281,8 @@ impl AiryLogDerivativeStep<'_> {
         let nodes_new = inverse_ldlt_inplace_nodes(self.buffer1.as_ref(), self.buffer2.as_mut(), &mut self.inverse_buffer);
         // buffer2 is (1 + h (Y + a))^-1
 
-        // The product is symmetric, since both factors are functions of Y + a. Only its lower
-        // triangle is calculated and mirrored: an antisymmetric rounding error left in Y would
-        // grow from step to step until it dominates the solution.
-        triangular::matmul(
-            self.buffer1.as_mut(),
-            BlockStructure::TriangularLower,
-            faer::Accum::Replace,
-            self.buffer2.as_ref(),
-            BlockStructure::Rectangular,
-            sol.sol.0.as_ref(),
-            BlockStructure::Rectangular,
-            1.0,
-            faer::Par::Seq
-        );
-        copy_lower_to_upper(self.buffer1.as_mut());
+        // symmetric, since both factors are functions of Y + a
+        symmetric_matmul(self.buffer1.as_mut(), self.buffer2.as_ref(), sol.sol.0.as_ref(), 1.);
         // buffer1 is S = (1 + h (Y + a))^-1 (Y + a)
 
         if let Some(wave_storage) = &mut self.wave_storage {
