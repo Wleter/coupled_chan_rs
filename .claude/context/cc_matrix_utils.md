@@ -32,7 +32,8 @@ Trait impls for `Mat<E>` plus `f64`-only in-place routines on faer's low-level A
 - `inverse_lblt_inplace_nodes` / `inverse_lblt_inplace` (fns) — same via pivoted Bunch–Kaufman LBLᵀ (unused).
 - `inverse_lu_inplace(mat, out, buffer)` (fn) — general inverse via partial-pivoting LU (unused).
 - `self_adjoint_evd_inplace(mat, s, u, buffer)` (fn) — symmetric EVD into caller's `DiagMut` / optional `MatMut`.
-- Private: `lblt_negative_count` (inertia of faer's block diagonal), `copy_lower_to_upper`.
+- `copy_lower_to_upper(mat)` (fn) — mirrors the lower triangle of a square matrix.
+- Private: `lblt_negative_count` (inertia of faer's block diagonal).
 
 ### `src/nalgebra.rs` (feature `nalgebra`)
 - `impl MatrixLike, MatrixCreation<E> for DMatrix<E>` and `SMatrix<E, N, M>`.

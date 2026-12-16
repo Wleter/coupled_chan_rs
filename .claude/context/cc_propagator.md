@@ -1,4 +1,4 @@
-<!-- synced: 8f39a62 -->
+<!-- synced: 9b8f106 -->
 # cc_propagator
 
 Radial propagators for the single- and multi-channel Schrödinger equation. Each propagator holds
@@ -62,11 +62,11 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 ### `src/single_channel/imbedding.rs` (`pub(crate)`)
 - `ReducedImbeddings` — `y1`, `y23`, `y4` less `1/dr`; `constant(w, dr)`, `linear(w, w', dr)`
   (series for `|W| dr² < 1`, otherwise closed forms / `get_imbeddings`), `step(y, dr)` without the
-  `1/dr` cancellation, returning an `ImbeddingStep`. Used by both single-channel log-derivative
-  propagators; the multi-channel ones still use the full imbeddings (PROP-2).
-- `get_imbeddings(w_ref, w_deriv_ref, dr)` — full Airy imbeddings `y1`, `y23`, `y4`
-  (doi:10.1063/1.4891809), with the asymptotic expansions they use; shared with the multi-channel
-  Airy propagator.
+  `1/dr` cancellation, returning an `ImbeddingStep`; `factor_and_shift(dr)` — its diagonal parts,
+  also for a matrix `y`. Used by both single-channel log-derivative propagators and the
+  multi-channel Airy; the other multi-channel ones use full imbeddings (PROP-2).
+- `get_imbeddings(w_ref, w_deriv_ref, dr)` (private) — full Airy imbeddings `y1`, `y23`, `y4`
+  (doi:10.1063/1.4891809), with the asymptotic expansions they use.
 - `reference_nodes(w_ref, w_deriv_ref, dr, y23)` — zeros of the reference solution within a step,
   for the node count of long steps; shared with the multi-channel Airy propagator.
 
@@ -85,7 +85,8 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 - `WaveStorage<Matrix>::reconstruct(wave_init, last_first)` — as in single channel.
 - `tests` — all five propagators vs two rotated analytic channels (linear, free/closed, power
   laws), both directions; node counts; reconstruction; Numerov step doubling;
-  `from_log_derivative` handover; `accuracy_table` as in single channel.
+  `from_log_derivative` handover; `accuracy_table` as in single channel; Airy with 30 channels and
+  `r`-dependent coupling (symmetry, convergence).
 
 ### `src/multi_channel/numerov.rs`
 - `RatioNumerov` — matrix renormalised Numerov (doi:10.1063/1.436421) with halving/doubling; no
@@ -120,8 +121,15 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
   last step at least `|dr| / 2` and sets its end to `r`); Numerov ones may pass it.
 - Numerov `Ratio` holds `F(r) F(r - dr)^-1` with `F = (1 + dr² W / 12) psi`, not the ratio of
   `psi`; halving/doubling rebuild `f` from stored `W`, never by rescaling `f`.
+- The multi-channel log-derivative must stay exactly symmetric: products that are symmetric only
+  analytically (`S = M^-1 (Y + a)` in Airy) are calculated as a lower triangle and mirrored. With
+  the full product the asymmetry grows from rounding to 100% within ~1000 steps of 50 channels;
+  two channels do not show it.
+- The multi-channel Airy error is `~dr²` with `r`-dependent coupling (the off-diagonal `W'` in the
+  local basis is neglected, but enters the step estimate).
 - Node counting: negative eigenvalues of `Y + y1` (LDLᵀ inertia via
-  `inverse_ldlt_inplace_nodes`), `dim - negative` inwards; the Airy propagators add
+  `inverse_ldlt_inplace_nodes`), `dim - negative` inwards (Airy: of `1 + dr (Y + a)`, in both
+  directions); the Airy propagators add
   `reference_nodes` per channel, so their count holds for any step length. The constant-reference
   ones count at most one node per channel and step (PROP-3).
 - Connections: `C_n` maps `psi(r_n)` to `psi(r_{n-1})`, always reported in the diabatic basis.

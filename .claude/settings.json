@@ -4,6 +4,7 @@
     "blockWritesOutsideWorkingDirectories": true,
     "allow": [
       "Bash(.claude/scripts/verify.sh:*)",
+      "Bash(.claude/scripts/accuracy.sh:*)",
       "Bash(cargo check:*)",
       "Bash(cargo test:*)",
       "Bash(cargo clippy:*)",

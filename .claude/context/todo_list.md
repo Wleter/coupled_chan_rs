@@ -25,10 +25,10 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - QOL-3 **cc_qol_utils** — `DataSaver` writer-thread failure gives opaque panic
 - PROP-1 **cc_propagator** — Airy series "inaccurate" warning never fires
 - CC-1 **coupled_chan** — size-0 coupling makes a 0×0 `W` (possible)
-- PROP-2 **cc_propagator** — multi-channel imbedding round-off `~ε/h` per step limits accuracy
+- PROP-2 **cc_propagator** — round-off `~ε/h` per step of Johnson/Manolopoulos/QuasiAdiabatic
 - PROP-3 **cc_propagator** — constant-reference node count wrong for steps over `λ/2` (possible)
 - PROP-4 **cc_propagator** — multi Numerov LDLᵀ drops asymmetry of `R` (possible)
-- PROP-5 **cc_propagator** — multi-channel log-derivative NaN at `W = 0`; Airy imprecise there
+- PROP-5 **cc_propagator** — multi-channel Manolopoulos and QuasiAdiabatic NaN at `W = 0`
 - PROP-6 **cc_propagator** — Airy asymptotic branch used for large `|dx/x|`
 - PROP-7 **cc_propagator** — `local_wavelength` ignores coupling (possible)
 - PROP-8 **cc_propagator** — multi Airy error estimate dilutes `W''`, `k → 0` (possible)
@@ -82,4 +82,4 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 ## Test coverage
 
 - SCH-1 **single_chan** — MLR higher `betas` / damping untested
-- PROP-15 **cc_propagator** — no `r`-dependent coupling in multi-channel tests
+- PROP-15 **cc_propagator** — no independent reference for `r`-dependent coupling in multi-channel tests
