@@ -33,7 +33,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - PROP-7 **cc_propagator** — `local_wavelength` ignores coupling (possible)
 - PROP-8 **cc_propagator** — multi Airy error estimate dilutes `W''`, `k → 0` (possible)
 - PROP-9 **cc_propagator** — Numerov has no guard for `f ≤ 0` (possible)
-- PROP-17 **cc_propagator** — `propagate_to` can miss the target by rounding, extra ~1e-16 step
 - CC-2 **coupled_chan** — `asymptote_dep` is `todo!()` for `Composite`, `Diagonal`
 - ATOM-1 **atomic_systems** — `HalfI32Scheme` schema rejects negative values
 - ATOM-2 **atomic_systems** — `dipole_dipole_tram_mel` wrong 3j for `N' ≠ N`

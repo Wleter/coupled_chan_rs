@@ -1,4 +1,4 @@
-<!-- synced: f7e42f2 -->
+<!-- synced: 78f51d0 -->
 # cc_propagator
 
 Radial propagators for the single- and multi-channel Schrödinger equation. Each propagator holds
@@ -22,8 +22,8 @@ Core types and traits shared by all propagators.
 - `Direction` (`Inwards`/`Outwards`), `Boundary<T>` — start radius, direction, value, derivative.
 - `Solution<R>` — current `r`, signed step `dr`, solution `sol`.
 - `Propagator<R>` (trait) — `step`, `propagate_to(r)`.
-- `step_towards(r, r_target, dr)` (`pub(crate)`) — `propagate_to` step landing exactly on the
-  target; used by all log-derivative propagators.
+- `step_towards(r, r_target, dr)` (`pub(crate)`) — length and end radius of a step, landing
+  exactly on the target if there is one; used by all log-derivative propagators.
 - `Nodes(u64)`, `WithNodeCount` — accumulated node count.
 - `ConnectionWatcher<T>`, `WithConnectionWatcher<'a, T>` — per-step callback receiving the end
   radius `r_n` and the connection `C_n`.
@@ -106,8 +106,8 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 - Equation: `psi'' + W psi = 0`, `W > 0` in open channels. "Sign change because of different
   convention" comments refer to papers using `psi'' = W psi`.
 - `dr` is signed; `Direction::Inwards` gives `dr < 0`.
-- `propagate_to(r)`: log-derivative propagators land on `r` up to rounding (`step_towards` keeps
-  the last step at least `|dr| / 2`, but see PROP-17); Numerov ones may pass it.
+- `propagate_to(r)`: log-derivative propagators land exactly on `r` (`step_towards` keeps the
+  last step at least `|dr| / 2` and sets its end to `r`); Numerov ones may pass it.
 - Numerov `Ratio` holds `F(r) F(r - dr)^-1` with `F = (1 + dr² W / 12) psi`, not the ratio of
   `psi`; halving/doubling rebuild `f` from stored `W`, never by rescaling `f`.
 - Node counting: negative eigenvalues of `Y + y1` (LDLᵀ inertia via
