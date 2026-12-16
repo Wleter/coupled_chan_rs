@@ -112,6 +112,10 @@ impl<T: Clone> ConnectionWatcher<T> for WaveStorage<T> {
 #[cfg(all(test, feature = "single_channel"))]
 pub(crate) mod test_utils {
     use crate::Direction;
+    use crate::step_strategy::{
+        ConstRefStepStrat,
+        LinearRefStepStrat,
+    };
 
     /// Returns the direction of a propagation from `r_start` to `r_end`.
     pub fn direction(r_start: f64, r_end: f64) -> Direction {
@@ -120,6 +124,74 @@ pub(crate) mod test_utils {
         } else {
             Direction::Inwards
         }
+    }
+
+    /// Returns the largest of non-negative `errors`, or NaN if any of them is NaN (which
+    /// [`f64::max`] would skip).
+    pub fn max_error(errors: impl IntoIterator<Item = f64>) -> f64 {
+        errors
+            .into_iter()
+            .fold(0., |max, error| if error.is_nan() || error > max { error } else { max })
+    }
+
+    /// Step strategies of the accuracy tables for the constant-reference and Numerov propagators,
+    /// with `dr_max` equal to the step at a local wavelength of 10.
+    pub fn const_ref_grid() -> Vec<ConstRefStepStrat> {
+        let mut grid = vec![];
+        for wave_ratio in [100., 400., 1000.] {
+            for dr_min in [1e-5, 1e-4, 1e-3] {
+                grid.push(ConstRefStepStrat::LocalWavelength {
+                    dr_min,
+                    dr_max: 10. / wave_ratio,
+                    wave_ratio,
+                });
+            }
+        }
+
+        grid
+    }
+
+    /// Step strategies of the accuracy tables for the Airy propagators.
+    pub fn linear_ref_grid(dr_max: f64) -> Vec<LinearRefStepStrat> {
+        let mut grid = vec![];
+        for tolerance in [1e-5, 1e-7, 1e-9] {
+            for dr_min in [1e-5, 1e-4, 1e-3] {
+                grid.push(LinearRefStepStrat::ErrorEstimated {
+                    tolerance,
+                    change_power: 3.,
+                    dr_min,
+                    dr_max,
+                });
+            }
+        }
+
+        grid
+    }
+
+    /// Returns start points near `r_start`, over which the accuracy tables take the typical and the
+    /// worst error: round-off can make a single run much more accurate than its neighbours.
+    pub fn start_sweep(r_start: f64) -> impl Iterator<Item = f64> {
+        (0..5).map(move |i| r_start * (1. + 0.01 * i as f64))
+    }
+
+    /// Prints the header of the rows of [`print_accuracy_row`].
+    pub fn print_accuracy_header(title: &str) {
+        println!("\n{title}");
+        println!("{:>8} {:>8} {:>8} {:>8}", "end typ", "worst", "wave typ", "worst");
+    }
+
+    /// Prints the median and the largest of the (end solution, wavefunction) `errors`. Two digits
+    /// keep rounding noise out of a diff between two runs.
+    pub fn print_accuracy_row(label: &str, errors: Vec<(f64, f64)>) {
+        let (end, wave): (Vec<f64>, Vec<f64>) = errors.into_iter().unzip();
+        let [end, wave] = [end, wave].map(|mut errors| {
+            let worst = max_error(errors.iter().copied());
+            errors.sort_by(f64::total_cmp);
+
+            format!("{:>8.1e} {worst:>8.1e}", errors[errors.len() / 2])
+        });
+
+        println!("{end} {wave}  {label}");
     }
 
     /// The 45° rotation `U` used to couple two channels in the multi-channel tests.

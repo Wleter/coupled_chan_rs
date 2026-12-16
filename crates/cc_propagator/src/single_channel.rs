@@ -81,7 +81,13 @@ mod tests {
     };
     use crate::test_utils::{
         AnalyticChannel,
+        const_ref_grid,
         direction,
+        linear_ref_grid,
+        max_error,
+        print_accuracy_header,
+        print_accuracy_row,
+        start_sweep,
     };
     use crate::{
         Boundary,
@@ -97,11 +103,35 @@ mod tests {
         }
     }
 
-    #[derive(Clone, Copy, Debug)]
+    #[derive(Clone, Debug)]
     enum Method {
-        Numerov,
-        LogDerivative,
-        Airy,
+        Numerov(ConstRefStepStrat),
+        LogDerivative(ConstRefStepStrat),
+        Airy(LinearRefStepStrat),
+    }
+
+    // Each step loses ~`ε / (dr |psi' / psi|)` to rounding, so `dr_min` is not smaller than
+    // needed: starting at `r = 30` in `1/r^6` with `dr_min = 1e-6` costs 2.5e-7 in the
+    // log-derivative.
+    fn const_ref_step() -> ConstRefStepStrat {
+        ConstRefStepStrat::LocalWavelength {
+            dr_min: 1e-4,
+            dr_max: 1e-2,
+            wave_ratio: 1000.,
+        }
+    }
+
+    // Near the minimum of the total error: truncation dominates for a looser tolerance (free waves
+    // 1e-8 at 1e-6), round-off of ~`ε / dr` per step for a tighter one (power laws 2.5e-8 at
+    // 1e-10). `dr_min` as for the other methods (3e-7 for `1/r^4` from `r = 30` inwards with
+    // `dr_min = 1e-4`).
+    fn linear_ref_step() -> LinearRefStepStrat {
+        LinearRefStepStrat::ErrorEstimated {
+            tolerance: 1e-7,
+            change_power: 3.,
+            dr_min: 1e-3,
+            dr_max: 1.,
+        }
     }
 
     /// Solution at the end of the propagation.
@@ -115,7 +145,7 @@ mod tests {
     /// Propagates the solution of `channel` from `r_start` to `r_end`, recording the connections
     /// in `storage`. Returns the end solution and the node count, which Numerov does not keep.
     fn propagate(
-        method: Method,
+        method: &Method,
         channel: &AnalyticChannel,
         r_start: f64,
         r_end: f64,
@@ -128,18 +158,10 @@ mod tests {
             value,
             derivative,
         };
-        // Each step loses ~`ε / (dr |psi' / psi|)` to rounding, so `dr_min` is not smaller than
-        // needed: starting at `r = 30` in `1/r^6` with `dr_min = 1e-6` costs 2.5e-7 in the
-        // log-derivative.
-        let step = ConstRefStepStrat::LocalWavelength {
-            dr_min: 1e-4,
-            dr_max: 1e-2,
-            wave_ratio: 1000.,
-        };
 
         match method {
-            Method::Numerov => {
-                let mut numerov = RatioNumerov::new(channel, step, boundary);
+            Method::Numerov(step) => {
+                let mut numerov = RatioNumerov::new(channel, step.clone(), boundary);
                 numerov.insert_watcher(storage);
                 let sol = numerov.propagate_to(r_end);
                 // Numerov holds the ratio of `F = (1 + dr^2 W / 12) psi`
@@ -152,20 +174,11 @@ mod tests {
 
                 (end, None)
             }
-            Method::LogDerivative => propagate_log_deriv(LogDerivative::new(channel, step, boundary), storage, r_end),
-            Method::Airy => {
-                // Near the minimum of the total error: truncation dominates for a looser tolerance
-                // (free waves 1e-8 at 1e-6), round-off of ~`ε / dr` per step for a tighter one
-                // (power laws 2.5e-8 at 1e-10). `dr_min` as for the other methods (3e-7 for
-                // `1/r^4` from `r = 30` inwards with `dr_min = 1e-4`).
-                let step = LinearRefStepStrat::ErrorEstimated {
-                    tolerance: 1e-7,
-                    change_power: 3.,
-                    dr_min: 1e-3,
-                    dr_max: 1.,
-                };
-
-                propagate_log_deriv(AiryLogDerivative::new(channel, step, boundary), storage, r_end)
+            Method::LogDerivative(step) => {
+                propagate_log_deriv(LogDerivative::new(channel, step.clone(), boundary), storage, r_end)
+            }
+            Method::Airy(step) => {
+                propagate_log_deriv(AiryLogDerivative::new(channel, step.clone(), boundary), storage, r_end)
             }
         }
     }
@@ -199,68 +212,104 @@ mod tests {
     /// Returns the largest error of the wavefunction reconstructed from `storage`, starting from
     /// the exact value at either end, relative to [`AnalyticChannel::amplitude`].
     fn reconstruction_error(storage: &WaveStorage<f64>, channel: &AnalyticChannel) -> f64 {
-        [false, true]
-            .into_iter()
-            .flat_map(|last_first| {
-                let r_init = if last_first {
-                    *storage.rs.last().unwrap()
-                } else {
-                    storage.rs[0]
-                };
-                let (rs, values) = storage.reconstruct((channel.wave)(r_init).0, last_first);
+        max_error([false, true].into_iter().flat_map(|last_first| {
+            let r_init = if last_first {
+                *storage.rs.last().unwrap()
+            } else {
+                storage.rs[0]
+            };
+            let (rs, values) = storage.reconstruct((channel.wave)(r_init).0, last_first);
 
-                rs.into_iter()
-                    .zip(values)
-                    .map(|(r, value)| (value - (channel.wave)(r).0).abs() / channel.amplitude(r))
-            })
-            .fold(0., f64::max)
+            rs.into_iter()
+                .zip(values)
+                .map(|(r, value)| (value - (channel.wave)(r).0).abs() / channel.amplitude(r))
+        }))
     }
 
-    /// Propagates the solution of `channel` from `r_start` to `r_end` and back, and compares the
-    /// end solution, the reconstructed wavefunction and the node count with the exact ones.
-    fn check(
-        method: Method,
+    /// Propagates the solution of `channel` from `r_start` to `r_end`. Returns the errors of the
+    /// end solution and of the reconstructed wavefunction, and the node count.
+    fn propagation_errors(
+        method: &Method,
         channel: &AnalyticChannel,
-        (r_start, r_end): (f64, f64),
-        (tolerance, wave_tolerance): (f64, f64),
-        label: &str,
-    ) {
-        for (r_a, r_b) in [(r_start, r_end), (r_end, r_start)] {
-            let label = format!("{method:?}, {label}, {r_a} -> {r_b}");
-            let mut storage = WaveStorage::default();
-            let (end, nodes) = propagate(method, channel, r_a, r_b, &mut storage);
+        r_start: f64,
+        r_end: f64,
+    ) -> ((f64, f64), Option<Nodes>) {
+        let mut storage = WaveStorage::default();
+        let (end, nodes) = propagate(method, channel, r_start, r_end, &mut storage);
 
-            assert_approx_eq!(end_error(end, channel), 0., tolerance, "{label}");
-            assert_approx_eq!(reconstruction_error(&storage, channel), 0., wave_tolerance, "{label}");
-            if let Some(nodes) = nodes {
-                assert_eq!(nodes, Nodes(channel.zeros(r_a, r_b)), "{label}");
-            }
+        ((end_error(end, channel), reconstruction_error(&storage, channel)), nodes)
+    }
+
+    /// A channel propagated between the ends of `range`, in both directions.
+    struct Case {
+        label: String,
+        channel: AnalyticChannel,
+        range: (f64, f64),
+    }
+
+    impl Case {
+        fn both_directions(&self) -> [(f64, f64); 2] {
+            let (r_a, r_b) = self.range;
+
+            [(r_a, r_b), (r_b, r_a)]
         }
     }
 
     /// `W = -(r - 7)` has the solution `Ai(r - 7)`, which crosses the turning point at `r = 7`.
-    fn check_linear(method: Method, tolerances: (f64, f64)) {
-        check(method, &AnalyticChannel::linear(1., 7.), (1., 8.5), tolerances, "linear");
+    fn linear() -> Vec<Case> {
+        vec![Case {
+            label: "linear".to_string(),
+            channel: AnalyticChannel::linear(1., 7.),
+            range: (1., 8.5),
+        }]
     }
 
     /// Free waves `cos(eta) j_l(kr) + sin(eta) n_l(kr)` for several `l` and phases.
-    fn check_free_waves(method: Method, tolerances: (f64, f64)) {
+    fn free_waves() -> Vec<Case> {
+        let mut cases = vec![];
         for l in 0..=3 {
             for eta in [0., 0.6, 2., PI / 2.] {
-                let channel = AnalyticChannel::free(1.3, l, eta);
-                check(method, &channel, (2., 40.), tolerances, &format!("l = {l}, eta = {eta}"));
+                cases.push(Case {
+                    label: format!("l = {l}, eta = {eta}"),
+                    channel: AnalyticChannel::free(1.3, l, eta),
+                    range: (2., 40.),
+                });
             }
         }
+
+        cases
     }
 
     /// Zero-energy s-wave in `W = 1/r^n` with a hard wall at `r0` (see
     /// [`AnalyticChannel::power_law`]), between `1.1 r0`, where `psi` is not zero, and `r`.
-    fn check_power_laws(method: Method, tolerances: (f64, f64)) {
+    fn power_laws() -> Vec<Case> {
+        let mut cases = vec![];
         for (n, r0) in [(4, 0.2), (6, 0.3)] {
-            let channel = AnalyticChannel::power_law(n, r0);
-
             for r in [1., 5., 30.] {
-                check(method, &channel, (1.1 * r0, r), tolerances, &format!("n = {n}"));
+                cases.push(Case {
+                    label: format!("n = {n}"),
+                    channel: AnalyticChannel::power_law(n, r0),
+                    range: (1.1 * r0, r),
+                });
+            }
+        }
+
+        cases
+    }
+
+    /// Compares the end solution, the reconstructed wavefunction and the node count of each case
+    /// with the exact ones.
+    fn check(method: &Method, cases: Vec<Case>, (tolerance, wave_tolerance): (f64, f64)) {
+        for case in &cases {
+            for (r_start, r_end) in case.both_directions() {
+                let label = format!("{method:?}, {}, {r_start} -> {r_end}", case.label);
+                let ((error, wave_error), nodes) = propagation_errors(method, &case.channel, r_start, r_end);
+
+                assert_approx_eq!(error, 0., tolerance, "{label}");
+                assert_approx_eq!(wave_error, 0., wave_tolerance, "{label}");
+                if let Some(nodes) = nodes {
+                    assert_eq!(nodes, Nodes(case.channel.zeros(r_start, r_end)), "{label}");
+                }
             }
         }
     }
@@ -270,23 +319,63 @@ mod tests {
 
     #[test]
     fn test_analytic_numerov() {
-        check_linear(Method::Numerov, (1e-11, 1e-9));
-        check_free_waves(Method::Numerov, (1e-8, 1e-7));
-        check_power_laws(Method::Numerov, (3e-9, 3e-7));
+        let method = Method::Numerov(const_ref_step());
+
+        check(&method, linear(), (1e-11, 1e-9));
+        check(&method, free_waves(), (1e-8, 1e-7));
+        check(&method, power_laws(), (3e-9, 3e-7));
     }
 
     #[test]
     fn test_analytic_log_derivative() {
-        check_linear(Method::LogDerivative, (1e-9, 1e-9));
-        check_free_waves(Method::LogDerivative, (1e-8, 1e-8));
-        check_power_laws(Method::LogDerivative, (2e-8, 2e-8));
+        let method = Method::LogDerivative(const_ref_step());
+
+        check(&method, linear(), (1e-9, 1e-9));
+        check(&method, free_waves(), (1e-8, 1e-8));
+        check(&method, power_laws(), (2e-8, 2e-8));
     }
 
     #[test]
     fn test_analytic_airy() {
-        check_linear(Method::Airy, (3e-11, 3e-11));
-        check_free_waves(Method::Airy, (3e-8, 3e-8));
-        check_power_laws(Method::Airy, (1e-7, 1e-7));
+        let method = Method::Airy(linear_ref_step());
+
+        check(&method, linear(), (3e-11, 3e-11));
+        check(&method, free_waves(), (3e-8, 3e-8));
+        check(&method, power_laws(), (1e-7, 1e-7));
+    }
+
+    /// Prints the typical and the worst errors of every propagator over the analytic cases, both
+    /// directions and nearby start points, for a grid of step settings. Compare the output of two
+    /// commits to see how a change affects the accuracy.
+    #[test]
+    #[ignore = "prints a table; run in release mode with `accuracy_table -- --ignored --nocapture`"]
+    fn accuracy_table() {
+        let methods: Vec<Method> = const_ref_grid()
+            .into_iter()
+            .map(Method::Numerov)
+            .chain(const_ref_grid().into_iter().map(Method::LogDerivative))
+            .chain(linear_ref_grid(1.).into_iter().map(Method::Airy))
+            .collect();
+
+        for (title, cases) in [
+            ("linear", linear()),
+            ("free waves", free_waves()),
+            ("power laws", power_laws()),
+        ] {
+            print_accuracy_header(&format!("single channel, {title}"));
+
+            for method in &methods {
+                let mut errors = vec![];
+                for case in &cases {
+                    for (r_start, r_end) in case.both_directions() {
+                        errors.extend(
+                            start_sweep(r_start).map(|r_start| propagation_errors(method, &case.channel, r_start, r_end).0),
+                        );
+                    }
+                }
+                print_accuracy_row(&format!("{method:?}"), errors);
+            }
+        }
     }
 
     /// The Numerov step doubles from `dr_min` until doubling would exceed
@@ -434,10 +523,10 @@ mod tests {
     fn test_propagate_to_small_radius() {
         let channel = AnalyticChannel::free(1.3, 0, 0.6);
 
-        for method in [Method::LogDerivative, Method::Airy] {
+        for method in [Method::LogDerivative(const_ref_step()), Method::Airy(linear_ref_step())] {
             for r_end in (1..=40).map(|i| 1e-3 * i as f64) {
                 let mut storage = WaveStorage::default();
-                let (end, nodes) = propagate(method, &channel, 2., r_end, &mut storage);
+                let (end, nodes) = propagate(&method, &channel, 2., r_end, &mut storage);
 
                 assert_approx_eq!(end_error(end, &channel), 0., 1e-8, "{method:?}, r_end = {r_end}");
                 let shortest = storage.rs.windows(2).map(|r| r[0] - r[1]).fold(f64::INFINITY, f64::min);
