@@ -1,4 +1,4 @@
-<!-- synced: 9b8f106 -->
+<!-- synced: fe9b732 -->
 # cc_propagator
 
 Radial propagators for the single- and multi-channel Schrödinger equation. Each propagator holds
@@ -63,8 +63,7 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 - `ReducedImbeddings` — `y1`, `y23`, `y4` less `1/dr`; `constant(w, dr)`, `linear(w, w', dr)`
   (series for `|W| dr² < 1`, otherwise closed forms / `get_imbeddings`), `step(y, dr)` without the
   `1/dr` cancellation, returning an `ImbeddingStep`; `factor_and_shift(dr)` — its diagonal parts,
-  also for a matrix `y`. Used by all log-derivative propagators except the quasi-adiabatic one,
-  which still uses full imbeddings (PROP-2).
+  also for a matrix `y`. Used by all log-derivative propagators.
 - `get_imbeddings(w_ref, w_deriv_ref, dr)` (private) — full Airy imbeddings `y1`, `y23`, `y4`
   (doi:10.1063/1.4891809), with the asymptotic expansions they use.
 - `reference_nodes(w_ref, w_deriv_ref, dr, y23)` — zeros of the reference solution within a step,
@@ -85,8 +84,8 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 - `WaveStorage<Matrix>::reconstruct(wave_init, last_first)` — as in single channel.
 - `tests` — all five propagators vs two rotated analytic channels (linear, free/closed, power
   laws), both directions; node counts; reconstruction; Numerov step doubling;
-  `from_log_derivative` handover; `accuracy_table` as in single channel; Johnson,
-  Manolopoulos and Airy compared for 30 channels with `r`-dependent coupling.
+  `from_log_derivative` handover; `accuracy_table` as in single channel; the
+  log-derivative methods compared for 30 channels with `r`-dependent coupling.
 
 ### `src/multi_channel/numerov.rs`
 - `RatioNumerov` — matrix renormalised Numerov (doi:10.1063/1.436421) with halving/doubling; no
@@ -103,7 +102,7 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
   `cc_calculations` switches propagators mid-run.
 - `diag_mat_mul_inplace`, `mat_diag_mul_inplace`, `mat_diag_add/sub_inplace` (`pub(crate)`) —
   diagonal × matrix helpers reused by the other log-derivative propagators; `symmetric_matmul`
-  (lower triangle, mirrored) and `identity_plus_scaled`, shared with Airy.
+  (lower triangle, mirrored) and `identity_plus_scaled`, likewise.
 
 ### `src/multi_channel/quasiadiabatic_log_derivative.rs`
 - `QuasiAdiabaticLogDerivative` — Manolopoulos log-derivative in the local adiabatic basis
@@ -129,9 +128,8 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
   two channels do not show it.
 - The multi-channel Airy error is `~dr²` with `r`-dependent coupling (the off-diagonal `W'` in the
   local basis is neglected, but enters the step estimate).
-- Node counting: negative eigenvalues of `Y + y1` (LDLᵀ inertia via
-  `inverse_ldlt_inplace_nodes`), `dim - negative` inwards (all but quasi-adiabatic: of
-  `dr (Y + y1) = 1 + dr (Y + a)`, in both directions); the Airy propagators add
+- Node counting: negative eigenvalues of `dr (Y + y1) = 1 + dr (Y + a)`, with `a = y1 - 1/dr`, in
+  both directions (LDLᵀ inertia via `inverse_ldlt_inplace_nodes`); the Airy propagators add
   `reference_nodes` per channel, so their count holds for any step length. The constant-reference
   ones count at most one node per channel and step (PROP-3).
 - Connections: `C_n` maps `psi(r_n)` to `psi(r_{n-1})`, always reported in the diabatic basis.
