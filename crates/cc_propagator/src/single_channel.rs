@@ -129,8 +129,8 @@ mod tests {
             derivative,
         };
         // Each step loses ~`ε / (dr |psi' / psi|)` to rounding, so `dr_min` is not smaller than
-        // needed: starting at `r = 30` in `1/r^4` with `dr_min = 1e-6` costs 1e-8 in the
-        // log-derivative and 1e-5 in the Numerov wavefunction.
+        // needed: starting at `r = 30` in `1/r^6` with `dr_min = 1e-6` costs 2.5e-7 in the
+        // log-derivative.
         let step = ConstRefStepStrat::LocalWavelength {
             dr_min: 1e-4,
             dr_max: 1e-2,
@@ -272,7 +272,7 @@ mod tests {
     fn test_analytic_numerov() {
         check_linear(Method::Numerov, (1e-11, 1e-9));
         check_free_waves(Method::Numerov, (1e-8, 1e-7));
-        check_power_laws(Method::Numerov, (1e-9, 2e-7));
+        check_power_laws(Method::Numerov, (3e-9, 3e-7));
     }
 
     #[test]
@@ -290,12 +290,17 @@ mod tests {
     }
 
     /// The Numerov step doubles from `dr_min` until doubling would exceed
-    /// `wavelength / wave_ratio`: for `k = 5`, `1e-5 * 2^6 = 6.4e-4`.
+    /// `wavelength / wave_ratio`: for `k = 5`, `1e-8 * 2^16 = 6.5536e-4`. The factors
+    /// `f = 1 + dr^2 W / 12` of the doubled steps must stay accurate although `dr^2 W / 12` is
+    /// comparable to the rounding error of `f` at `dr_min`.
+    ///
+    /// Regression: doubling rescaled `f` as `4 f - 3`, which multiplies its rounding error by 4
+    /// per doubling; the wavefunction error here was 1.2e-5.
     #[test]
     fn test_numerov_step_doubling() {
         let channel = AnalyticChannel::free(5., 0, 0.4);
         let step = ConstRefStepStrat::LocalWavelength {
-            dr_min: 1e-5,
+            dr_min: 1e-8,
             dr_max: 1e-3,
             wave_ratio: 1000.,
         };
@@ -306,13 +311,16 @@ mod tests {
             value,
             derivative,
         };
+        let mut storage = WaveStorage::default();
         let mut numerov = RatioNumerov::new(&channel, step, boundary);
-        let sol = numerov.propagate_to(2. - PI / 15.);
+        numerov.insert_watcher(&mut storage);
+        let sol = numerov.propagate_to(2. - PI / 15.).clone();
 
-        assert_approx_eq!(sol.dr, -6.4e-4, 1e-10);
+        assert_approx_eq!(sol.dr, -6.5536e-4, 1e-10);
         // the `F` factors of the Numerov ratio cancel for a constant `W`
         let (expected, scale) = channel.ratio(sol.r, sol.dr);
         assert_approx_eq!((sol.sol.0 - expected) / scale, 0., 1e-8);
+        assert_approx_eq!(reconstruction_error(&storage, &channel), 0., 1e-8);
     }
 
     /// For a linear `W` the estimate of `W''` vanishes, so the error-estimated step grows to

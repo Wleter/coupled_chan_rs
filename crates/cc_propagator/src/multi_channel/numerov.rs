@@ -42,9 +42,13 @@ pub struct RatioNumerov<'a, W: WMatrix<f64>> {
 
     solution: Solution<Ratio<Matrix>>,
 
+    // `W` at `r`, `r - dr` and `r - 2 dr`
     w_matrix_buffer: Matrix,
+    w_last: Matrix,
+    w_prev_last: Matrix,
     prev_sol: Ratio<Matrix>,
 
+    // `f = 1 + dr² W / 12` at `r`, `r - dr` and `r - 2 dr`
     f: Matrix,
     f_last: Matrix,
     f_prev_last: Matrix,
@@ -56,6 +60,11 @@ pub struct RatioNumerov<'a, W: WMatrix<f64>> {
     inverse_buffer: MemBuffer,
 
     wave_storage: Option<&'a mut dyn ConnectionWatcher<Matrix>>,
+}
+
+/// Sets `f` to the Numerov factor `1 + dr² W / 12` of `F = f Psi`, with `id` the identity.
+fn set_numerov_f(f: &mut Matrix, id: &Matrix, dr: f64, w: &Matrix) {
+    zip!(f.as_mut(), id.as_ref(), w.as_ref()).for_each(|unzip!(f, u, w)| *f = u + dr * dr / 12. * w);
 }
 
 impl<'a, W: WMatrix<f64>> RatioNumerov<'a, W> {
@@ -75,6 +84,8 @@ impl<'a, W: WMatrix<f64>> RatioNumerov<'a, W> {
             value
         });
         let w_matrix_buffer = w[2].clone();
+        let w_last = w[1].clone();
+        let w_prev_last = w[0].clone();
 
         let id = Matrix::identity(size, size);
 
@@ -105,6 +116,8 @@ impl<'a, W: WMatrix<f64>> RatioNumerov<'a, W> {
             prev_sol,
 
             w_matrix_buffer,
+            w_last,
+            w_prev_last,
 
             id,
             buffer1: Matrix::zeros(size, size),
@@ -116,10 +129,13 @@ impl<'a, W: WMatrix<f64>> RatioNumerov<'a, W> {
         }
     }
 
-    // todo! small error here
-    fn halve_the_step(&mut self) {
-        self.solution.dr /= 2.0;
+    // The `f` factors of a new step size are rebuilt from the stored `W`, not rescaled as
+    // `f / 4 + 3 / 4` or `4 f - 3`: for a small `dr`, `f` holds `dr² W / 12` only to a rounding
+    // error `~ ε` large relative to it, and rescaling by 4 at each doubling would keep that
+    // relative error while the term grows.
 
+    fn halve_the_step(&mut self) {
+        // f^-1 R f_last = Psi(r) Psi(r - dr)^-1, then the ratio of `F` for the halved step
         inverse_ldlt_inplace(self.f.as_ref(), self.buffer1.as_mut(), &mut self.inverse_buffer);
 
         matmul(
@@ -140,9 +156,10 @@ impl<'a, W: WMatrix<f64>> RatioNumerov<'a, W> {
             Par::Seq,
         );
 
-        zip!(self.f.as_mut(), self.id.as_ref()).for_each(|unzip!(f, u)| *f = *f / 4. + 0.75 * u);
-
-        zip!(self.f_last.as_mut(), self.id.as_ref()).for_each(|unzip!(f, u)| *f = *f / 4. + 0.75 * u);
+        self.solution.dr /= 2.0;
+        let dr = self.solution.dr;
+        set_numerov_f(&mut self.f, &self.id, dr, &self.w_matrix_buffer);
+        set_numerov_f(&mut self.f_last, &self.id, dr, &self.w_last);
 
         matmul(
             self.buffer1.as_mut(),
@@ -164,13 +181,11 @@ impl<'a, W: WMatrix<f64>> RatioNumerov<'a, W> {
             Par::Seq,
         );
 
-        ///////////////////////////////////////////////////////
-
-        self.w_matrix
-            .value_inplace(self.solution.r - self.solution.dr, &mut self.buffer2);
-        zip!(self.f_prev_last.as_mut(), self.id.as_ref(), self.buffer2.as_ref())
-            .for_each(|unzip!(b1, u, c)| *b1 = u + self.solution.dr * self.solution.dr / 12. * c);
-        // f_prev_last is (1 - T_n)
+        // F(r - dr) from the Numerov recurrence F(r) + F(r - 2 dr) = U(r - dr) F(r - dr); `W` and
+        // `f` at `r - dr` go to the `prev_last` slots and are swapped into the `last` ones at the
+        // end
+        self.w_matrix.value_inplace(self.solution.r - dr, &mut self.w_prev_last);
+        set_numerov_f(&mut self.f_prev_last, &self.id, dr, &self.w_prev_last);
 
         zip!(self.buffer1.as_mut(), self.id.as_ref(), self.f_prev_last.as_ref())
             .for_each(|unzip!(b1, u, f)| *b1 = 12. * u - 10. * f);
@@ -213,12 +228,13 @@ impl<'a, W: WMatrix<f64>> RatioNumerov<'a, W> {
         );
 
         swap(&mut self.solution.sol.0, &mut self.buffer2);
-        swap(&mut self.f_prev_last, &mut self.f_last)
+        swap(&mut self.f_prev_last, &mut self.f_last);
+        swap(&mut self.w_prev_last, &mut self.w_last);
     }
 
     fn double_the_step(&mut self) {
-        self.solution.dr *= 2.;
-
+        // f^-1 R R_prev f_prev_last = Psi(r) Psi(r - 2 dr)^-1, then the ratio of `F` for the
+        // doubled step
         matmul(
             self.buffer1.as_mut(),
             Accum::Replace,
@@ -248,10 +264,11 @@ impl<'a, W: WMatrix<f64>> RatioNumerov<'a, W> {
             Par::Seq,
         );
 
-        zip!(self.f.as_mut(), self.id.as_ref()).for_each(|unzip!(f, u)| *f = 4. * *f - 3. * u);
-
-        zip!(self.f_last.as_mut(), self.id.as_ref(), self.f_prev_last.as_ref())
-            .for_each(|unzip!(f, u, f_prev)| *f = 4. * *f_prev - 3. * u);
+        self.solution.dr *= 2.;
+        let dr = self.solution.dr;
+        set_numerov_f(&mut self.f, &self.id, dr, &self.w_matrix_buffer);
+        set_numerov_f(&mut self.f_last, &self.id, dr, &self.w_prev_last);
+        swap(&mut self.w_last, &mut self.w_prev_last);
 
         matmul(
             self.buffer1.as_mut(),
@@ -272,13 +289,16 @@ impl<'a, W: WMatrix<f64>> RatioNumerov<'a, W> {
             1.,
             Par::Seq,
         );
+
+        // `prev_sol`, `f_prev_last` and `w_prev_last` would need the point `r - 2 dr` of the
+        // doubled step; they are unused until `perform_step` sets them
     }
 
     fn perform_step(&mut self) {
         self.solution.r += self.solution.dr;
 
         inverse_ldlt_inplace(self.f.as_ref(), self.buffer3.as_mut(), &mut self.inverse_buffer);
-        // prev_sol is (1 - T_n)^-1
+        // buffer3 is f_n^-1
 
         zip!(self.buffer2.as_mut(), self.id.as_ref(), self.buffer3.as_ref())
             .for_each(|unzip!(b3, u, f_inv)| *b3 = 12. * f_inv - 10. * u);
@@ -296,13 +316,13 @@ impl<'a, W: WMatrix<f64>> RatioNumerov<'a, W> {
 
         swap(&mut self.prev_sol, &mut self.solution.sol);
 
+        swap(&mut self.w_prev_last, &mut self.w_last);
+        swap(&mut self.w_last, &mut self.w_matrix_buffer);
+        self.w_matrix.value_inplace(self.solution.r, &mut self.w_matrix_buffer);
+
         swap(&mut self.f_prev_last, &mut self.f_last);
         swap(&mut self.f_last, &mut self.f);
-
-        zip!(self.buffer1.as_mut(), self.id.as_ref(), self.w_matrix_buffer.as_ref())
-            .for_each(|unzip!(b1, u, c)| *b1 = u + self.solution.dr * self.solution.dr / 12. * c);
-        // buffer1 is (1 - T_{n+1})
-        swap(&mut self.f, &mut self.buffer1);
+        set_numerov_f(&mut self.f, &self.id, self.solution.dr, &self.w_matrix_buffer);
 
         if let Some(w) = &mut self.wave_storage {
             inverse_ldlt_inplace(self.solution.sol.0.as_ref(), self.buffer2.as_mut(), &mut self.inverse_buffer);
@@ -326,8 +346,6 @@ impl<W: WMatrix<f64>> Propagator<Ratio<Matrix>> for RatioNumerov<'_, W> {
             self.halve_the_step();
         }
 
-        self.w_matrix
-            .value_inplace(self.solution.r + self.solution.dr, &mut self.w_matrix_buffer);
         self.perform_step();
 
         &self.solution

@@ -440,20 +440,29 @@ mod tests {
 
     /// The Numerov step doubles from `dr_min` until doubling would exceed
     /// `wavelength / wave_ratio`, with the wavelength of the largest diagonal element of `W`, here
-    /// `(5² + 9²) / 2 = 53`: `1e-5 * 2^6 = 6.4e-4`.
+    /// `(5² + 9²) / 2 = 53`: `1e-8 * 2^16 = 6.5536e-4`. The factors `f = 1 + dr^2 W / 12` of the
+    /// doubled steps must stay accurate although `dr^2 W / 12` is comparable to the rounding error
+    /// of `f` at `dr_min`.
+    ///
+    /// Regression: doubling rescaled `f` as `4 f - 3 I`, which multiplies its rounding error by 4
+    /// per doubling; the ratio error here was 2.1e-6 and the wavefunction error 3.9e-5.
     #[test]
     fn test_numerov_step_doubling() {
         let channels = Rotated([AnalyticChannel::free(5., 0, 0.4), AnalyticChannel::free(9., 0, 1.1)]);
         let step = ConstRefStepStrat::LocalWavelength {
-            dr_min: 1e-5,
+            dr_min: 1e-8,
             dr_max: 1e-3,
             wave_ratio: 1000.,
         };
+        let mut storage = WaveStorage::default();
         let mut numerov = RatioNumerov::new(&channels, step, channels.boundary(2., 0.));
+        numerov.insert_watcher(&mut storage);
         let sol = numerov.propagate_to(2. - PI / 15.);
 
-        assert_approx_eq!(sol.dr, -6.4e-4, 1e-10);
-        assert_approx_eq!(numerov_error(&channels, sol), 0., 1e-6);
+        assert_approx_eq!(sol.dr, -6.5536e-4, 1e-10);
+        assert_approx_eq!(numerov_error(&channels, sol), 0., 1e-8);
+        // the steps of `dr_min` lose ~`ε / (dr |Psi' Psi^-1|)` each to rounding
+        assert_approx_eq!(reconstruction_error(&storage, &channels, [false; 2]), 0., 1e-7);
     }
 
     /// Constant `W`, for which the Manolopoulos reference (the diagonal of `W`, exact for

@@ -98,12 +98,21 @@ pub struct RatioNumerov<'a, W: WFunction> {
     solution: Solution<Ratio<f64>>,
     wave_storage: Option<&'a mut dyn ConnectionWatcher<f64>>,
 
+    // `f = 1 + dr² W / 12` at `r`, `r - dr` and `r - 2 dr`
     f: f64,
     f_last: f64,
     f_prev_last: f64,
     prev_sol: Ratio<f64>,
 
+    // `W` at `r`, `r - dr` and `r - 2 dr`
     w_function_buffer: f64,
+    w_last: f64,
+    w_prev_last: f64,
+}
+
+/// Returns the Numerov factor `f = 1 + dr² W / 12` of `F = f psi`.
+fn numerov_f(dr: f64, w: f64) -> f64 {
+    1. + dr * dr / 12. * w
 }
 
 impl<'a, W: WFunction> RatioNumerov<'a, W> {
@@ -116,11 +125,10 @@ impl<'a, W: WFunction> RatioNumerov<'a, W> {
 
         // W(r + k dr) for k = -2..=2
         let w = [-2., -1., 0., 1., 2.].map(|k| w_function.value(r + k * dr));
-        let red_pot = w[2];
 
-        let f_prev_last = 1. + dr * dr / 12. * w[0];
-        let f_last = 1. + dr * dr / 12. * w[1];
-        let f = 1. + dr * dr / 12. * red_pot;
+        let f_prev_last = numerov_f(dr, w[0]);
+        let f_last = numerov_f(dr, w[1]);
+        let f = numerov_f(dr, w[2]);
 
         // The ratios F(r) / F(r - dr) and F(r - dr) / F(r - 2 dr) of `F = f psi` need psi behind
         // the start
@@ -144,47 +152,65 @@ impl<'a, W: WFunction> RatioNumerov<'a, W> {
             f_prev_last,
             prev_sol,
 
-            w_function_buffer: red_pot,
+            w_function_buffer: w[2],
+            w_last: w[1],
+            w_prev_last: w[0],
         }
     }
 
-    fn halve_the_step(&mut self) {
-        self.solution.dr /= 2.;
+    // The `f` factors of a new step size are rebuilt from the stored `W`, not rescaled as
+    // `f / 4 + 3 / 4` or `4 f - 3`: for a small `dr`, `f` holds `dr² W / 12` only to a rounding
+    // error `~ ε` large relative to it, and rescaling by 4 at each doubling would keep that
+    // relative error while the term grows.
 
+    fn halve_the_step(&mut self) {
+        // psi(r) / psi(r - dr), then the ratio of `F` for the halved step
         self.solution.sol.0 *= self.f_last / self.f;
-        self.f = self.f / 4.0 + 0.75;
-        self.f_last = self.f_last / 4.0 + 0.75;
+        self.solution.dr /= 2.;
+        let dr = self.solution.dr;
+        self.f = numerov_f(dr, self.w_function_buffer);
+        self.f_last = numerov_f(dr, self.w_last);
         self.solution.sol.0 *= self.f / self.f_last;
 
-        let f_last =
-            1.0 + self.solution.dr * self.solution.dr * self.w_function.value(self.solution.r - self.solution.dr) / 12.0;
-        let u = 12.0 / f_last - 10.0;
+        // F(r - dr) from the Numerov recurrence F(r) + F(r - 2 dr) = U(r - dr) F(r - dr)
+        let w_half = self.w_function.value(self.solution.r - dr);
+        let f_half = numerov_f(dr, w_half);
+        let u = 12.0 / f_half - 10.0;
 
         let sol_half = (self.solution.sol.0 + 1.) / u;
 
         self.f_prev_last = self.f_last;
-        self.f_last = f_last;
+        self.f_last = f_half;
+        self.w_prev_last = self.w_last;
+        self.w_last = w_half;
 
         self.prev_sol.0 = sol_half;
         self.solution.sol.0 /= sol_half;
     }
 
     fn double_the_step(&mut self) {
-        self.solution.dr *= 2.0;
+        // psi(r) / psi(r - 2 dr), then the ratio of `F` for the doubled step
         self.solution.sol.0 *= self.prev_sol.0;
-
         self.solution.sol.0 *= self.f_prev_last / self.f;
 
-        self.f = 4.0 * self.f - 3.0;
-        self.f_last = 4.0 * self.f_prev_last - 3.0;
+        self.solution.dr *= 2.0;
+        let dr = self.solution.dr;
+
+        self.f = numerov_f(dr, self.w_function_buffer);
+        self.f_last = numerov_f(dr, self.w_prev_last);
+        self.w_last = self.w_prev_last;
 
         self.solution.sol.0 *= self.f / self.f_last;
+
+        // `prev_sol`, `f_prev_last` and `w_prev_last` would need the point `r - 2 dr` of the
+        // doubled step; they are unused until `perform_step` sets them
     }
 
     fn perform_step(&mut self) {
         self.solution.r += self.solution.dr;
 
-        let f_new = 1.0 + self.solution.dr * self.solution.dr * self.w_function_buffer / 12.0;
+        let w_new = self.w_function.value(self.solution.r);
+
         let u = 12.0 / self.f - 10.0;
         let sol_new = u - 1. / self.solution.sol.0;
 
@@ -193,7 +219,11 @@ impl<'a, W: WFunction> RatioNumerov<'a, W> {
 
         self.f_prev_last = self.f_last;
         self.f_last = self.f;
-        self.f = f_new;
+        self.f = numerov_f(self.solution.dr, w_new);
+
+        self.w_prev_last = self.w_last;
+        self.w_last = self.w_function_buffer;
+        self.w_function_buffer = w_new;
 
         if let Some(w) = &mut self.wave_storage {
             w.connection_at(self.solution.r, &(self.f / self.f_last / self.solution.sol.0));
@@ -214,7 +244,6 @@ impl<W: WFunction> Propagator<Ratio<f64>> for RatioNumerov<'_, W> {
             self.halve_the_step();
         }
 
-        self.w_function_buffer = self.w_function.value(self.solution.r + self.solution.dr);
         self.perform_step();
 
         &self.solution
