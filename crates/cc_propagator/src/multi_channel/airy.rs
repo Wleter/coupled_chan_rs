@@ -10,6 +10,8 @@ use crate::multi_channel::{
 use crate::single_channel::airy::{
     FRAC_1_SQRT_3,
     SQRT_3,
+};
+use crate::single_channel::imbedding::{
     get_imbeddings,
     reference_nodes,
 };

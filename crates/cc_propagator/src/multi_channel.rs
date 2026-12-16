@@ -174,8 +174,8 @@ mod tests {
     }
 
     // Each step loses ~`ε / (dr |psi' / psi|)` to rounding, so `dr_min` is not smaller than
-    // needed (see the single-channel tests); a few hundred steps per propagation give errors ~1e-6
-    // for the constant-reference methods.
+    // needed; a few hundred steps per propagation give errors ~1e-6 for the constant-reference
+    // methods.
     fn const_ref_step() -> ConstRefStepStrat {
         ConstRefStepStrat::LocalWavelength {
             dr_min: 1e-3,

@@ -7,6 +7,7 @@ use crate::{
 };
 
 pub mod airy;
+pub(crate) mod imbedding;
 pub mod log_derivative;
 pub mod numerov;
 
@@ -110,9 +111,6 @@ mod tests {
         Airy(LinearRefStepStrat),
     }
 
-    // Each step loses ~`ε / (dr |psi' / psi|)` to rounding, so `dr_min` is not smaller than
-    // needed: starting at `r = 30` in `1/r^6` with `dr_min = 1e-6` costs 2.5e-7 in the
-    // log-derivative.
     fn const_ref_step() -> ConstRefStepStrat {
         ConstRefStepStrat::LocalWavelength {
             dr_min: 1e-4,
@@ -121,10 +119,6 @@ mod tests {
         }
     }
 
-    // Near the minimum of the total error: truncation dominates for a looser tolerance (free waves
-    // 1e-8 at 1e-6), round-off of ~`ε / dr` per step for a tighter one (power laws 2.5e-8 at
-    // 1e-10). `dr_min` as for the other methods (3e-7 for `1/r^4` from `r = 30` inwards with
-    // `dr_min = 1e-4`).
     fn linear_ref_step() -> LinearRefStepStrat {
         LinearRefStepStrat::ErrorEstimated {
             tolerance: 1e-7,
@@ -331,17 +325,17 @@ mod tests {
         let method = Method::LogDerivative(const_ref_step());
 
         check(&method, linear(), (1e-9, 1e-9));
-        check(&method, free_waves(), (1e-8, 1e-8));
-        check(&method, power_laws(), (2e-8, 2e-8));
+        check(&method, free_waves(), (1e-9, 1e-9));
+        check(&method, power_laws(), (1e-9, 2e-9));
     }
 
     #[test]
     fn test_analytic_airy() {
         let method = Method::Airy(linear_ref_step());
 
-        check(&method, linear(), (3e-11, 3e-11));
+        check(&method, linear(), (1e-12, 1e-12));
         check(&method, free_waves(), (3e-8, 3e-8));
-        check(&method, power_laws(), (1e-7, 1e-7));
+        check(&method, power_laws(), (2e-9, 3e-9));
     }
 
     /// Prints the typical and the worst errors of every propagator over the analytic cases, both
@@ -487,6 +481,8 @@ mod tests {
     /// The log-derivative propagator uses the constant `W` as its reference, so it is exact for
     /// `psi = cos(k r + 0.4)` up to rounding. Fixed steps of 0.1 from `-6` leave `dr + O(1e-15)`
     /// before `1.5`, which must not become a last step of `O(1e-15)`.
+    ///
+    /// Regression: each step lost `~ε / dr` to cancellation, giving an error of `~1e-13 / dr²`.
     #[test]
     fn test_log_derivative_fixed_steps() {
         let k = 1.3;
@@ -494,7 +490,7 @@ mod tests {
         let wave = |r: f64| ((k * r + 0.4).cos(), -k * (k * r + 0.4).sin());
 
         for (direction, r_start, r_end) in [(Direction::Outwards, -6., 1.5), (Direction::Inwards, 1.5, -6.)] {
-            for dr in [0.1, 0.01] {
+            for dr in [0.1, 0.01, 1e-3] {
                 let (value, derivative) = wave(r_start);
                 let boundary = Boundary {
                     r_start,
@@ -506,9 +502,45 @@ mod tests {
                 let sol = propagator.propagate_to(r_end);
 
                 let (value, derivative) = wave(r_end);
-                let tolerance = 1e-11 + 1e-13 / (dr * dr);
                 assert_eq!(sol.r, r_end, "{direction:?}, dr = {dr}");
-                assert_approx_eq!(sol.sol.0, derivative / value, tolerance, "{direction:?}, dr = {dr}");
+                assert_approx_eq!(sol.sol.0, derivative / value, 1e-12, "{direction:?}, dr = {dr}");
+            }
+        }
+    }
+
+    /// Free motion with `W = 0`, `psi = 1 + r / 2`, for which both references are exact.
+    ///
+    /// Regression: `k / tan(k dr)` was NaN for `k = 0`, and the Airy propagator replaced `W' = 0`
+    /// by a tiny value, with an error of 4e-5 at `dr = 0.01`.
+    #[test]
+    fn test_zero_w() {
+        let w = FuncW(|_| 0.);
+        let wave = |r: f64| (1. + r / 2., 0.5);
+
+        for (direction, r_start, r_end) in [(Direction::Outwards, 1., 11.), (Direction::Inwards, 11., 1.)] {
+            for dr in [1., 0.1, 0.01] {
+                let boundary = || {
+                    let (value, derivative) = wave(r_start);
+
+                    Boundary {
+                        r_start,
+                        direction,
+                        value,
+                        derivative,
+                    }
+                };
+                let log_derivative = LogDerivative::new(&w, ConstRefStepStrat::Fixed { dr }, boundary())
+                    .propagate_to(r_end)
+                    .sol
+                    .0;
+                let airy = AiryLogDerivative::new(&w, LinearRefStepStrat::Fixed { dr }, boundary())
+                    .propagate_to(r_end)
+                    .sol
+                    .0;
+
+                let (value, derivative) = wave(r_end);
+                assert_approx_eq!(log_derivative, derivative / value, 1e-12, "{direction:?}, dr = {dr}");
+                assert_approx_eq!(airy, derivative / value, 1e-12, "{direction:?}, dr = {dr}");
             }
         }
     }
@@ -537,16 +569,17 @@ mod tests {
         }
     }
 
-    /// The Airy propagator is exact for a linear `W` at any step size, so only rounding remains:
-    /// each step loses ~`1e-15 / dr`, over `7.5 / dr` steps. With `dr = 0.1` and `0.01`, rounding
-    /// drift leaves `dr + O(1e-15)` before the end, which must not become a last step of
-    /// `O(1e-15)`.
+    /// The Airy propagator is exact for a linear `W` at any step size, so only rounding remains.
+    /// With `dr = 0.1` and `0.01`, rounding drift leaves `dr + O(1e-15)` before the end, which must
+    /// not become a last step of `O(1e-15)`.
+    ///
+    /// Regression: as for `test_log_derivative_fixed_steps`.
     #[test]
     fn test_airy_linear_fixed_steps() {
         let channel = AnalyticChannel::linear(1., 0.);
 
         for (direction, r_start, r_end) in [(Direction::Outwards, -6., 1.5), (Direction::Inwards, 1.5, -6.)] {
-            for dr in [1., 0.25, 0.1, 0.01] {
+            for dr in [1., 0.25, 0.1, 0.01, 1e-3] {
                 let (value, derivative) = (channel.wave)(r_start);
                 let boundary = Boundary {
                     r_start,
@@ -557,9 +590,8 @@ mod tests {
                 let mut airy = AiryLogDerivative::new(&channel, LinearRefStepStrat::Fixed { dr }, boundary);
                 let sol = airy.propagate_to(r_end);
 
-                let tolerance = 1e-11 + 1e-13 / (dr * dr);
                 assert_eq!(sol.r, r_end, "{direction:?}, dr = {dr}");
-                assert_approx_eq!(sol.sol.0, channel.log_deriv(r_end).0, tolerance, "{direction:?}, dr = {dr}");
+                assert_approx_eq!(sol.sol.0, channel.log_deriv(r_end).0, 1e-11, "{direction:?}, dr = {dr}");
             }
         }
     }
@@ -614,9 +646,12 @@ mod tests {
                 let sol = airy.step();
 
                 let (value, derivative) = wave(eta, sol.r);
+                let expected = derivative / value;
+                // the scale of `AnalyticChannel::log_deriv`: `y = -1` is close to a zero of `Ai'`
+                let scale = expected.abs().max(w.value(sol.r).abs().sqrt());
                 assert_approx_eq!(
-                    sol.sol.0,
-                    derivative / value,
+                    (sol.sol.0 - expected) / scale,
+                    0.,
                     tolerance,
                     "s = {s}, x = {x}, y = {y}, eta = {eta}"
                 );

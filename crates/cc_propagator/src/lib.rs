@@ -49,24 +49,23 @@ pub trait Propagator<R: Repr> {
 /// distance, so the last step is at least `|dr| / 2` long; otherwise, or without a target, it is
 /// `dr`.
 ///
-/// Imbedding-type steps lose ~`ε / |dr|` relative precision, so a step of the size of a rounding
-/// error would lose all precision. Halving avoids it when `dr + 4e-15` is left after many fixed
-/// steps. Returning `r_target` itself as the end radius avoids it when `r + (r_target - r)` rounds
-/// to a value just before `r_target`.
+/// Imbedding-type steps can lose ~`ε / |dr|` relative precision, so a step of the size of a
+/// rounding error would lose all precision. Halving avoids it when `dr + 4e-15` is left after many
+/// fixed steps. Returning `r_target` itself as the end radius avoids it when `r + (r_target - r)`
+/// rounds to a value just before `r_target`.
+///
+/// The length is the distance between the rounded radii, which differs from `dr` by up to
+/// `~ε |r|`. The difference is often the same in every fixed step, so with `dr` as the length the
+/// propagated distance would drift away from the radius.
 #[cfg(feature = "single_channel")]
 pub(crate) fn step_towards(r: f64, r_target: Option<f64>, dr: f64) -> (f64, f64) {
-    let Some(r_target) = r_target else {
-        return (dr, r + dr);
+    let r_end = match r_target {
+        Some(r_target) if (r_target - r).abs() <= dr.abs() => r_target,
+        Some(r_target) if (r_target - r).abs() < 2. * dr.abs() => r + (r_target - r) / 2.,
+        _ => r + dr,
     };
-    let remaining = r_target - r;
 
-    if remaining.abs() <= dr.abs() {
-        (remaining, r_target)
-    } else if remaining.abs() < 2. * dr.abs() {
-        (remaining / 2., r + remaining / 2.)
-    } else {
-        (dr, r + dr)
-    }
+    (r_end - r, r_end)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

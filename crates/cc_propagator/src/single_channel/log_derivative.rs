@@ -1,3 +1,4 @@
+use crate::single_channel::imbedding::ReducedImbeddings;
 use crate::single_channel::{
     WFunction,
     local_wavelength,
@@ -57,46 +58,24 @@ impl<'a, W: WFunction> LogDerivative<'a, W> {
         let (dr, r_end) = step_towards(self.solution.r, r, dr);
         self.solution.dr = dr;
 
-        let h = self.solution.dr / 2.;
-
-        let w_function_half = self.w_function.value(self.solution.r + h);
+        let w_function_half = self.w_function.value(self.solution.r + dr / 2.);
         let w_function_new = self.w_function.value(r_end);
 
-        let closed = w_function_half < 0.;
-        let k = w_function_half.abs().sqrt();
+        // The reference is `W` at the middle of the step. The difference from it enters by the
+        // Simpson rule, with weights `dr / 6` at the ends, and vanishes at the middle.
+        let mut imbeddings = ReducedImbeddings::constant(w_function_half, dr);
+        imbeddings.y1 += dr / 6. * (w_function_half - self.w_function_value);
+        imbeddings.y4 += dr / 6. * (w_function_half - w_function_new);
 
-        let y14_0 = if closed { k / f64::tanh(k * h) } else { k / f64::tan(k * h) };
-        let y23_0 = if closed { k / f64::sinh(k * h) } else { k / f64::sin(k * h) };
-
-        let w1_a = w_function_half - self.w_function_value;
-        let w1_b = w_function_half - w_function_new;
-
-        let y1_a = y14_0 + h / 3. * w1_a;
-        let y4_b = y14_0 + h / 3. * w1_b;
-        let y23_ab_2 = y23_0.powi(2);
-
-        let z = 1. / (2. * y14_0);
-
-        let y1 = y1_a - y23_ab_2 * z;
-        let y23 = y23_ab_2 * z;
-        let y4 = y4_b - y23_ab_2 * z;
-
-        let inversion_term = 1. / (self.solution.sol.0 + y1);
-        let sol_new = y4 - (y23).powi(2) * inversion_term;
+        let step = imbeddings.step(self.solution.sol.0, dr);
 
         if let Some(wave_storage) = &mut self.wave_storage {
-            let connection = y23 * inversion_term;
-
-            wave_storage.connection_at(r_end, &connection)
+            wave_storage.connection_at(r_end, &step.connection)
         }
 
-        self.nodes.0 += if self.solution.dr > 0. {
-            (inversion_term < 0.) as u64
-        } else {
-            (inversion_term >= 0.) as u64
-        };
+        self.nodes.0 += step.node as u64;
 
-        self.solution.sol.0 = sol_new;
+        self.solution.sol.0 = step.log_deriv;
         self.w_function_value = w_function_new;
         self.solution.r = r_end;
     }
