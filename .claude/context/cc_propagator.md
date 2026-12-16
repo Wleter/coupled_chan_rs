@@ -1,4 +1,4 @@
-<!-- synced: a64f731 -->
+<!-- synced: f7e42f2 -->
 # cc_propagator
 
 Radial propagators for the single- and multi-channel Schrödinger equation. Each propagator holds
@@ -65,6 +65,8 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
   nodes.
 - `get_imbeddings(w_ref, w_deriv_ref, dr)` (`pub(crate)`) — Airy imbeddings `y1`, `y23`, `y4`
   (doi:10.1063/1.4891809); shared with the multi-channel Airy propagator.
+- `reference_nodes(w_ref, w_deriv_ref, dr, y23)` (`pub(crate)`) — zeros of the reference solution
+  within a step, for the node count of long steps; shared with the multi-channel Airy propagator.
 
 ### `src/multi_channel.rs` (feature `multi_channel`)
 - `Matrix = Mat<f64>` — matrix type of all multi-channel propagators.
@@ -104,13 +106,14 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 - Equation: `psi'' + W psi = 0`, `W > 0` in open channels. "Sign change because of different
   convention" comments refer to papers using `psi'' = W psi`.
 - `dr` is signed; `Direction::Inwards` gives `dr < 0`.
-- `propagate_to(r)`: log-derivative propagators land exactly on `r` (`step_towards` keeps the
-  last step at least `|dr| / 2`); Numerov ones may pass it.
+- `propagate_to(r)`: log-derivative propagators land on `r` up to rounding (`step_towards` keeps
+  the last step at least `|dr| / 2`, but see PROP-17); Numerov ones may pass it.
 - Numerov `Ratio` holds `F(r) F(r - dr)^-1` with `F = (1 + dr² W / 12) psi`, not the ratio of
   `psi`; halving/doubling rebuild `f` from stored `W`, never by rescaling `f`.
 - Node counting: negative eigenvalues of `Y + y1` (LDLᵀ inertia via
-  `inverse_ldlt_inplace_nodes`), `dim - negative` inwards; at most one node per channel and step
-  (PROP-3).
+  `inverse_ldlt_inplace_nodes`), `dim - negative` inwards; the Airy propagators add
+  `reference_nodes` per channel, so their count holds for any step length. The constant-reference
+  ones count at most one node per channel and step (PROP-3).
 - Connections: `C_n` maps `psi(r_n)` to `psi(r_{n-1})`, always reported in the diabatic basis.
   After `propagate_to(r_match)` the last stored radius is `r_match`, so
   `reconstruct(wave_at_match, true)` starts at the matching point.
