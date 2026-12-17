@@ -1,5 +1,3 @@
-use std::f64::consts::PI;
-
 use crate::multi_channel::diabatic_log_derivative::{
     diag_mat_mul_inplace,
     identity_plus_scaled,
@@ -11,8 +9,10 @@ use crate::multi_channel::diabatic_log_derivative::{
 use crate::multi_channel::{
     Matrix,
     WMatrix,
+    largest,
 };
 use crate::single_channel::imbedding::ReducedImbeddings;
+use crate::single_channel::local_wavelength;
 use crate::step_strategy::ConstRefStepStrat;
 use crate::{
     Boundary,
@@ -118,17 +118,7 @@ impl<'a, W: WMatrix<f64>> QuasiAdiabaticLogDerivative<'a, W> {
     }
 
     fn step_r_target(&mut self, r: Option<f64>) {
-        let wavelength = {
-            let max_g_val = self
-                .step
-                .w_ref
-                .column_vector()
-                .iter()
-                .max_by(|a, b| a.partial_cmp(b).unwrap())
-                .unwrap();
-
-            2. * PI / max_g_val.abs().sqrt()
-        };
+        let wavelength = local_wavelength(largest(self.step.w_ref.column_vector().iter().copied()));
         let dr = self
             .step_strat
             .get_step(self.solution_local.r, self.solution_local.dr, wavelength);

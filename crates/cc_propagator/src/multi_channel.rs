@@ -3,8 +3,6 @@ pub mod diabatic_log_derivative;
 pub mod numerov;
 pub mod quasiadiabatic_log_derivative;
 
-use std::f64::consts::PI;
-
 use faer::linalg::solvers::DenseSolveCore;
 use faer::{
     ColRef,
@@ -17,6 +15,7 @@ use crate::{
     WaveStorage,
     WithConnectionWatcher,
     WithNodeCount,
+    single_channel,
 };
 
 // todo! make everything generic on matrix backend
@@ -38,16 +37,56 @@ pub trait WMatrix<E> {
     fn value_inplace(&self, r: f64, value: &mut Mat<E>);
 }
 
-#[inline]
-fn local_wavelength(red_coupling: &Mat<f64>) -> f64 {
-    let max_g_val = red_coupling
-        .diagonal()
-        .column_vector()
-        .iter()
-        .max_by(|a, b| a.partial_cmp(b).unwrap())
-        .unwrap();
+/// Returns the local wavelength of the fastest oscillating solution, estimated from the largest
+/// eigenvalue of the symmetric matrix `w`.
+///
+/// The eigenvalue is estimated in `O(n^2)` as the largest `W_ii + sum_j s_ij`, where
+/// `s_ij = sqrt(d^2 + W_ij^2) - |d|` with `d = (W_ii - W_jj) / 2` is the shift of the upper level
+/// of the two channels due to their coupling. The shift is `|W_ij|` for a coupling much larger
+/// than `|d|`, which gives the Gershgorin bound, and `W_ij^2 / |2 d|` for a much smaller one,
+/// where the bound would be far too large. The estimate is exact for two channels and for a
+/// diagonal `w`. It is never above the Gershgorin bound, but it can be below the eigenvalue for
+/// many channels coupled to each other with the same sign.
+///
+/// The wavelength is never longer than that of the largest diagonal element. With a negative
+/// diagonal the shifts can cancel it, which would give an infinite wavelength although `w` is not
+/// small; the magnitude of the diagonal limits the wavelength in this case.
+///
+/// # Panics
+///
+/// Panics if `w` is empty or the estimate is NaN.
+fn local_wavelength(w: &Mat<f64>) -> f64 {
+    let diagonal = w.diagonal().column_vector();
+    let shifted = (0..w.ncols()).map(|i| {
+        let shift: f64 = w
+            .col(i)
+            .iter()
+            .zip(diagonal.iter())
+            .enumerate()
+            .filter(|&(j, _)| j != i)
+            .map(|(_, (coupling, w_jj))| {
+                let d = (diagonal[i] - w_jj) / 2.;
+                (d * d + coupling * coupling).sqrt() - d.abs()
+            })
+            .sum();
 
-    2. * PI / max_g_val.abs().sqrt()
+        diagonal[i] + shift
+    });
+
+    let largest_diagonal = largest(diagonal.iter().copied());
+    single_channel::local_wavelength(largest(shifted).max(largest_diagonal.abs()))
+}
+
+/// Returns the largest of the diagonal elements or eigenvalues of `W`.
+///
+/// # Panics
+///
+/// Panics if there are no `values` or any of them is NaN.
+fn largest(values: impl Iterator<Item = f64>) -> f64 {
+    values
+        .inspect(|value| assert!(!value.is_nan(), "NaN in the W matrix"))
+        .reduce(f64::max)
+        .expect("the W matrix is empty")
 }
 
 impl WaveStorage<Mat<f64>> {
@@ -422,6 +461,43 @@ mod tests {
         }
     }
 
+    /// Matrices with a known largest eigenvalue: two coupled channels, where the estimate is exact,
+    /// a uniform coupling `c` of `n` degenerate channels, with the eigenvalue `W_ii + (n - 1) c`,
+    /// and channels coupled weakly to the first one, in second-order perturbation theory. With a
+    /// negative diagonal, the coupling must not lengthen the wavelength of its largest element,
+    /// whether the largest eigenvalue is zero or positive.
+    ///
+    /// Regression: the coupling was ignored, which gave an infinite wavelength for a zero diagonal.
+    #[test]
+    fn test_local_wavelength() {
+        let uniform = |diagonal: f64, c: f64| Matrix::from_fn(5, 5, |i, j| if i == j { diagonal } else { c });
+        let weak = Matrix::from_fn(4, 4, |i, j| match (i, j) {
+            _ if i == j => 50. - 100. * i as f64,
+            (0, _) | (_, 0) => -0.1,
+            _ => 0.,
+        });
+
+        for (label, w, largest) in [
+            ("one channel", mat![[7.]], 7.),
+            ("diagonal", mat![[-200., 0.], [0., 3.]], 3.),
+            ("zero diagonal", mat![[0., -4.], [-4., 0.]], 4.),
+            ("rotated", rotate_diag(25., 81.), 81.),
+            ("rotated, closed", rotate_diag(90., -50.), 90.),
+            ("uniform", uniform(2., 3.), 14.),
+            ("weak", weak, 50. + 0.01 * (1. / 100. + 1. / 200. + 1. / 300.)),
+            ("negative diagonal, zero eigenvalue", mat![[-5., 5.], [5., -5.]], 5.),
+            ("negative diagonal, open", rotate_diag(9., -500.), 245.5),
+        ] {
+            assert_approx_eq!(local_wavelength(&w), 2. * PI / f64::sqrt(largest), 1e-10, "{label}");
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "NaN in the W matrix")]
+    fn test_local_wavelength_nan() {
+        local_wavelength(&mat![[1., f64::NAN], [f64::NAN, 2.]]);
+    }
+
     // The tolerances are (end solution, reconstructed wavefunction).
 
     #[test]
@@ -504,8 +580,8 @@ mod tests {
     }
 
     /// The Numerov step doubles from `dr_min` until doubling would exceed
-    /// `wavelength / wave_ratio`, with the wavelength of the largest diagonal element of `W`, here
-    /// `(5² + 9²) / 2 = 53`: `1e-8 * 2^16 = 6.5536e-4`. The factors `f = 1 + dr^2 W / 12` of the
+    /// `wavelength / wave_ratio`, with the wavelength of the largest eigenvalue of `W`, here
+    /// `9² = 81`: `1e-8 * 2^16 = 6.5536e-4`. The factors `f = 1 + dr^2 W / 12` of the
     /// doubled steps must stay accurate although `dr^2 W / 12` is comparable to the rounding error
     /// of `f` at `dr_min`.
     ///

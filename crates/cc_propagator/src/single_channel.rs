@@ -26,8 +26,9 @@ pub trait WFunction {
     fn value(&self, r: f64) -> f64;
 }
 
+/// Returns the wavelength `2 pi / sqrt(|W|)` of a solution in a constant `W`.
 #[inline]
-fn local_wavelength(w_function: f64) -> f64 {
+pub(crate) fn local_wavelength(w_function: f64) -> f64 {
     2. * std::f64::consts::PI / w_function.abs().sqrt()
 }
 
