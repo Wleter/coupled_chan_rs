@@ -17,8 +17,6 @@ Line format: `- <ID>: **<crate>** `<file>` (`<symbol>`) — <issue>. <failing ca
 
 - QOL-3: **cc_qol_utils** `src/saving.rs` (`DataSaver::new` writer thread, `DataSaver::send`) — if the writer thread fails (I/O error), it drops the receiver. The next `send` then panics with an opaque `SendError`, and the real I/O error is only printed by `Drop` during unwinding. Under the proposed policy (WS-1), `send` should return a `Result` that carries the thread's error. (found: 3eb8131)
 
-- PROP-1: **cc_propagator** `src/single_channel/imbedding.rs` (`airy_power_series`, `airy_deriv_power_series`, `airy_power_series_odd`, `airy_deriv_power_series_odd`, `airy_power_series_even`, `airy_deriv_power_series_even`) — the "possibly inaccurate" warnings check `series.len() == n_max`, but these series can hold `n_max + 1` terms, so the warning does not fire when the series is exhausted (only `power_expansion_at_one` is right). (found: 4eeed5f)
-
 - CC-1: **coupled_chan** `src/coupling.rs` (`CollisionWMatrix::new`, `size`, `id`), `src/coupling/composite.rs` (`Composite::value_inplace`) — possible: `CollisionWMatrix::new` accepts a coupling of size 0 ("no coupling"), but `size()` and `id` use the coupling's size, so the `W` matrix is 0×0 instead of the asymptote's size. `cc_system::System::coupling` returns an empty `Composite` when every potential mask is zero. In addition, `Composite::value_inplace` with no components does not zero the target matrix, unlike the trait default. (found: ee97779)
 
 
@@ -91,7 +89,7 @@ Line format: `- <ID>: **<crate>** `<file>` (`<symbol>`) — <issue>. <failing ca
 
 - PROP-10: **cc_propagator** — duplication: the `Direction` → signed `dr` match is in all 7 constructors (could be a `Boundary` method); `step`/`propagate_to` repeat the back-transform to the diabatic basis in `QuasiAdiabaticLogDerivative` and multi-channel `AiryLogDerivative` (`impl Propagator`); `new`/`from_log_derivative` repeat setup; `QuasiAdiabaticLogDerivative::step_r_target` reimplements `local_wavelength`. (found: 4eeed5f)
 
-- PROP-11: **cc_propagator** `src/single_channel/imbedding.rs` (`power_expansion_at_one` and the `airy_*power_series*` helpers) — the series helpers allocate a `Vec` per call (several per step, in every channel for the multi-channel Airy) and warn with `println!` from a library. The four odd/even series are near-copies. (found: 4eeed5f)
+- PROP-11: **cc_propagator** `src/single_channel/imbedding.rs` (`truncate_series`, `sum_series` and the `airy_*power_series*` helpers) — `truncate_series` allocates a `Vec` per series (several per step, in every channel for the multi-channel Airy) and `sum_series` warns with `println!` from a library. The four odd/even series are near-copies. (found: 4eeed5f)
 
 - PROP-12: **cc_propagator** `src/single_channel/airy.rs`, `src/multi_channel/airy.rs` (`SQRT_3`, `FRAC_1_SQRT_3`, `use std::f64;`) — the constants are defined in both files (the multi-channel one already imports `get_imbeddings` from the single-channel module, so it could import these too), and `use std::f64;` is redundant (the primitive's methods resolve without it). (found: 4eeed5f)
 

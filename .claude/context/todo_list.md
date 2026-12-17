@@ -23,7 +23,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - QOL-1 **cc_qol_utils** — `HashVec::extend_sep` wrong start index
 - QOL-2 **cc_qol_utils** — `HashVec::from_hashmap` order is random per run (possible)
 - QOL-3 **cc_qol_utils** — `DataSaver` writer-thread failure gives opaque panic
-- PROP-1 **cc_propagator** — Airy series "inaccurate" warning never fires
 - CC-1 **coupled_chan** — size-0 coupling makes a 0×0 `W` (possible)
 - PROP-3 **cc_propagator** — constant-reference node count wrong for steps over `λ/2` (possible)
 - PROP-4 **cc_propagator** — multi Numerov LDLᵀ drops asymmetry of `R` (possible)

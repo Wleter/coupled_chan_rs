@@ -1,4 +1,4 @@
-<!-- synced: 40c8a32 -->
+<!-- synced: 3a20bd4 -->
 # cc_propagator
 
 Radial propagators for the single- and multi-channel Schrödinger equation. Each propagator holds
@@ -66,7 +66,8 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
   `1/dr` cancellation, returning an `ImbeddingStep`; `factor_and_shift(dr)` — its diagonal parts,
   also for a matrix `y`. Used by all log-derivative propagators.
 - `get_imbeddings(w_ref, w_deriv_ref, dr)` (private) — full Airy imbeddings `y1`, `y23`, `y4`
-  (doi:10.1063/1.4891809), with the asymptotic expansions they use.
+  (doi:10.1063/1.4891809), with the asymptotic expansions they use; all their series are summed by
+  `sum_series(terms, acc)`, which warns if the terms run out before reaching `acc`.
 - `reference_nodes(w_ref, w_deriv_ref, dr, y23)` — zeros of the reference solution within a step,
   for the node count of long steps; shared with the multi-channel Airy propagator.
 
