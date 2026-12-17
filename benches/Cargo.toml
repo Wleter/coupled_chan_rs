@@ -4,9 +4,10 @@ version.workspace = true
 edition.workspace = true
 
 [dev-dependencies]
-cc_propagator = {path = "../crates/cc_propagator"}
+cc_propagator = {path = "../crates/cc_propagator", features = ["multi_channel"]}
 hilbert_space = {path = "../crates/hilbert_space", features = ["faer"]}
 spin_algebra = {path = "../crates/spin_algebra"}
+faer.workspace = true
 diol = "0.13.1"
 
 [[bench]]
@@ -15,4 +16,8 @@ harness = false
 
 [[bench]]
 name = "single_channel_propagators"
+harness = false
+
+[[bench]]
+name = "multi_channel_propagators"
 harness = false
