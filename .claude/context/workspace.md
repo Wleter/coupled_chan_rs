@@ -32,7 +32,7 @@ Per-crate maps are `<crate>.md` in this directory.
 | cc_calculations | crates/cc_calculations | `Problem`/`DynProblem` traits with schema-validated input, and calculations: scattering, bound states, levels, adiabats, resonances, parameter dependence grids, Hamiltonian terms, potential scalings. |
 | cc_problems | crates/cc_problems | Concrete problems (diatom in B field, rotor–atom in B field, single channel) and the `AvailableProblems` registry; re-exports the core crates. |
 | coupled_chan_cli | crates/coupled_chan_cli | clap CLI: run problems from input files (JSON/JSON5/TOML), list problems, print input JSON schema. |
-| benches | benches | `diol` benchmarks of operator creation (`hilbert_space`, `spin_algebra`). |
+| benches | benches | `diol` benchmarks of operator creation (`hilbert_space`, `spin_algebra`) and the propagators (`cc_propagator`). |
 
 `coupled_chan_py/` is a Python package for analysing results (numpy/pandas); not part of the
 Cargo workspace.

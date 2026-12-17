@@ -9,7 +9,7 @@ connection matrices to a watcher (for wavefunction reconstruction).
 
 **Depends on (internal):** `cc_math_utils` (Airy functions), `cc_matrix_utils[faer]` (only with
 `multi_channel`) · **Used by:** `single_chan` (`single_channel`), `coupled_chan`
-(`multi_channel`), `cc_calculations` (through `coupled_chan` re-exports)
+(`multi_channel`), `cc_calculations` (through `coupled_chan` re-exports), `benches`
 
 Features: `single_channel` (default), `multi_channel` (faer; enables `single_channel`, since
 `multi_channel::airy` uses `single_channel::imbedding`).
