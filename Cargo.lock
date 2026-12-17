@@ -152,6 +152,7 @@ dependencies = [
 name = "benches"
 version = "0.1.0"
 dependencies = [
+ "cc_propagator",
  "diol",
  "hilbert_space",
  "spin_algebra",
