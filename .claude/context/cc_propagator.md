@@ -1,4 +1,4 @@
-<!-- synced: fe9b732 -->
+<!-- synced: 40c8a32 -->
 # cc_propagator
 
 Radial propagators for the single- and multi-channel Schrödinger equation. Each propagator holds
@@ -44,6 +44,7 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 
 ### `src/single_channel.rs` (feature `single_channel`)
 - `WFunction` (trait) — `value(r)` of `W`.
+- `local_wavelength(w)` (`pub(crate)`) — `2π / sqrt(|W|)`; shared with the multi-channel steps.
 - `SingleChanLogDerivPropagator<'a>` — blanket trait alias for `Propagator<LogDeriv<f64>> +
   WithNodeCount + WithConnectionWatcher`.
 - `WaveStorage<f64>::reconstruct(wave_init, last_first)` — wavefunction at the stored radii (the
@@ -80,6 +81,10 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 ### `src/multi_channel.rs` (feature `multi_channel`)
 - `Matrix = Mat<f64>` — matrix type of all multi-channel propagators.
 - `WMatrix<E>` (trait) — `size`, `value_inplace(r, &mut Mat)`.
+- `local_wavelength(w)` (private) — step scale of the diabatic log-derivatives and Numerov: `O(n²)`
+  estimate of the largest eigenvalue, diagonal plus the pairwise level repulsion (between the
+  largest diagonal element and the Gershgorin bound), at least `|max W_ii|`. `largest(values)` —
+  maximum with a NaN panic, also used by the quasi-adiabatic step on the eigenvalues.
 - `LogDerivativePropagator<'a>` — blanket trait alias, as in single channel.
 - `WaveStorage<Matrix>::reconstruct(wave_init, last_first)` — as in single channel.
 - `tests` — all five propagators vs two rotated analytic channels (linear, free/closed, power

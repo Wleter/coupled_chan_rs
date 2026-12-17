@@ -28,7 +28,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - PROP-3 **cc_propagator** — constant-reference node count wrong for steps over `λ/2` (possible)
 - PROP-4 **cc_propagator** — multi Numerov LDLᵀ drops asymmetry of `R` (possible)
 - PROP-6 **cc_propagator** — Airy asymptotic branch used for large `|dx/x|`
-- PROP-7 **cc_propagator** — `local_wavelength` ignores coupling (possible)
 - PROP-8 **cc_propagator** — multi Airy error estimate dilutes `W''`, `k → 0` (possible)
 - PROP-9 **cc_propagator** — Numerov has no guard for `f ≤ 0` (possible)
 - CC-2 **coupled_chan** — `asymptote_dep` is `todo!()` for `Composite`, `Diagonal`
@@ -81,3 +80,4 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 
 - SCH-1 **single_chan** — MLR higher `betas` / damping untested
 - PROP-15 **cc_propagator** — no independent reference for `r`-dependent coupling in multi-channel tests
+- PROP-16 **cc_propagator** — `test_many_channels` takes over a minute in debug builds
