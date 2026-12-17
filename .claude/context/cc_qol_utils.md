@@ -7,8 +7,7 @@ background-thread `DataSaver`. Several modules are legacy and unused (QOL-4).
 
 **Depends on (internal):** none · **Used by:** `single_chan`, `coupled_chan` (re-exports
 `Composite`, `Pair`), `atomic_systems`, `cc_system` (`Composite`, `HashVec`, `CloneAny`),
-`cc_calculations` (`DataSaver`, `FileAccess`, `JsonFormat`); declared but unused in
-`cc_problems`, `coupled_chan_cli` (WS-3).
+`cc_calculations` (`DataSaver`, `FileAccess`, `JsonFormat`).
 
 External: `anyhow`, `serde`, `serde_json`, `schemars`, `dyn-clone`, `downcast-rs`. No features.
 

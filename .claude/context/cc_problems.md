@@ -6,8 +6,8 @@ types, Hamiltonian construction from `atomic_systems` building blocks, and a nam
 map with allowed grid modifiers). Re-exports the crates a problem user needs.
 
 **Depends on (internal):** `cc_calculations`, `atomic_systems`, `cc_system`, `coupled_chan`,
-`hilbert_space`, `spin_algebra`, `unit_systems`, `cc_math_utils` (`brent_root_method`),
-`cc_qol_utils` (declared, unused — WS-3) · **Used by:** `coupled_chan_cli`.
+`hilbert_space`, `spin_algebra`, `unit_systems`, `cc_math_utils` (`brent_root_method`) ·
+**Used by:** `coupled_chan_cli`.
 
 ## Files
 

@@ -1,15 +1,15 @@
-<!-- synced: ee97779 -->
+<!-- synced: 40c5c02 -->
 # coupled_chan_cli
 
 Command-line front end (`clap`): reads a problem input file (JSON/JSONC/JSON5/TOML, with optional
 `defaults` files merged underneath), converts it to `ProblemInput` and runs it through
 `cc_problems::available_problems()`. Also lists problems and writes a problem's JSON schema.
 
-**Depends on (internal):** `cc_problems`, `cc_calculations` (`ProblemInput`); `coupled_chan`,
-`cc_qol_utils` declared but unused (WS-3) · **Used by:** — (binary).
+**Depends on (internal):** `cc_problems`, `cc_calculations` (`ProblemInput`) · **Used by:** —
+(binary).
 
-External: `clap`, `serde_json`, `json_comments`, `json5`, `toml`, `anyhow`; `clebsch-gordan`
-declared but unused.
+External: `clap`, `serde`, `serde_json`, `json_comments`, `json5`, `toml`, `anyhow`; `faer` through
+`cc_problems::hilbert_space`.
 
 ## Files
 
@@ -17,7 +17,9 @@ declared but unused.
 - `main` — `CoupledChanCli::parse().execute(available_problems())`.
 
 ### `src/lib.rs`
-- `CoupledChanCli` — subcommands `problem`, `available-problems`, `scheme`; `execute(problems)`.
+- `CoupledChanCli` — subcommands `problem`, `available-problems`, `scheme`; `execute(problems)`,
+  which sets faer's global parallelism to `Seq` (other programs using the crates have to do it
+  themselves).
 
 ### `src/problem.rs`
 - `ProblemArgs { input, plugin, workers, worker }` — `run_problems` (CLI-1).

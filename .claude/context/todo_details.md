@@ -71,8 +71,6 @@ Line format: `- <ID>: **<crate>** `<file>` (`<symbol>`) — <issue>. <failing ca
 
 - QOL-4: **cc_qol_utils** — legacy, unused public items: `problem_selector` module (`get_args`, `ProblemSelector`, `problems_impl!`), `make_cache!`/`cache_function!`, `params::Params`, `PotentialLoader`, `saving::DatFormat`, `HashVec::extend_sep`. Candidates for removal, at the author's discretion. (found: 3eb8131)
 
-- WS-3: **cc_problems, coupled_chan_cli** `Cargo.toml` — `cc_qol_utils` is a declared dependency but is not used in either crate. (found: 3eb8131)
-
 - QOL-5: **cc_qol_utils** `src/hash_vec.rs` (`HashVec` fields `map`, `vec`) — `pub`, so callers can break the index invariant; `cc_system` relies on `.vec` directly. Consider accessor methods (`values()`, `values_mut()`, `iter()`). (found: 3eb8131)
 
 - QOL-6: **cc_qol_utils** `src/hash_vec.rs` (`impl HashVec`, `extend_sep`) — the `impl` block bounds `Key: Clone + Debug`, which only `mapped` (Clone) needs; `insert`/`extend` don't. `extend_sep` calls `.into_iter()` on an iterator a second time. (found: 3eb8131)
@@ -116,8 +114,6 @@ Line format: `- <ID>: **<crate>** `<file>` (`<symbol>`) — <issue>. <failing ca
 - CLI-1: **coupled_chan_cli** — style: `parse_input` (`src/problem.rs`) panics (`unwrap`/`panic!`) although callers return `anyhow::Result`; `merge` duplicates `merge_inplace`; `ProgramInput` mirrors `ProblemInput` without the worker fields; the `--plugin` argument is unused; `SchemeArgs` field docs both say "input file path" (`src/scheme.rs`); `clebsch-gordan` and `coupled_chan` are declared dependencies but unused. (found: ee97779)
 
 - SCH-1: **single_chan** `src/interaction/morse_long_range.rs` (`mod tests`) — the unit tests pin the MLR shape only at `r_e`, at `r_ref` (`β = betas[0]`, undamped) and at large `r`; the higher `betas` terms and the damped `u_LR` away from large `r` need a literature MLR potential with tabulated values (integration test). (found: 83f6165)
-
-- PROP-17: **cc_propagator** `src/multi_channel/numerov.rs` (`RatioNumerov::new`), `diabatic_log_derivative.rs`, `quasiadiabatic_log_derivative.rs`, `airy.rs` (`new`) — the steps use `Par::Seq`, but the constructors multiply and invert with the `*` operator and `partial_piv_lu().inverse()`, which take faer's global parallelism (all threads by default). Construction plus 200 Numerov steps of 50 channels: median 56 ms with 20 threads, 12 ms with `RAYON_NUM_THREADS=1`; for Johnson 26 and 23 ms. The same holds for the Numerov connection with a watcher, in every step. `cc_calculations` (`dependence.rs`) also runs whole calculations in a rayon pool, where this nests. Either `Par::Seq` products here or a global setting in the application. (found: 33a8d74)
 
 - PROP-16: **cc_propagator** `src/multi_channel.rs` (`multi_channel::tests::test_many_channels`) — 30 channels with fixed steps down to 2.5e-3 take over 60 s in a debug build (the test harness warns), against the "well under a second per crate" of the test policy; it dominates `verify.sh cc_propagator`. Fewer channels or steps may still show the growth of the asymmetry, or an `opt-level` for `faer` in the dev profile. (found: fe9b732)
 
