@@ -2,6 +2,10 @@ pub mod problem;
 pub mod scheme;
 
 use anyhow::Result;
+use cc_problems::hilbert_space::faer::{
+    Par,
+    set_global_parallelism,
+};
 use cc_problems::problems::AvailableProblems;
 use clap::Parser;
 
@@ -31,7 +35,14 @@ impl CoupledChanCli {
         <Self as Parser>::parse()
     }
 
+    /// Executes the command with the given `problems`.
+    ///
+    /// Sets the global parallelism of `faer` to sequential for the whole process. Starting threads
+    /// costs more than it gains for matrices of up to a few hundred channels, and the calculations
+    /// are already distributed over threads by the grid of a parameter dependence.
     pub fn execute(self, problems: AvailableProblems) -> Result<()> {
+        set_global_parallelism(Par::Seq);
+
         match self.command {
             Commands::Problem(problem_args) => problem_args.run_problems(problems),
             Commands::AvailableProblems => {
@@ -41,5 +52,23 @@ impl CoupledChanCli {
             }
             Commands::Scheme(scheme_args) => scheme_args.generate_scheme(problems),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use cc_problems::hilbert_space::faer::get_global_parallelism;
+    use cc_problems::problems::available_problems;
+
+    use super::*;
+
+    /// Regression: matrix operations outside the propagation steps ran on all threads, which made
+    /// the creation of a propagator slower than its propagation.
+    #[test]
+    fn test_execute_sequential_matrix_operations() {
+        let cli = CoupledChanCli::try_parse_from(["coupled_chan_cli", "available-problems"]).unwrap();
+        cli.execute(available_problems()).unwrap();
+
+        assert!(matches!(get_global_parallelism(), Par::Seq));
     }
 }
