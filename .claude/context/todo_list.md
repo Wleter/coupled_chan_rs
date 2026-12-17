@@ -74,6 +74,7 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - CALC-9 **cc_calculations** — duplicated rebuild/search code, `println!`
 - PRB-1 **cc_problems** — duplicates `cc_calculations` bound-state code
 - CLI-1 **coupled_chan_cli** — panicking `parse_input`, unused items
+- PROP-17 **cc_propagator** — multi-channel constructors use faer's global parallelism
 
 ## Test coverage
 
