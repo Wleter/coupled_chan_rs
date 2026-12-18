@@ -126,6 +126,7 @@ mod tests {
             change_power: 3.,
             dr_min: 1e-3,
             dr_max: 1.,
+            damp_towards_origin: false,
         }
     }
 
@@ -424,6 +425,7 @@ mod tests {
             change_power: 3.,
             dr_min: 1e-3,
             dr_max: 1.,
+            damp_towards_origin: false,
         };
         let mut airy = AiryLogDerivative::new(&channel, step, boundary);
 

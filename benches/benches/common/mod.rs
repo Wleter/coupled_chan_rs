@@ -53,6 +53,7 @@ pub fn error_estimated_step(tolerance: f64) -> LinearRefStepStrat {
         change_power: 3.,
         dr_min: 1e-4,
         dr_max: 1.,
+        damp_towards_origin: true,
     }
 }
 

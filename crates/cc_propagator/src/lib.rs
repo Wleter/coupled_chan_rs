@@ -160,6 +160,7 @@ pub(crate) mod test_utils {
                     change_power: 3.,
                     dr_min,
                     dr_max,
+                    damp_towards_origin: false,
                 });
             }
         }

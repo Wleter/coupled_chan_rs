@@ -387,6 +387,9 @@ pub enum LinearRefStep {
         tolerance: f64,
         #[serde(default = "default_change_power_linear_ref")]
         change_power: f64,
+        /// See `LinearRefStepStrat::ErrorEstimated`.
+        #[serde(default = "default_damp_towards_origin")]
+        damp_towards_origin: bool,
     },
     Transitioned {
         transition_point: Scalar<Length>,
@@ -400,6 +403,9 @@ fn default_tolerance_linear_ref() -> f64 {
 }
 fn default_change_power_linear_ref() -> f64 {
     3.0
+}
+fn default_damp_towards_origin() -> bool {
+    true
 }
 
 impl LinearRefStep {
@@ -417,6 +423,7 @@ impl LinearRefStep {
                 dr_max,
                 tolerance,
                 change_power,
+                damp_towards_origin,
             } => {
                 let converter = atomic_units::units_converter();
                 let dr_min = converter.scalar_value(dr_min);
@@ -427,6 +434,7 @@ impl LinearRefStep {
                     change_power: *change_power,
                     dr_min,
                     dr_max,
+                    damp_towards_origin: *damp_towards_origin,
                 }
             }
             LinearRefStep::Transitioned {
@@ -454,6 +462,7 @@ impl LinearRefStep {
                 dr_max,
                 tolerance,
                 change_power,
+                damp_towards_origin: _,
             } => {
                 dr_min.scale(scaling);
                 dr_max.scale(scaling);
