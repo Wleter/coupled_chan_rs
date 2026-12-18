@@ -26,7 +26,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - CC-1 **coupled_chan** — size-0 coupling makes a 0×0 `W` (possible)
 - PROP-3 **cc_propagator** — constant-reference node count wrong for steps over `λ/2` (possible, unrealistic steps)
 - PROP-4 **cc_propagator** — multi Numerov LDLᵀ drops asymmetry of `R` (possible)
-- PROP-6 **cc_propagator** — Airy asymptotic branch used for large `|dx/x|`
 - PROP-8 **cc_propagator** — multi Airy error estimate dilutes `W''`, `k → 0` (possible)
 - PROP-9 **cc_propagator** — Numerov has no guard for `f ≤ 0` (possible)
 - CC-2 **coupled_chan** — `asymptote_dep` is `todo!()` for `Composite`, `Diagonal`
