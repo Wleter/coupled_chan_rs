@@ -35,9 +35,11 @@ Core types and traits shared by all propagators.
 ### `src/step_strategy.rs`
 Step-size rules; returned steps carry the sign of `dr_prev`.
 - `ConstRefStepStrat` — `Fixed`, `LocalWavelength`, `Transitioned`.
-- `LinearRefStepStrat` — `Fixed`, `ErrorEstimated` (Airy error estimate from `W'`, `W''`),
+- `LinearRefStepStrat` — `Fixed`, `ErrorEstimated` (Airy error estimate from `W'`, `W''`;
+  `damp_towards_origin` shrinks steps towards `r = 0` by `(|r + dr| / |r|)^3`),
   `Transitioned`.
-- `tests` — `Transitioned` selection for both strategies, both directions.
+- `tests` — `Transitioned` selection for both strategies, both directions; the damping towards
+  the origin on both sides of it. The other tests run without the damping.
 
 ### `src/propagator_watcher.rs`
 - `PropagatorWatcher<R>` (trait) — `init`/`before_step`/`after_step`/`finalize` hooks. Unused.

@@ -84,6 +84,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   `scale_step`.
 - `TwoSegmentPropagator` — switches propagator at `segment_change` in either direction.
 - `ConstRefStep`/`LinearRefStep` (serde) → `cc_propagator` step strategies; `scale_step`.
+  `damp_towards_origin` of `ErrorEstimated` defaults to `true` (scattering on atomic potentials).
 - `Boundary` — `VanishingWkb` or `Set { value, derivative }`; `get_boundary(r, direction, w)`.
 - `ScatteringCalc<P> { mass }` (`SingleCalc`).
 
