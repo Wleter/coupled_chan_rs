@@ -414,40 +414,45 @@ fn airy_y(x: f64, delta: f64, n_max: usize, acc: f64) -> (f64, f64) {
     }
 }
 
-/// Returns the `terms` before the first one smaller in magnitude than `acc`, and whether there is
-/// such a term, i.e. whether the series converged to `acc`.
-fn truncate_series(terms: impl Iterator<Item = f64>, acc: f64) -> (Vec<f64>, bool) {
-    let mut converged = false;
-    let series = terms
-        .take_while(|term| {
-            converged = term.abs() < acc;
-            !converged
-        })
-        .collect();
+/// Returns the sum of `terms` before the first one at most `acc` times the first term in
+/// magnitude.
+///
+/// The sum is compensated (Neumaier), so its rounding error stays at about one unit in the last
+/// place without storing the terms.
+///
+/// # Panics
+///
+/// Panics if no term is that small, which includes NaN terms. The series are used only where
+/// they converge within their number of terms (see [`get_imbeddings`]), so this is a broken
+/// invariant.
+fn sum_series(mut terms: impl Iterator<Item = f64>, acc: f64) -> f64 {
+    let first = terms.next().expect("a series has at least one term");
+    let threshold = acc * first.abs();
 
-    (series, converged)
-}
+    let (mut sum, mut compensation) = (first, 0.);
+    let mut last = first;
+    for term in terms {
+        if term.abs() <= threshold {
+            return sum + compensation;
+        }
 
-/// Returns the sum of `terms` up to the first one smaller in magnitude than `acc`, with a warning
-/// if there is no such term.
-fn sum_series(terms: impl Iterator<Item = f64>, acc: f64) -> f64 {
-    let (series, converged) = truncate_series(terms, acc);
-
-    if !converged {
-        println!(
-            "Series expansion possibly inaccurate, last term: {:?}, wanted accuracy: {acc}",
-            series.last()
-        )
+        let new_sum = sum + term;
+        compensation += if sum.abs() >= term.abs() {
+            (sum - new_sum) + term
+        } else {
+            (term - new_sum) + sum
+        };
+        sum = new_sum;
+        last = term;
     }
 
-    // for numerical stability sum from smallest to largest values
-    series.iter().rev().sum()
+    panic!("series not converged: last term {last:e}, first {first:e}, relative accuracy {acc:e}")
 }
 
 /// calculates (1 + x)^k - 1 as a power series with up to `n_max` terms to numerical accuracy `acc`
+/// relative to its first term `k x`
 fn power_expansion_at_one(x: f64, k: f64, n_max: usize, acc: f64) -> f64 {
     let mut series_n = 1.0;
-    let rel_acc = (k * x).abs() * acc;
 
     let terms = (1..=n_max).map(|n| {
         let n_f = n as f64;
@@ -456,125 +461,82 @@ fn power_expansion_at_one(x: f64, k: f64, n_max: usize, acc: f64) -> f64 {
         series_n
     });
 
-    sum_series(terms, rel_acc)
+    sum_series(terms, acc)
 }
 
-/// calculates power series of the airy expansion sum_k c_k zeta^-k, with up to `n_max` terms to
-/// numerical accuracy `acc`.
+/// Terms `(k, c_k zeta^-k)`, `k = 0, 1, ...`, of the asymptotic expansion of the Airy functions,
+/// with `c_0 = 1` and `c_k = c_(k-1) (6k - 5) (6k - 3) (6k - 1) / (216 (2k - 1) k)` (`u_k` of
+/// DLMF 9.7.2).
+fn airy_terms(zeta: f64) -> impl Iterator<Item = (usize, f64)> {
+    let mut term = 1.;
+
+    (0..).map(move |k| {
+        if k > 0 {
+            let k_f = k as f64;
+            term *= 3. / 4. * (6. - 5. / k_f) * ((6. * k_f - 1.) / 54.);
+            term /= zeta;
+        }
+
+        (k, term)
+    })
+}
+
+/// Term `(k, d_k zeta^-k)` of the expansion of the Airy derivatives from `(k, c_k zeta^-k)`, with
+/// `d_k = -(6k + 1) / (6k - 1) c_k` (`v_k` of DLMF 9.7.2).
+fn airy_deriv_term((k, term): (usize, f64)) -> (usize, f64) {
+    let k_f = k as f64;
+
+    (k, (1. + 6. * k_f) / (1. - 6. * k_f) * term)
+}
+
+/// Terms `(-1)^n t_(2n + parity)` of the terms `(k, t_k)`, for the odd (`parity = 1`) or the even
+/// (`parity = 0`) part of an expansion.
+fn alternating_part(terms: impl Iterator<Item = (usize, f64)>, parity: usize) -> impl Iterator<Item = f64> {
+    terms
+        .filter(move |(k, _)| k % 2 == parity)
+        .map(|(k, term)| if (k / 2) % 2 == 0 { term } else { -term })
+}
+
+/// calculates power series of the airy expansion sum_k c_k zeta^-k, with up to `n_max + 1` terms
+/// to numerical accuracy `acc`.
 fn airy_power_series(zeta: f64, n_max: usize, acc: f64) -> f64 {
-    let mut term_n = 1.0;
-
-    let terms = [1.0].into_iter().chain((1..=n_max).map(|n| {
-        let n_f = n as f64;
-        term_n *= 3. / 4. * (6. - 5. / n_f) * ((6. * n_f - 1.) / 54.);
-        term_n /= zeta;
-
-        term_n
-    }));
-
-    sum_series(terms, acc)
+    sum_series(airy_terms(zeta).map(|(_, term)| term).take(n_max + 1), acc)
 }
 
-/// calculates power series of the airy derivative expansion sum_k d_k zeta^-k, with up to `n_max`
-/// terms to numerical accuracy `acc`.
+/// calculates power series of the airy derivative expansion sum_k d_k zeta^-k, with up to
+/// `n_max + 1` terms to numerical accuracy `acc`.
 fn airy_deriv_power_series(zeta: f64, n_max: usize, acc: f64) -> f64 {
-    let mut term_n_c = 1.0;
+    let terms = airy_terms(zeta).map(airy_deriv_term);
 
-    let terms = [1.0].into_iter().chain((1..=n_max).map(|n| {
-        let n_f = n as f64;
-        term_n_c *= 3. / 4. * (6. - 5. / n_f) * ((6. * n_f - 1.) / 54.);
-        term_n_c /= zeta;
-
-        (1. + 6. * n_f) / (1. - 6. * n_f) * term_n_c
-    }));
-
-    sum_series(terms, acc)
+    sum_series(terms.map(|(_, term)| term).take(n_max + 1), acc)
 }
 
 /// calculates power series of the airy expansion sum_k (-1)^k c_(2k+1) zeta^-(2k+1), with up to
-/// `n_max` terms to numerical accuracy `acc`.
+/// `n_max + 1` terms to numerical accuracy `acc` relative to its first term.
 fn airy_power_series_odd(zeta: f64, n_max: usize, acc: f64) -> f64 {
-    let mut index_2n_1 = 1;
-    let mut term_2n_1 = 3.75 / 54. / zeta;
-    let rel_acc = term_2n_1.abs() * acc;
-
-    let terms = (0..=n_max).map(|n| {
-        while index_2n_1 < 2 * n + 1 {
-            index_2n_1 += 1;
-            let n_f = index_2n_1 as f64;
-            term_2n_1 *= 3. / 4. * (6. - 5. / n_f) * ((6. * n_f - 1.) / 54.);
-            term_2n_1 /= zeta;
-        }
-
-        (-1i32).pow(n as u32) as f64 * term_2n_1
-    });
-
-    sum_series(terms, rel_acc)
+    sum_series(alternating_part(airy_terms(zeta), 1).take(n_max + 1), acc)
 }
 
 /// calculates power series of the airy derivative expansion sum_k (-1)^k d_(2k+1) zeta^-(2k+1),
-/// with up to `n_max` terms to numerical accuracy `acc`.
+/// with up to `n_max + 1` terms to numerical accuracy `acc` relative to its first term.
 fn airy_deriv_power_series_odd(zeta: f64, n_max: usize, acc: f64) -> f64 {
-    let mut index_2n_1 = 1;
-    let mut term_2n_1_c = 3.75 / 54. / zeta;
-    let rel_acc = 7. / 5. * term_2n_1_c.abs() * acc;
+    let terms = airy_terms(zeta).map(airy_deriv_term);
 
-    let terms = (0..=n_max).map(|n| {
-        while index_2n_1 < 2 * n + 1 {
-            index_2n_1 += 1;
-            let n_f = index_2n_1 as f64;
-            term_2n_1_c *= 3. / 4. * (6. - 5. / n_f) * ((6. * n_f - 1.) / 54.);
-            term_2n_1_c /= zeta;
-        }
-        let n_f = index_2n_1 as f64;
-        let term_2n_1 = (1. + 6. * n_f) / (1. - 6. * n_f) * term_2n_1_c;
-
-        (-1i32).pow(n as u32) as f64 * term_2n_1
-    });
-
-    sum_series(terms, rel_acc)
+    sum_series(alternating_part(terms, 1).take(n_max + 1), acc)
 }
 
-/// calculates power series of the airy expansion sum_k (-1)^k c_2k zeta^-2k, with up to `n_max`
-/// terms to numerical accuracy `acc`.
+/// calculates power series of the airy expansion sum_k (-1)^k c_2k zeta^-2k, with up to
+/// `n_max + 1` terms to numerical accuracy `acc`.
 fn airy_power_series_even(zeta: f64, n_max: usize, acc: f64) -> f64 {
-    let mut index_2n = 0;
-    let mut term_2n = 1.;
-
-    let terms = (0..=n_max).map(|n| {
-        while index_2n < 2 * n {
-            index_2n += 1;
-            let n_f = index_2n as f64;
-            term_2n *= 3. / 4. * (6. - 5. / n_f) * ((6. * n_f - 1.) / 54.);
-            term_2n /= zeta;
-        }
-
-        (-1i32).pow(n as u32) as f64 * term_2n
-    });
-
-    sum_series(terms, acc)
+    sum_series(alternating_part(airy_terms(zeta), 0).take(n_max + 1), acc)
 }
 
 /// calculates power series of the airy derivative expansion sum_k (-1)^k d_2k zeta^-2k, with up to
-/// `n_max` terms to numerical accuracy `acc`.
+/// `n_max + 1` terms to numerical accuracy `acc`.
 fn airy_deriv_power_series_even(zeta: f64, n_max: usize, acc: f64) -> f64 {
-    let mut index_2n = 0;
-    let mut term_2n_c = 1.;
+    let terms = airy_terms(zeta).map(airy_deriv_term);
 
-    let terms = (0..=n_max).map(|n| {
-        while index_2n < 2 * n {
-            index_2n += 1;
-            let n_f = index_2n as f64;
-            term_2n_c *= 3. / 4. * (6. - 5. / n_f) * ((6. * n_f - 1.) / 54.);
-            term_2n_c /= zeta;
-        }
-        let n_f = index_2n as f64;
-        let term_2n = (1. + 6. * n_f) / (1. - 6. * n_f) * term_2n_c;
-
-        (-1i32).pow(n as u32) as f64 * term_2n
-    });
-
-    sum_series(terms, acc)
+    sum_series(alternating_part(terms, 0).take(n_max + 1), acc)
 }
 
 #[cfg(test)]
@@ -629,20 +591,62 @@ mod tests {
         assert_approx_eq!(airy_y_1.0 * f64::exp(airy_y_1.1), 0.282239, 1e-3);
     }
 
-    /// The series converged only if a term below the accuracy was reached, also by the last term
-    /// available. NaN terms never converge.
+    /// The sum stops before the first term at most the accuracy times the first term, also when
+    /// that is the last term available; a vanishing first term sums to zero.
+    #[test]
+    fn test_sum_series() {
+        let halves = |n: i32, first: f64| (0..n).map(move |i| first * (-0.5_f64).powi(i));
+
+        assert_eq!(sum_series(halves(10, 1.), 0.2), 0.75);
+        assert_eq!(sum_series(halves(4, 1.), 0.2), 0.75);
+        assert_eq!(sum_series(halves(10, -8.), 0.2), -6.);
+        assert_eq!(sum_series([0., 0.].into_iter(), 0.2), 0.);
+    }
+
+    /// Without a term below the accuracy the series did not converge.
     ///
     /// Regression: convergence was read off the number of terms, which was off by one for the
     /// series with a zeroth term, so running out of terms gave no warning.
     #[test]
-    fn test_truncate_series() {
-        let halves = |n: i32| (0..n).map(|i| (-0.5_f64).powi(i));
+    #[should_panic(expected = "series not converged")]
+    fn test_sum_series_not_converged() {
+        sum_series((0..3).map(|i| (-0.5_f64).powi(i)), 0.2);
+    }
 
-        assert_eq!(truncate_series(halves(10), 0.2), (vec![1., -0.5, 0.25], true));
-        assert_eq!(truncate_series(halves(4), 0.2), (vec![1., -0.5, 0.25], true));
-        assert_eq!(truncate_series(halves(3), 0.2), (vec![1., -0.5, 0.25], false));
-        assert_eq!(truncate_series([].into_iter(), 0.2), (vec![], false));
-        assert!(!truncate_series([1., f64::NAN, f64::NAN].into_iter(), 0.2).1);
+    /// NaN terms never converge.
+    #[test]
+    #[should_panic(expected = "series not converged")]
+    fn test_sum_series_nan() {
+        sum_series([1., f64::NAN, f64::NAN].into_iter(), 0.2);
+    }
+
+    /// The compensated sum is exact where a plain sum of the terms in order loses the small ones.
+    #[test]
+    fn test_sum_series_compensated() {
+        let terms = [1., 1e-16, 1e-16, 1e-16, 1e-16, 0.];
+
+        assert_eq!(sum_series(terms.into_iter(), 1e-20), 1. + 4e-16);
+    }
+
+    /// The series of the asymptotic branch of [`get_imbeddings`] converge within `AIRY_N_MAX`
+    /// terms at the edge of the branch, the nearest end at `ASYMPTOTIC_CRITERION` from the turning
+    /// point and the longest step, on both sides of the turning point and in both directions.
+    #[test]
+    fn test_asymptotic_series_converge_at_edge() {
+        let near = ASYMPTOTIC_CRITERION;
+        let far = near * (1. + ASYMPTOTIC_MAX_RATIO);
+
+        for (x, dx) in [(near, far - near), (far, near - far), (-near, near - far), (-far, far - near)] {
+            let values = [
+                airy_x(x, dx, AIRY_N_MAX, AIRY_ACC),
+                airy_y(x, dx, AIRY_N_MAX, AIRY_ACC),
+                airy_y(x + dx, -dx, AIRY_N_MAX, AIRY_ACC),
+            ];
+
+            for (a, b) in values {
+                assert!(a.is_finite() && b.is_finite(), "x = {x}, dx = {dx}");
+            }
+        }
     }
 
     /// For a constant reference, `k cot(k dr) - 1/dr = -w dr / 3 - w² dr³ / 45 - ...` and
