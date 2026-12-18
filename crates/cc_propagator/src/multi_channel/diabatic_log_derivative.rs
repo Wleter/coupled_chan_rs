@@ -3,7 +3,13 @@ use std::marker::PhantomData;
 use crate::multi_channel::{
     Matrix,
     WMatrix,
+    diag_mat_mul_inplace,
+    identity_plus_scaled,
     local_wavelength,
+    mat_diag_add_inplace,
+    mat_diag_mul_inplace,
+    mat_diag_sub_inplace,
+    symmetric_matmul,
 };
 use crate::single_channel::imbedding::ReducedImbeddings;
 use crate::step_strategy::ConstRefStepStrat;
@@ -30,10 +36,7 @@ use faer::Accum::{
     Replace,
 };
 use faer::Par::Seq;
-use faer::diag::{
-    Diag,
-    DiagRef,
-};
+use faer::diag::Diag;
 use faer::dyn_stack::MemBuffer;
 use faer::linalg::matmul::triangular::BlockStructure;
 use faer::linalg::matmul::{
@@ -43,8 +46,6 @@ use faer::linalg::matmul::{
 use faer::linalg::solvers::DenseSolveCore;
 use faer::matrix_free::LinOp as _;
 use faer::{
-    MatMut,
-    MatRef,
     Shape,
     make_guard,
     unzip,
@@ -340,87 +341,4 @@ impl<R: LogDerivReference> LogDerivativeStep<'_, R> {
             (factor[i], shift[i]) = imbeddings.factor_and_shift(h);
         }
     }
-}
-
-/// Calculates `out = alpha lhs rhs` for a product that is symmetric, e.g. of two functions of one
-/// symmetric matrix.
-///
-/// Only the lower triangle is calculated and mirrored, so `out` is exactly symmetric: an
-/// antisymmetric rounding error left in the log-derivative can grow from step to step until it
-/// dominates the solution.
-pub(crate) fn symmetric_matmul(mut out: MatMut<f64>, lhs: MatRef<f64>, rhs: MatRef<f64>, alpha: f64) {
-    triangular::matmul(
-        out.as_mut(),
-        BlockStructure::TriangularLower,
-        Replace,
-        lhs,
-        BlockStructure::Rectangular,
-        rhs,
-        BlockStructure::Rectangular,
-        alpha,
-        Seq,
-    );
-    copy_lower_to_upper(out);
-}
-
-/// Calculates `out = 1 + scale mat`, with the identity matrix `1`.
-pub(crate) fn identity_plus_scaled(mut out: MatMut<f64>, scale: f64, mat: MatRef<f64>) {
-    zip!(out.as_mut(), mat).for_each(|unzip!(o, m)| *o = scale * m);
-    zip!(out.diagonal_mut()).for_each(|unzip!(o)| *o += 1.);
-}
-
-pub(crate) fn diag_mat_mul_inplace<N: Shape, K: Shape>(a: DiagRef<f64, N>, b: MatMut<f64, N, K>) {
-    let a_shape = a.dim();
-    let (b_rows, b_cols) = b.shape();
-    assert_eq!(a_shape, b_rows);
-
-    make_guard!(n);
-    make_guard!(k);
-    let n = b_rows.bind(n);
-    let k = b_cols.bind(k);
-
-    let a = a.as_shape(n);
-    let mut b = b.as_shape_mut(n, k);
-
-    for j in k.indices() {
-        for i in n.indices() {
-            b[(i, j)] *= a[i]
-        }
-    }
-}
-
-pub(crate) fn mat_diag_mul_inplace<N: Shape, K: Shape>(a: MatMut<f64, N, K>, b: DiagRef<f64, K>) {
-    let (a_rows, a_cols) = a.shape();
-    let b_shape = b.dim();
-    assert_eq!(a_cols, b_shape);
-
-    make_guard!(n);
-    make_guard!(k);
-    let n = a_rows.bind(n);
-    let k = a_cols.bind(k);
-
-    let mut a = a.as_shape_mut(n, k);
-    let b = b.as_shape(k);
-
-    for j in k.indices() {
-        for i in n.indices() {
-            a[(i, j)] *= b[j]
-        }
-    }
-}
-
-pub(crate) fn mat_diag_add_inplace(a: MatMut<f64>, b: DiagRef<f64>) {
-    a.diagonal_mut()
-        .column_vector_mut()
-        .iter_mut()
-        .zip(b.column_vector().iter())
-        .for_each(|(b2, y)| *b2 += y);
-}
-
-pub(crate) fn mat_diag_sub_inplace(a: MatMut<f64>, b: DiagRef<f64>) {
-    a.diagonal_mut()
-        .column_vector_mut()
-        .iter_mut()
-        .zip(b.column_vector().iter())
-        .for_each(|(b2, y)| *b2 -= y);
 }

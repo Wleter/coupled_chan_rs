@@ -1,13 +1,11 @@
-use crate::multi_channel::diabatic_log_derivative::{
+use crate::multi_channel::{
+    Matrix,
+    WMatrix,
     diag_mat_mul_inplace,
     identity_plus_scaled,
     mat_diag_add_inplace,
     mat_diag_mul_inplace,
     symmetric_matmul,
-};
-use crate::multi_channel::{
-    Matrix,
-    WMatrix,
 };
 use crate::single_channel::airy::{
     FRAC_1_SQRT_3,
@@ -189,7 +187,7 @@ impl<'a, W: WMatrix<f64>> WithConnectionWatcher<'a, Matrix> for AiryLogDerivativ
     }
 }
 
-pub struct AiryLogDerivativeStep<'a> {
+struct AiryLogDerivativeStep<'a> {
     step_strat: LinearRefStepStrat,
     dr_next: f64,
     /// Estimated errors of the last step, from which `dr_next` was chosen.
@@ -217,7 +215,7 @@ pub struct AiryLogDerivativeStep<'a> {
 }
 
 impl AiryLogDerivativeStep<'_> {
-    pub fn new(size: usize, step_strat: LinearRefStepStrat, dr_next: f64) -> Self {
+    fn new(size: usize, step_strat: LinearRefStepStrat, dr_next: f64) -> Self {
         Self {
             step_strat,
             dr_next,

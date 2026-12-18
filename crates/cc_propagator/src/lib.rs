@@ -1,4 +1,3 @@
-pub mod propagator_watcher;
 pub mod step_strategy;
 
 #[cfg(feature = "multi_channel")]

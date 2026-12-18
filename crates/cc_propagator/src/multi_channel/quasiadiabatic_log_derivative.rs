@@ -1,15 +1,13 @@
-use crate::multi_channel::diabatic_log_derivative::{
+use crate::multi_channel::{
+    Matrix,
+    WMatrix,
     diag_mat_mul_inplace,
     identity_plus_scaled,
+    largest,
     mat_diag_add_inplace,
     mat_diag_mul_inplace,
     mat_diag_sub_inplace,
     symmetric_matmul,
-};
-use crate::multi_channel::{
-    Matrix,
-    WMatrix,
-    largest,
 };
 use crate::single_channel::imbedding::ReducedImbeddings;
 use crate::single_channel::local_wavelength;
