@@ -383,10 +383,9 @@ pub enum LinearRefStep {
     ErrorEstimated {
         dr_min: Scalar<Length>,
         dr_max: Scalar<Length>,
+        /// See `LinearRefStepStrat::ErrorEstimated`.
         #[serde(default = "default_tolerance_linear_ref")]
         tolerance: f64,
-        #[serde(default = "default_change_power_linear_ref")]
-        change_power: f64,
         /// See `LinearRefStepStrat::ErrorEstimated`.
         #[serde(default = "default_damp_towards_origin")]
         damp_towards_origin: bool,
@@ -400,9 +399,6 @@ pub enum LinearRefStep {
 
 fn default_tolerance_linear_ref() -> f64 {
     1e-6
-}
-fn default_change_power_linear_ref() -> f64 {
-    3.0
 }
 fn default_damp_towards_origin() -> bool {
     true
@@ -422,7 +418,6 @@ impl LinearRefStep {
                 dr_min,
                 dr_max,
                 tolerance,
-                change_power,
                 damp_towards_origin,
             } => {
                 let converter = atomic_units::units_converter();
@@ -431,7 +426,6 @@ impl LinearRefStep {
 
                 LinearRefStepStrat::ErrorEstimated {
                     tolerance: *tolerance,
-                    change_power: *change_power,
                     dr_min,
                     dr_max,
                     damp_towards_origin: *damp_towards_origin,
@@ -461,13 +455,15 @@ impl LinearRefStep {
                 dr_min,
                 dr_max,
                 tolerance,
-                change_power,
                 damp_towards_origin: _,
             } => {
                 dr_min.scale(scaling);
                 dr_max.scale(scaling);
 
-                *tolerance *= scaling.powf(*change_power)
+                // the curvature error grows as `h³`, so the steps it limits scale by `scaling`;
+                // the coupling error grows as `h²`, so the steps it limits scale by
+                // `scaling^(3/2)`
+                *tolerance *= scaling.powi(3)
             }
             Self::Transitioned {
                 transition_point: _,

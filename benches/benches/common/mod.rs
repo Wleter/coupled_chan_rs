@@ -50,7 +50,6 @@ pub fn local_wavelength_step(wave_ratio: f64) -> ConstRefStepStrat {
 pub fn error_estimated_step(tolerance: f64) -> LinearRefStepStrat {
     LinearRefStepStrat::ErrorEstimated {
         tolerance,
-        change_power: 3.,
         dr_min: 1e-4,
         dr_max: 1.,
         damp_towards_origin: true,

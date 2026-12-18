@@ -122,8 +122,7 @@ mod tests {
 
     fn linear_ref_step() -> LinearRefStepStrat {
         LinearRefStepStrat::ErrorEstimated {
-            tolerance: 1e-7,
-            change_power: 3.,
+            tolerance: 1e-8,
             dr_min: 1e-3,
             dr_max: 1.,
             damp_towards_origin: false,
@@ -422,7 +421,6 @@ mod tests {
         };
         let step = LinearRefStepStrat::ErrorEstimated {
             tolerance: 1e-10,
-            change_power: 3.,
             dr_min: 1e-3,
             dr_max: 1.,
             damp_towards_origin: false,

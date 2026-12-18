@@ -17,7 +17,10 @@ use crate::single_channel::imbedding::{
     ReducedImbeddings,
     reference_nodes,
 };
-use crate::step_strategy::LinearRefStepStrat;
+use crate::step_strategy::{
+    AiryStepErrors,
+    LinearRefStepStrat,
+};
 use crate::{
     Boundary,
     ConnectionWatcher,
@@ -105,6 +108,12 @@ impl<'a, W: WMatrix<f64>> AiryLogDerivative<'a, W> {
         }
     }
 
+    /// Estimated errors of the last step, from which `ErrorEstimated` chose the next step; after
+    /// construction those of the initial step, with only the coupling of the channels.
+    pub fn step_errors(&self) -> &AiryStepErrors {
+        &self.step.step_errors
+    }
+
     fn step_r_target(&mut self, r: Option<f64>) {
         let (dr, r_end) = step_towards(self.solution_local.r, r, self.step.dr_next);
         self.step.dr_next = dr;
@@ -183,6 +192,8 @@ impl<'a, W: WMatrix<f64>> WithConnectionWatcher<'a, Matrix> for AiryLogDerivativ
 pub struct AiryLogDerivativeStep<'a> {
     step_strat: LinearRefStepStrat,
     dr_next: f64,
+    /// Estimated errors of the last step, from which `dr_next` was chosen.
+    step_errors: AiryStepErrors,
 
     w_ref: Diag<f64>,
     w_deriv_ref: Matrix,
@@ -208,6 +219,7 @@ impl AiryLogDerivativeStep<'_> {
         Self {
             step_strat,
             dr_next,
+            step_errors: AiryStepErrors::new(dr_next),
             w_ref: Diag::zeros(size),
             w_deriv_ref: Matrix::zeros(size, size),
             y1: Diag::zeros(size),
@@ -357,19 +369,10 @@ impl AiryLogDerivativeStep<'_> {
             faer::Par::Seq,
         );
 
-        let mut w_deriv_off_estimate = 0.0;
-        zip!(self.w_deriv_ref.as_ref()).for_each_triangular_lower(faer::linalg::zip::Diag::Skip, |unzip!(x)| {
-            w_deriv_off_estimate = f64::max(x.abs(), w_deriv_off_estimate)
-        });
-
-        let mut average_wave_length = 0.0;
-        let n = w_matrix.size();
-        zip!(self.w_ref.as_ref()).for_each(|unzip!(x)| average_wave_length += f64::sqrt(x.abs()));
-        average_wave_length /= n as f64;
-
-        self.dr_next = self
-            .step_strat
-            .get_step(r, dr, average_wave_length, w_deriv_off_estimate, None)
+        // without a previous step there is no estimate of `W''`, so only the coupling counts
+        self.step_errors = coupling_errors(dr, &self.w_ref, &self.w_deriv_ref);
+        let errors = &self.step_errors;
+        self.dr_next = self.step_strat.get_step(r, dr, |tolerance| errors.largest_step(tolerance));
     }
 
     /// calculates current step w_ref, w_deriv_ref, adiabatic_transf, adiabatic_connection_buffer
@@ -422,34 +425,59 @@ impl AiryLogDerivativeStep<'_> {
             faer::Par::Seq,
         );
 
-        let mut w_deriv_off_estimate = 0.0;
-        zip!(self.w_deriv_ref.as_ref()).for_each_triangular_lower(faer::linalg::zip::Diag::Skip, |unzip!(x)| {
-            w_deriv_off_estimate = f64::max(x.abs(), w_deriv_off_estimate)
-        });
-
-        let mut average_wave_vector = 0.0;
-        let n = w_matrix.size();
-        zip!(self.w_ref.as_ref()).for_each(|unzip!(x)| average_wave_vector += f64::sqrt(x.abs()));
-        average_wave_vector /= n as f64;
-
-        let mut w_dderiv_estimate = 0.0;
-        {
-            make_guard!(n);
-            let n = self.w_ref.nrows().bind(n);
-
-            let w_ref_prev = self.y1.as_shape_mut(n);
-            let w_ref = self.w_ref.as_shape_mut(n);
-            let w_deriv_ref = self.w_deriv_ref.diagonal().as_shape(n);
-
-            let dr_mid = (dr + dr_prev) / 2.0;
-            for i in n.indices() {
-                w_dderiv_estimate += 2. / (dr_mid * dr_mid) * (w_ref[i] - w_ref_prev[i] - w_deriv_ref[i] * dr_mid).abs()
-            }
+        let n = self.w_ref.dim();
+        let (w_ref, w_deriv_ref, w_ref_prev) = (&self.w_ref, &self.w_deriv_ref, &self.y1);
+        // `|W''|` of the channels from the change of their `W_ref` between the step midpoints,
+        // and their wave numbers, averaged
+        let dr_mid = (dr + dr_prev) / 2.0;
+        let (mut w_dderiv, mut k) = (0., 0.);
+        for i in 0..n {
+            w_dderiv += (2. / (dr_mid * dr_mid) * (w_ref[i] - w_ref_prev[i] - w_deriv_ref[(i, i)] * dr_mid)).abs();
+            k += w_ref[i].abs().sqrt();
         }
-        w_dderiv_estimate /= n as f64;
 
-        self.dr_next =
-            self.step_strat
-                .get_step(r + dr, dr, average_wave_vector, w_deriv_off_estimate, Some(w_dderiv_estimate))
+        self.step_errors = coupling_errors(dr, w_ref, w_deriv_ref);
+        self.step_errors.set_curvature(w_dderiv / n as f64, k / n as f64);
+
+        let errors = &self.step_errors;
+        self.dr_next = self
+            .step_strat
+            .get_step(r + dr, dr, |tolerance| errors.largest_step(tolerance));
+    }
+}
+
+/// Errors of a step `dr` with only the coupling errors of all channel pairs of the local basis,
+/// with the reference `w_ref` and the derivative `w_deriv_ref` of `W` in it.
+fn coupling_errors(dr: f64, w_ref: &Diag<f64>, w_deriv_ref: &Matrix) -> AiryStepErrors {
+    let mut errors = AiryStepErrors::new(dr);
+    for i in 0..w_ref.dim() {
+        let q_i = local_wave_number(w_ref[i], w_deriv_ref[(i, i)]);
+        for j in 0..i {
+            let q_j = local_wave_number(w_ref[j], w_deriv_ref[(j, j)]);
+            errors.add_pair(w_deriv_ref[(i, j)], q_i, q_j);
+        }
+    }
+
+    errors
+}
+
+/// Local wave number `q = max(sqrt|W|, |W'|^(1/3))` of a channel of `ψ'' + W ψ = 0`.
+///
+/// It is the wave number `sqrt|W|` away from turning points and the inverse length scale
+/// `|W'|^(1/3)` of the Airy functions near them, where `W` vanishes.
+fn local_wave_number(w: f64, w_deriv: f64) -> f64 {
+    w.abs().sqrt().max(w_deriv.abs().cbrt())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The local wave number is `sqrt|W|` away from turning points and `|W'|^(1/3)` at them.
+    #[test]
+    fn test_local_wave_number() {
+        assert_eq!(local_wave_number(4., 1.), 2.);
+        assert_eq!(local_wave_number(-4., 1.), 2.);
+        assert_eq!(local_wave_number(0., -8.), 2.);
     }
 }

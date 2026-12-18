@@ -3,7 +3,10 @@ use crate::single_channel::imbedding::{
     ReducedImbeddings,
     reference_nodes,
 };
-use crate::step_strategy::LinearRefStepStrat;
+use crate::step_strategy::{
+    AiryStepErrors,
+    LinearRefStepStrat,
+};
 use crate::{
     Boundary,
     ConnectionWatcher,
@@ -29,6 +32,7 @@ pub struct AiryLogDerivative<'a, W: WFunction> {
 
     dr_prev: f64,
     w_ref_prev: f64,
+    step_errors: AiryStepErrors,
 
     solution: Solution<LogDeriv<f64>>,
 }
@@ -51,11 +55,18 @@ impl<'a, W: WFunction> AiryLogDerivative<'a, W> {
             w_function,
             dr_prev: dr,
             w_ref_prev: w_ref,
+            step_errors: AiryStepErrors::new(dr),
             step,
             solution: Solution { r, dr, sol },
             nodes: Nodes(0),
             wave_storage: None,
         }
+    }
+
+    /// Estimated errors of the last step, from which `ErrorEstimated` chose the next step; before
+    /// the first step there are none.
+    pub fn step_errors(&self) -> &AiryStepErrors {
+        &self.step_errors
     }
 
     fn step_r_target(&mut self, r: Option<f64>) {
@@ -79,10 +90,11 @@ impl<'a, W: WFunction> AiryLogDerivative<'a, W> {
         self.nodes.0 += reference_nodes(w_ref, w_deriv_ref, h, imbeddings.y23 + 1. / h);
 
         let dr_mid = (self.dr_prev + h) / 2.;
-        let w_dderiv_estimate = 2. / (dr_mid * dr_mid) * (w_ref - self.w_ref_prev - w_deriv_ref * dr_mid).abs();
-        let wave_vector = f64::sqrt(w_ref.abs());
-        // w_deriv_off_estimate = 0 so average k does not matter
-        let dr_new = self.step.get_step(r_end, h, wave_vector, 0.0, Some(w_dderiv_estimate));
+        let w_dderiv_estimate = 2. / (dr_mid * dr_mid) * (w_ref - self.w_ref_prev - w_deriv_ref * dr_mid);
+        self.step_errors = AiryStepErrors::new(h);
+        self.step_errors.set_curvature(w_dderiv_estimate, w_ref.abs().sqrt());
+        let errors = &self.step_errors;
+        let dr_new = self.step.get_step(r_end, h, |tolerance| errors.largest_step(tolerance));
 
         self.w_ref_prev = w_ref;
         self.solution.sol.0 = step.log_deriv;

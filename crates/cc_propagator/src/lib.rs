@@ -157,7 +157,6 @@ pub(crate) mod test_utils {
             for dr_min in [1e-5, 1e-4, 1e-3] {
                 grid.push(LinearRefStepStrat::ErrorEstimated {
                     tolerance,
-                    change_power: 3.,
                     dr_min,
                     dr_max,
                     damp_towards_origin: false,
