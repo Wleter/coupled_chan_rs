@@ -196,6 +196,8 @@ pub struct AiryLogDerivativeStep<'a> {
     step_errors: AiryStepErrors,
 
     w_ref: Diag<f64>,
+    /// `w_ref` of the previous step, for the estimate of `W''`.
+    w_ref_prev: Diag<f64>,
     w_deriv_ref: Matrix,
 
     adiabatic_transf: Matrix,
@@ -221,6 +223,7 @@ impl AiryLogDerivativeStep<'_> {
             dr_next,
             step_errors: AiryStepErrors::new(dr_next),
             w_ref: Diag::zeros(size),
+            w_ref_prev: Diag::zeros(size),
             w_deriv_ref: Matrix::zeros(size, size),
             y1: Diag::zeros(size),
             factor: Diag::zeros(size),
@@ -378,8 +381,7 @@ impl AiryLogDerivativeStep<'_> {
     /// calculates current step w_ref, w_deriv_ref, adiabatic_transf, adiabatic_connection_buffer
     /// and calculates dr_next
     fn get_w_ref_local(&mut self, r: f64, dr: f64, dr_prev: f64, w_matrix: &impl WMatrix<f64>) {
-        self.y1.copy_from(self.w_ref.as_ref());
-        // y1 temporarily contains old w_ref values for second derivative estimation
+        self.w_ref_prev.copy_from(self.w_ref.as_ref());
 
         // calculate w_ref, w_deriv_ref
         w_matrix.value_inplace(r + dr / 2. * (1. + FRAC_1_SQRT_3), &mut self.buffer1);
@@ -426,7 +428,7 @@ impl AiryLogDerivativeStep<'_> {
         );
 
         let n = self.w_ref.dim();
-        let (w_ref, w_deriv_ref, w_ref_prev) = (&self.w_ref, &self.w_deriv_ref, &self.y1);
+        let (w_ref, w_deriv_ref, w_ref_prev) = (&self.w_ref, &self.w_deriv_ref, &self.w_ref_prev);
         // `|W''|` of the channels from the change of their `W_ref` between the step midpoints,
         // and their wave numbers, averaged
         let dr_mid = (dr + dr_prev) / 2.0;

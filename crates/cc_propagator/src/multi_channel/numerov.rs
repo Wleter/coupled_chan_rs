@@ -33,8 +33,6 @@ use faer::{
     zip,
 };
 
-// todo! look whether V(r) is evaluated at correct values
-
 /// 10.1063/1.436421
 pub struct RatioNumerov<'a, W: WMatrix<f64>> {
     w_matrix: &'a W,
