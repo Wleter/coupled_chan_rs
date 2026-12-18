@@ -1,4 +1,4 @@
-<!-- synced: 3a20bd4 -->
+<!-- synced: 78a3f12 -->
 # cc_propagator
 
 Radial propagators for the single- and multi-channel Schrödinger equation. Each propagator holds
@@ -35,11 +35,18 @@ Core types and traits shared by all propagators.
 ### `src/step_strategy.rs`
 Step-size rules; returned steps carry the sign of `dr_prev`.
 - `ConstRefStepStrat` — `Fixed`, `LocalWavelength`, `Transitioned`.
-- `LinearRefStepStrat` — `Fixed`, `ErrorEstimated` (Airy error estimate from `W'`, `W''`;
+- `LinearRefStepStrat` — `Fixed`, `ErrorEstimated` (`tolerance` per radian of phase;
+  `get_step(r, dr_prev, allowed_step)` takes a closure `tolerance -> largest step`;
   `damp_towards_origin` shrinks steps towards `r = 0` by `(|r + dr| / |r|)^3`),
   `Transitioned`.
+- `AiryStepErrors` — phase errors per radian of an Airy step, kept per term for monitoring:
+  `curvature` (`5 avg|W''| h³ / (576 avg k)`, a bound that also covers the odd `W'''` residual;
+  the old code had `1/12`, i.e. old tolerance `t` ≈ new `t / 9.6`) and `coupling` (largest
+  `|W'_ij| max(q_i, q_j) h² / (12 q_i q_j)`); `largest_step(tolerance)`. Derivation in its
+  rustdoc. Test strategies use tolerance `1e-8` (= old `1e-7`).
 - `tests` — `Transitioned` selection for both strategies, both directions; the damping towards
-  the origin on both sides of it. The other tests run without the damping.
+  the origin on both sides of it; `AiryStepErrors` values and `largest_step`. The other tests
+  run without the damping.
 
 ### `src/propagator_watcher.rs`
 - `PropagatorWatcher<R>` (trait) — `init`/`before_step`/`after_step`/`finalize` hooks. Unused.
@@ -80,7 +87,7 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 
 ### `src/single_channel/airy.rs`
 - `AiryLogDerivative` — Airy (linear-reference) log-derivative with `LinearRefStepStrat`; counts
-  nodes.
+  nodes; `step_errors()` of the last step.
 
 ### `src/multi_channel.rs` (feature `multi_channel`)
 - `Matrix = Mat<f64>` — matrix type of all multi-channel propagators.
@@ -119,8 +126,9 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 
 ### `src/multi_channel/airy.rs`
 - `AiryLogDerivative` — Airy log-derivative in the local adiabatic basis of the step-averaged
-  `W`. `new`, `from_log_derivative`.
-- `AiryLogDerivativeStep` — `pub` but only used internally.
+  `W`. `new`, `from_log_derivative`, `step_errors()` of the last step.
+- `AiryLogDerivativeStep` — `pub` but only used internally; fills `AiryStepErrors` (private
+  `coupling_errors`, `local_wave_number` `max(sqrt|W|, |W'|^(1/3))`).
 
 ## Conventions and invariants
 

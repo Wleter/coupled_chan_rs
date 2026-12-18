@@ -1,4 +1,4 @@
-<!-- synced: ee97779 -->
+<!-- synced: 78a3f12 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -84,7 +84,8 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   `scale_step`.
 - `TwoSegmentPropagator` — switches propagator at `segment_change` in either direction.
 - `ConstRefStep`/`LinearRefStep` (serde) → `cc_propagator` step strategies; `scale_step`.
-  `damp_towards_origin` of `ErrorEstimated` defaults to `true` (scattering on atomic potentials).
+  `damp_towards_origin` of `ErrorEstimated` defaults to `true` (scattering on atomic potentials);
+  its `scale_step` scales `tolerance` by `scaling³`.
 - `Boundary` — `VanishingWkb` or `Set { value, derivative }`; `get_boundary(r, direction, w)`.
 - `ScatteringCalc<P> { mass }` (`SingleCalc`).
 
