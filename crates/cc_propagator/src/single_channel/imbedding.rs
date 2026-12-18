@@ -173,7 +173,10 @@ struct Imbeddings {
 
 const AIRY_ACC: f64 = 1e-20;
 const AIRY_N_MAX: usize = 100;
+/// Smallest `|x|` at both ends of a step with the asymptotic branch of [`get_imbeddings`].
 const ASYMPTOTIC_CRITERION: f64 = 20.0;
+/// Largest `|dx| / min(|x|, |x + dx|)` with the asymptotic branch of [`get_imbeddings`].
+const ASYMPTOTIC_MAX_RATIO: f64 = 0.25;
 
 fn get_imbeddings(w_ref: f64, mut w_deriv_ref: f64, dr: f64) -> Imbeddings {
     // for stability, todo! reconsider value to be on dimensionless quantity
@@ -187,7 +190,12 @@ fn get_imbeddings(w_ref: f64, mut w_deriv_ref: f64, dr: f64) -> Imbeddings {
     let x = alpha * (rho + beta);
     let dx = alpha * dr;
 
-    if x.abs() >= ASYMPTOTIC_CRITERION {
+    // `airy_x(x, dx)` and `airy_y(x, dx)` expand in `1 / zeta` at both ends and in powers of
+    // `dx / x`, `airy_y(x + dx, -dx)` in powers of `dx / (x + dx)`. They avoid the cancellation
+    // `~ε |x / dx|` of the general branches, which is negligible for long steps. A ratio below 1
+    // also keeps both ends on the same side of the turning point.
+    let x_min = x.abs().min((x + dx).abs());
+    if x_min >= ASYMPTOTIC_CRITERION && dx.abs() <= ASYMPTOTIC_MAX_RATIO * x_min {
         let c2_w = airy_x(x, dx, AIRY_N_MAX, AIRY_ACC);
 
         let c1_w_neg = airy_y(x, dx, AIRY_N_MAX, AIRY_ACC);

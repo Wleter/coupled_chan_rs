@@ -600,8 +600,48 @@ mod tests {
     /// One step for `W = -s r`, whose solutions are `cos(eta) Ai(c r) + sin(eta) Bi(c r)` with
     /// `c = s^(1/3)`. The step goes from `x` to `y` in the Airy argument `c r`, which selects the
     /// branch of `get_imbeddings`; several `eta` determine the whole step map.
+    ///
+    /// A long step within `x > 0` is well conditioned only for the solution that grows along it,
+    /// `Bi` outwards and `Ai` inwards; any other loses the decaying part to rounding at the start.
+    ///
+    /// Regression: the asymptotic branch was chosen by `|x| >= 20` alone, which gave errors of
+    /// `O(1)` or NaN for steps ending at `|y| < 20` and 3e-4 for `x = -40 -> -20`, where the
+    /// expansion of `y4` in `dx / y = 1` does not converge.
     #[test]
     fn test_airy_single_step_branches() {
+        let step_error = |s: f64, x: f64, y: f64, eta: f64| {
+            let c = f64::cbrt(s);
+            let w = FuncW(move |r: f64| -s * r);
+            let wave = |r: f64| {
+                let airy = eval_airy(c * r);
+
+                (
+                    eta.cos() * airy.ai() + eta.sin() * airy.bi(),
+                    c * (eta.cos() * airy.ai_deriv() + eta.sin() * airy.bi_deriv()),
+                )
+            };
+
+            let (r_start, r_end) = (x / c, y / c);
+            let dr = (r_end - r_start).abs();
+
+            let (value, derivative) = wave(r_start);
+            let boundary = Boundary {
+                r_start,
+                direction: direction(r_start, r_end),
+                value,
+                derivative,
+            };
+            let mut airy = AiryLogDerivative::new(&w, LinearRefStepStrat::Fixed { dr }, boundary);
+            let sol = airy.step();
+
+            let (value, derivative) = wave(sol.r);
+            let expected = derivative / value;
+            // the scale of `AnalyticChannel::log_deriv`: `y = -1` is close to a zero of `Ai'`
+            let scale = expected.abs().max(w.value(sol.r).abs().sqrt());
+
+            (sol.sol.0 - expected) / scale
+        };
+
         // (s, x, y, tolerance)
         let cases = [
             (1., 1., 2., 1e-12),    // x, y >= 0
@@ -618,45 +658,30 @@ mod tests {
             (8., -20.5, -21.5, 1e-12),
             (8., -20.5, -19.5, 1e-12),
             (-8., -21.5, -20.5, 1e-12),
+            (1., -21., -10., 1e-12), // long steps from x <= -20, general branches
+            (1., -25., -12., 1e-12),
+            (1., -40., -20., 1e-12),
+            (1., -21., 0.5, 1e-12),
+            (1., -100., -50., 1e-12),
         ];
-
         for (s, x, y, tolerance) in cases {
-            let c = f64::cbrt(s);
-            let w = FuncW(move |r: f64| -s * r);
-            let wave = |eta: f64, r: f64| {
-                let airy = eval_airy(c * r);
-
-                (
-                    eta.cos() * airy.ai() + eta.sin() * airy.bi(),
-                    c * (eta.cos() * airy.ai_deriv() + eta.sin() * airy.bi_deriv()),
-                )
-            };
-
-            let (r_start, r_end) = (x / c, y / c);
-            let dr = (r_end - r_start).abs();
-
             for eta in [0., 0.4, 1.3, 2.5] {
-                let (value, derivative) = wave(eta, r_start);
-                let boundary = Boundary {
-                    r_start,
-                    direction: direction(r_start, r_end),
-                    value,
-                    derivative,
-                };
-                let mut airy = AiryLogDerivative::new(&w, LinearRefStepStrat::Fixed { dr }, boundary);
-                let sol = airy.step();
-
-                let (value, derivative) = wave(eta, sol.r);
-                let expected = derivative / value;
-                // the scale of `AnalyticChannel::log_deriv`: `y = -1` is close to a zero of `Ai'`
-                let scale = expected.abs().max(w.value(sol.r).abs().sqrt());
-                assert_approx_eq!(
-                    (sol.sol.0 - expected) / scale,
-                    0.,
-                    tolerance,
-                    "s = {s}, x = {x}, y = {y}, eta = {eta}"
-                );
+                let error = step_error(s, x, y, eta);
+                assert_approx_eq!(error, 0., tolerance, "s = {s}, x = {x}, y = {y}, eta = {eta}");
             }
+        }
+
+        // long steps from x >= 20, general branches: (x, y, eta)
+        let growing = [
+            (21., 2., 0.),
+            (25., 5., 0.),
+            (40., 20., 0.),
+            (20., 30., PI / 2.),
+            (20., 40., 1.3),
+        ];
+        for (x, y, eta) in growing {
+            let error = step_error(1., x, y, eta);
+            assert_approx_eq!(error, 0., 1e-12, "x = {x}, y = {y}, eta = {eta}");
         }
     }
 }
