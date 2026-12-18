@@ -1,4 +1,4 @@
-<!-- synced: 78a3f12 -->
+<!-- synced: 1a3f0e7 -->
 # cc_propagator
 
 Radial propagators for the single- and multi-channel Schrödinger equation. Each propagator holds
@@ -19,7 +19,8 @@ Features: `single_channel` (default), `multi_channel` (faer; enables `single_cha
 ### `src/lib.rs`
 Core types and traits shared by all propagators.
 - `Repr` (marker trait), `Ratio<T>`, `LogDeriv<T>` — representation of the propagated solution.
-- `Direction` (`Inwards`/`Outwards`), `Boundary<T>` — start radius, direction, value, derivative.
+- `Direction` (`Inwards`/`Outwards`; `signed_step(step)` (`pub(crate)`) gives the initial `dr`
+  in every constructor), `Boundary<T>` — start radius, direction, value, derivative.
 - `Solution<R>` — current `r`, signed step `dr`, solution `sol`.
 - `Propagator<R>` (trait) — `step`, `propagate_to(r)`.
 - `step_towards(r, r_target, dr)` (`pub(crate)`) — length and end radius of a step, landing
@@ -48,9 +49,6 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
   the origin on both sides of it; `AiryStepErrors` values and `largest_step`. The other tests
   run without the damping.
 
-### `src/propagator_watcher.rs`
-- `PropagatorWatcher<R>` (trait) — `init`/`before_step`/`after_step`/`finalize` hooks. Unused.
-
 ### `src/single_channel.rs` (feature `single_channel`)
 - `WFunction` (trait) — `value(r)` of `W`.
 - `local_wavelength(w)` (`pub(crate)`) — `2π / sqrt(|W|)`; shared with the multi-channel steps.
@@ -76,8 +74,11 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
   also for a matrix `y`. Used by all log-derivative propagators.
 - `get_imbeddings(w_ref, w_deriv_ref, dr)` (private) — full Airy imbeddings `y1`, `y23`, `y4`
   (doi:10.1063/1.4891809), with the asymptotic expansions they use (only for `|x| >= 20` at both
-  ends and `|dx| <= 0.25 min |x|`, otherwise `eval_airy`); all their series are summed by
-  `sum_series(terms, acc)`, which warns if the terms run out before reaching `acc`.
+  ends and `|dx| <= 0.25 min |x|`, otherwise `eval_airy`). The series come from one term
+  generator (`airy_terms`, `airy_deriv_term`, `alternating_part`) and are summed without
+  allocation by `sum_series(terms, acc)` (compensated, accuracy relative to the first term,
+  panics if the capped terms run out; within the asymptotic branch ~30 terms suffice, tested at
+  its edge).
 - `reference_nodes(w_ref, w_deriv_ref, dr, y23)` — zeros of the reference solution within a step,
   for the node count of long steps; shared with the multi-channel Airy propagator.
 
@@ -97,6 +98,10 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
   largest diagonal element and the Gershgorin bound), at least `|max W_ii|`. `largest(values)` —
   maximum with a NaN panic, also used by the quasi-adiabatic step on the eigenvalues.
 - `LogDerivativePropagator<'a>` — blanket trait alias, as in single channel.
+- Matrix helpers (`pub(crate)`) shared by the log-derivative propagators: `symmetric_matmul`
+  (lower triangle, mirrored), `identity_plus_scaled`, `diag_mat_mul_inplace`,
+  `mat_diag_mul_inplace`, `mat_diag_add/sub_inplace`, `to_diabatic_basis` (`T^T Y T`, used by
+  the quasi-adiabatic and Airy propagators to return the diabatic solution).
 - `WaveStorage<Matrix>::reconstruct(wave_init, last_first)` — as in single channel.
 - `tests` — all five propagators vs two rotated analytic channels (linear, free/closed, power
   laws), both directions; node counts; reconstruction; Numerov step doubling;
@@ -115,10 +120,8 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 - `Johnson` (zero reference) / `DiabaticManolopoulos` (diagonal of `W`); aliases
   `JohnsonLogDerivative`, `ManolopoulosLogDerivative`.
 - `new(w, step, boundary)`, `from_log_derivative(w, step, solution, nodes)` — the latter is how
-  `cc_calculations` switches propagators mid-run.
-- `diag_mat_mul_inplace`, `mat_diag_mul_inplace`, `mat_diag_add/sub_inplace` (`pub(crate)`) —
-  diagonal × matrix helpers reused by the other log-derivative propagators; `symmetric_matmul`
-  (lower triangle, mirrored) and `identity_plus_scaled`, likewise.
+  `cc_calculations` switches propagators mid-run; in all three multi-channel log-derivative
+  propagators `new` builds the solution from the boundary and delegates to it.
 
 ### `src/multi_channel/quasiadiabatic_log_derivative.rs`
 - `QuasiAdiabaticLogDerivative` — Manolopoulos log-derivative in the local adiabatic basis
@@ -127,8 +130,9 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 ### `src/multi_channel/airy.rs`
 - `AiryLogDerivative` — Airy log-derivative in the local adiabatic basis of the step-averaged
   `W`. `new`, `from_log_derivative`, `step_errors()` of the last step.
-- `AiryLogDerivativeStep` — `pub` but only used internally; fills `AiryStepErrors` (private
-  `coupling_errors`, `local_wave_number` `max(sqrt|W|, |W'|^(1/3))`).
+- `AiryLogDerivativeStep` (private) — keeps the previous `w_ref` in `w_ref_prev` for the `W''`
+  estimate; fills `AiryStepErrors` (private `coupling_errors`, `local_wave_number`
+  `max(sqrt|W|, |W'|^(1/3))`).
 
 ## Conventions and invariants
 

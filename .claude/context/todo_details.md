@@ -85,16 +85,6 @@ Line format: `- <ID>: **<crate>** `<file>` (`<symbol>`) — <issue>. <failing ca
 
 - SPIN-1: **spin_algebra** `src/angular.rs` (`impl From<Spin> for Angular`) — panics on half-integer values, against the API guideline that `From` cannot fail; `TryFrom` would fit (API change). (found: ee612f8)
 
-- PROP-10: **cc_propagator** — duplication: the `Direction` → signed `dr` match is in all 7 constructors (could be a `Boundary` method); `step`/`propagate_to` repeat the back-transform to the diabatic basis in `QuasiAdiabaticLogDerivative` and multi-channel `AiryLogDerivative` (`impl Propagator`); `new`/`from_log_derivative` repeat setup; `QuasiAdiabaticLogDerivative::step_r_target` reimplements `local_wavelength`. (found: 4eeed5f)
-
-- PROP-11: **cc_propagator** `src/single_channel/imbedding.rs` (`truncate_series`, `sum_series` and the `airy_*power_series*` helpers) — `truncate_series` allocates a `Vec` per series (several per step, in every channel for the multi-channel Airy) and `sum_series` warns with `println!` from a library. The four odd/even series are near-copies. (found: 4eeed5f)
-
-- PROP-12: **cc_propagator** `src/single_channel/airy.rs`, `src/multi_channel/airy.rs` (`SQRT_3`, `FRAC_1_SQRT_3`, `use std::f64;`) — the constants are defined in both files (the multi-channel one already imports `get_imbeddings` from the single-channel module, so it could import these too), and `use std::f64;` is redundant (the primitive's methods resolve without it). (found: 4eeed5f)
-
-- PROP-13: **cc_propagator** — unused/over-exposed items: `PropagatorWatcher` (unused), `AiryLogDerivativeStep` is `pub` but internal. The diagonal helpers shared by three propagators live in `diabatic_log_derivative.rs`; `multi_channel.rs` would fit better. `average_wave_length` in `multi_channel/airy.rs` (`AiryLogDerivativeStep::get_init_prev_w_ref`) holds a wave vector. (found: 4eeed5f)
-
-- PROP-14: **cc_propagator** `src/multi_channel/numerov.rs` (module comment above `RatioNumerov`), `src/multi_channel/airy.rs` (`AiryLogDerivativeStep::get_w_ref_local`) — stale comment: "look whether V(r) is evaluated at correct values" (checked: `f` and `W` are at `r`, `r - dr`, `r - 2 dr`, the midpoint at `r - dr/2` when halving). `get_w_ref_local` stores the previous `w_ref` in `y1` as scratch space. (found: a64f731)
-
 - CC-3: **coupled_chan** `src/s_matrix.rs` (`SMatrix::from_log_deriv`, `SMatrix::from_ratio`) — duplicate the open/closed classification, momenta, reduction of `K` to the open–open block, `S` construction and entrance lookup; only the matching functions differ. (found: ee97779)
 
 - CC-4: **coupled_chan** `src/lib.rs` (`transform`, `transform_rev`) — duplicate `hilbert_space::Operator::transform`/`transform_rev`. (found: ee97779)
