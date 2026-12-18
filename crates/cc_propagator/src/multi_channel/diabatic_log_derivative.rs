@@ -16,7 +16,6 @@ use crate::step_strategy::ConstRefStepStrat;
 use crate::{
     Boundary,
     ConnectionWatcher,
-    Direction,
     LogDeriv,
     Nodes,
     Propagator,
@@ -91,27 +90,13 @@ where
 impl<'a, R: LogDerivReference, W: WMatrix<f64>> DiabaticLogDerivative<'a, R, W> {
     pub fn new(w_matrix: &'a W, step_strat: ConstRefStepStrat, boundary: Boundary<Matrix>) -> Self {
         let r = boundary.r_start;
-        let dr = match boundary.direction {
-            Direction::Inwards => -(step_strat.init_step(r).abs()),
-            Direction::Outwards => step_strat.init_step(r).abs(),
-        };
-
-        let mut step = LogDerivativeStep::new(w_matrix.size());
-        w_matrix.value_inplace(r, &mut step.w_matrix_buffer);
-
-        let sol = Solution {
+        let solution = Solution {
             r,
-            dr,
+            dr: boundary.direction.signed_step(step_strat.init_step(r)),
             sol: LogDeriv(boundary.derivative * boundary.value.partial_piv_lu().inverse()),
         };
 
-        Self {
-            step,
-            solution: sol,
-            nodes: Nodes(0),
-            step_strat,
-            w_matrix,
-        }
+        Self::from_log_derivative(w_matrix, step_strat, solution, Nodes(0))
     }
 
     pub fn from_log_derivative(

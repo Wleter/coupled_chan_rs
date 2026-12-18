@@ -8,6 +8,7 @@ use crate::multi_channel::{
     mat_diag_mul_inplace,
     mat_diag_sub_inplace,
     symmetric_matmul,
+    to_diabatic_basis,
 };
 use crate::single_channel::imbedding::ReducedImbeddings;
 use crate::single_channel::local_wavelength;
@@ -15,7 +16,6 @@ use crate::step_strategy::ConstRefStepStrat;
 use crate::{
     Boundary,
     ConnectionWatcher,
-    Direction,
     LogDeriv,
     Nodes,
     Propagator,
@@ -59,34 +59,13 @@ where
 impl<'a, W: WMatrix<f64>> QuasiAdiabaticLogDerivative<'a, W> {
     pub fn new(w_matrix: &'a W, step_strat: ConstRefStepStrat, boundary: Boundary<Matrix>) -> Self {
         let r = boundary.r_start;
-        let dr = match boundary.direction {
-            Direction::Inwards => -(step_strat.init_step(r).abs()),
-            Direction::Outwards => step_strat.init_step(r).abs(),
-        };
         let solution = Solution {
             r,
-            dr,
+            dr: boundary.direction.signed_step(step_strat.init_step(r)),
             sol: LogDeriv(boundary.derivative * boundary.value.partial_piv_lu().inverse()),
         };
 
-        let mut step = LogDerivativeStep::new(w_matrix.size());
-        w_matrix.value_inplace(r, &mut step.w_matrix_buffer);
-        self_adjoint_evd_inplace(
-            step.w_matrix_buffer.as_ref(),
-            step.w_ref.as_mut(),
-            None,
-            &mut step.diagonalisation_buffer,
-        );
-
-        Self {
-            step,
-            // adiabatic_transformation is initialized to Id
-            solution_local: solution.clone(),
-            solution,
-            nodes: Nodes(0),
-            step_strat,
-            w_matrix,
-        }
+        Self::from_log_derivative(w_matrix, step_strat, solution, Nodes(0))
     }
 
     pub fn from_log_derivative(
@@ -127,32 +106,27 @@ impl<'a, W: WMatrix<f64>> QuasiAdiabaticLogDerivative<'a, W> {
         self.step
             .perform_step(&mut self.solution_local, r_end, &mut self.nodes, self.w_matrix);
     }
+
+    /// Updates `solution` to `solution_local` in the diabatic basis and returns it.
+    fn diabatic_solution(&mut self) -> &Solution<LogDeriv<Matrix>> {
+        self.solution.r = self.solution_local.r;
+        self.solution.dr = self.solution_local.dr;
+        to_diabatic_basis(
+            self.solution.sol.0.as_mut(),
+            self.step.adiabatic_transf.as_ref(),
+            self.solution_local.sol.0.as_ref(),
+            self.step.buffer1.as_mut(),
+        );
+
+        &self.solution
+    }
 }
 
 impl<W: WMatrix<f64>> Propagator<LogDeriv<Matrix>> for QuasiAdiabaticLogDerivative<'_, W> {
     fn step(&mut self) -> &Solution<LogDeriv<Matrix>> {
         self.step_r_target(None);
 
-        self.solution.r = self.solution_local.r;
-        self.solution.dr = self.solution_local.dr;
-        matmul(
-            self.step.buffer1.as_mut(),
-            faer::Accum::Replace,
-            self.step.adiabatic_transf.as_ref().transpose(),
-            self.solution_local.sol.0.as_ref(),
-            1.0,
-            faer::Par::Seq,
-        );
-        matmul(
-            self.solution.sol.0.as_mut(),
-            faer::Accum::Replace,
-            self.step.buffer1.as_ref(),
-            self.step.adiabatic_transf.as_ref(),
-            1.0,
-            faer::Par::Seq,
-        );
-
-        &self.solution
+        self.diabatic_solution()
     }
 
     fn propagate_to(&mut self, r: f64) -> &Solution<LogDeriv<Matrix>> {
@@ -160,26 +134,7 @@ impl<W: WMatrix<f64>> Propagator<LogDeriv<Matrix>> for QuasiAdiabaticLogDerivati
             self.step_r_target(Some(r));
         }
 
-        self.solution.r = self.solution_local.r;
-        self.solution.dr = self.solution_local.dr;
-        matmul(
-            self.step.buffer1.as_mut(),
-            faer::Accum::Replace,
-            self.step.adiabatic_transf.as_ref().transpose(),
-            self.solution_local.sol.0.as_ref(),
-            1.0,
-            faer::Par::Seq,
-        );
-        matmul(
-            self.solution.sol.0.as_mut(),
-            faer::Accum::Replace,
-            self.step.buffer1.as_ref(),
-            self.step.adiabatic_transf.as_ref(),
-            1.0,
-            faer::Par::Seq,
-        );
-
-        &self.solution
+        self.diabatic_solution()
     }
 }
 

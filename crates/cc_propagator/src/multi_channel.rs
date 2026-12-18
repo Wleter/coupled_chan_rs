@@ -5,6 +5,7 @@ pub mod quasiadiabatic_log_derivative;
 
 use cc_matrix_utils::faer::copy_lower_to_upper;
 use faer::diag::DiagRef;
+use faer::linalg::matmul::matmul;
 use faer::linalg::matmul::triangular::{
     self,
     BlockStructure,
@@ -122,6 +123,14 @@ pub(crate) fn symmetric_matmul(mut out: MatMut<f64>, lhs: MatRef<f64>, rhs: MatR
         Par::Seq,
     );
     copy_lower_to_upper(out);
+}
+
+/// Calculates `out = transf^T local transf`, the log-derivative `local` in the adiabatic basis with
+/// the rows of `transf` as basis vectors transformed back to the diabatic basis, with `buffer` as
+/// scratch.
+pub(crate) fn to_diabatic_basis(out: MatMut<f64>, transf: MatRef<f64>, local: MatRef<f64>, mut buffer: MatMut<f64>) {
+    matmul(buffer.as_mut(), Accum::Replace, transf.transpose(), local, 1.0, Par::Seq);
+    matmul(out, Accum::Replace, buffer.as_ref(), transf, 1.0, Par::Seq);
 }
 
 /// Calculates `out = 1 + scale mat`, with the identity matrix `1`.

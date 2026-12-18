@@ -13,7 +13,6 @@ use crate::step_strategy::ConstRefStepStrat;
 use crate::{
     Boundary,
     ConnectionWatcher,
-    Direction,
     Propagator,
     Ratio,
     Solution,
@@ -69,10 +68,7 @@ impl<'a, W: WMatrix<f64>> RatioNumerov<'a, W> {
     pub fn new(w_matrix: &'a W, step: ConstRefStepStrat, boundary: Boundary<Matrix>) -> Self {
         let size = w_matrix.size();
         let r = boundary.r_start;
-        let dr = match boundary.direction {
-            Direction::Inwards => -(step.init_step(r).abs()),
-            Direction::Outwards => step.init_step(r).abs(),
-        };
+        let dr = boundary.direction.signed_step(step.init_step(r));
 
         // W(r + k dr) for k = -2..=2
         let w = [-2., -1., 0., 1., 2.].map(|k| {

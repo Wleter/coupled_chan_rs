@@ -21,6 +21,16 @@ pub enum Direction {
     Outwards,
 }
 
+impl Direction {
+    /// Returns the magnitude of `step` with the sign of the direction, negative inwards.
+    pub(crate) fn signed_step(self, step: f64) -> f64 {
+        match self {
+            Direction::Inwards => -step.abs(),
+            Direction::Outwards => step.abs(),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Boundary<T> {
     pub r_start: f64,

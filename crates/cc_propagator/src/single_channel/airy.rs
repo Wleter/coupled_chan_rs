@@ -10,7 +10,6 @@ use crate::step_strategy::{
 use crate::{
     Boundary,
     ConnectionWatcher,
-    Direction,
     LogDeriv,
     Nodes,
     Propagator,
@@ -41,10 +40,7 @@ impl<'a, W: WFunction> AiryLogDerivative<'a, W> {
     pub fn new(w_function: &'a W, step: LinearRefStepStrat, boundary: Boundary<f64>) -> Self {
         let r = boundary.r_start;
 
-        let dr = match boundary.direction {
-            Direction::Inwards => -(step.init_step(r).abs()),
-            Direction::Outwards => step.init_step(r).abs(),
-        };
+        let dr = boundary.direction.signed_step(step.init_step(r));
         let sol = LogDeriv(boundary.derivative / boundary.value);
 
         let w_function_plus = w_function.value(r + dr / 2. * (-1. + FRAC_1_SQRT_3));

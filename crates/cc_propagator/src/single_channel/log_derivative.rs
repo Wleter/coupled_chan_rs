@@ -7,7 +7,6 @@ use crate::step_strategy::ConstRefStepStrat;
 use crate::{
     Boundary,
     ConnectionWatcher,
-    Direction,
     LogDeriv,
     Nodes,
     Propagator,
@@ -31,10 +30,7 @@ pub struct LogDerivative<'a, W: WFunction> {
 impl<'a, W: WFunction> LogDerivative<'a, W> {
     pub fn new(w_function: &'a W, step: ConstRefStepStrat, boundary: Boundary<f64>) -> Self {
         let r = boundary.r_start;
-        let dr = match boundary.direction {
-            Direction::Inwards => -(step.init_step(r).abs()),
-            Direction::Outwards => step.init_step(r).abs(),
-        };
+        let dr = boundary.direction.signed_step(step.init_step(r));
 
         let w_function_value = w_function.value(r);
 
