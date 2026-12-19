@@ -30,15 +30,9 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - PROP-9 **cc_propagator** — Numerov has no guard for `f ≤ 0` (possible)
 - PROP-17 **cc_propagator** — Airy step from the previous step's derivatives overshoots local features
 - CC-2 **coupled_chan** — `asymptote_dep` is `todo!()` for `Composite`, `Diagonal`
-- ATOM-1 **atomic_systems** — `HalfI32Scheme` schema rejects negative values
 - ATOM-2 **atomic_systems** — `dipole_dipole_tram_mel` wrong 3j for `N' ≠ N`
-- CALC-2 **cc_calculations** — bound-state `boundaries.1` never used
-- CALC-3 **cc_calculations** — `bisection_search` upper bracket off by one
 - CALC-4 **cc_calculations** — dependence `sort_by` comparator not a total order
-- CALC-5 **cc_calculations** — integer `num_linspace` misses `end`, wrong direction
-- CALC-6 **cc_calculations** — `VanishingWkb` derivative uses `max(W, 0)` (possible)
-- CALC-7 **cc_calculations** — setting a PEC scaling resets other types (possible)
-- CALC-8 **cc_calculations** — resonances dependant ignores calc-input changes (possible)
+- CALC-5 **cc_calculations** — integer `num_linspace` runs past `end` when `|end - start| < n - 1`
 - PRB-2 **cc_problems** — missing PES spin configuration panics on map indexing
 
 ## Style / structure
@@ -65,6 +59,7 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - DRV-1 **cc_derive** — wrong path helper, swallowed attribute errors
 - ATOM-4 **atomic_systems** — `Spline` scaling assert messages swapped
 - ATOM-5 **atomic_systems** — unused/duplicated operator code, naming
+- CALC-8 **cc_calculations** — resonances dependant only for `System` changes (by design), `energy` registered needlessly
 - CALC-9 **cc_calculations** — duplicated rebuild/search code, `println!`
 - PRB-1 **cc_problems** — duplicates `cc_calculations` bound-state code
 - CLI-1 **coupled_chan_cli** — panicking `parse_input`, unused items

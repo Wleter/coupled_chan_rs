@@ -33,23 +33,13 @@ Line format: `- <ID>: **<crate>** `<file>` (`<symbol>`) — <issue>. <failing ca
 
 - CC-2: **coupled_chan** `src/coupling/composite.rs`, `src/coupling/diagonal.rs` (`RCoupling::asymptote_dep` impls for `Composite`, `Diagonal`) — `todo!()`; nothing calls it outside the crate today, but any caller panics. (found: ee97779)
 
-- ATOM-1: **atomic_systems** `src/lib.rs` (`HalfI32Scheme`) — the schema of signed projections has `range(min = 0)`, so the JSON schema rejects negative `projection` values (`rotor_atom_basis.rs` `TRAMRotorAtomBasisRecipe`, `cc_problems` `problems/diatom_in_b_field.rs`). (found: ee97779)
-
 - ATOM-2: **atomic_systems** `src/operator_mel.rs` (`dipole_dipole_tram_mel`) — uses `wigner_3j(n_tot.bra.s, 2, n_tot.bra.s, …)` for the Wigner–Eckart factor of `N_tot`, which must be `(N' 2 N; −M' q M)`. Elements with `N' ≠ N` (the dipolar term couples `l` to `l ± 2` and so changes `N`) are wrong; `aniso_hifi_tram_mel` has the correct `ket.s`. The function is currently unused. (found: ee97779)
-
-- CALC-2: **cc_calculations** `src/calculations/bound_states.rs` (`bound_mismatch`, `bound_wave`) — build the inward boundary from `input.boundaries.0`; `boundaries.1` is never used. Same in `cc_problems` `problems/single_chan.rs` (`bound_mismatch`, `bound_wave`). (found: ee97779)
-
-- CALC-3: **cc_calculations** `src/calculations/bound_states.rs` (`bisection_search`) — looks for the upper bracket with `.skip(node_index + 1)` (`brent_search` uses `.skip(node_index)`, and `upper_bounds[k]` brackets state `k`). For the last state in range the iterator is empty and `.unwrap()` panics; for others a looser bracket is used. Same in `cc_problems` `problems/single_chan.rs` (`bisection_search`). (found: ee97779)
 
 - CALC-4: **cc_calculations** `src/calculations/dependence.rs` (`DependenceCalc::run`, `prep.sort_by`) — the comparator is not a total order (`(CalcChange, CalcChange)` → `Greater`, `(BasisChange, BasisChange)` → `Less`). Since Rust 1.81 `sort_by` may panic on such comparators; a key-based `sort_by_key` on the variant rank would be stable and valid. (found: ee97779)
 
-- CALC-5: **cc_calculations** `src/calculations/dependence.rs` (`num_linspace`) — the integer version truncates the step (`0..=10`, `n = 4` gives `0, 3, 6, 9`, never `end`), and when `|step| < 1` it counts upwards from `start` even for decreasing ranges. (found: ee97779)
+- CALC-5: **cc_calculations** `src/calculations/dependence.rs` (`num_linspace`) — integer version: when `|end - start| < n - 1` it steps by one towards `end` and runs past it for `i > |end - start|` (`0..=2`, `n = 5` gives `0, 1, 2, 3, 4`); accepted for now, catching it (error or clamp) left for later. Intended, worth a doc comment: for larger ranges the step is truncated, so `end` is included only when `n - 1` divides `end - start` (`0..=10`, `n = 4` gives `0, 3, 6, 9`). (found: ee97779)
 
-- CALC-6: **cc_calculations** `src/calculations/scattering.rs` (`Boundary::get_boundary`, `VanishingWkb` arm) — possible: sets the derivative to `±√max(W, 0)`. Scattering asserts all channels closed (`W < 0`) at `r_min`, so the boundary log-derivative is always `0`; the decaying WKB solution has `±√(−W)`. Same in `cc_problems` `problems/single_chan.rs` (`SingleBoundary::VanishingWkb`). Effect may be small because closed channels forget the initial log-derivative. (found: ee97779)
-
-- CALC-7: **cc_calculations** `src/potential_scalings.rs` (`PecPolarizationScalingMod::prep_modify`) — possible: setting a PEC scaling inserts a fresh `PecScaling::new(value, type)`, resetting the other scaling types of that configuration to 1 (e.g. a `short_range` grid over a configuration with a fixed `long_range` scaling loses the latter). The following lines then re-apply the same value. (found: ee97779)
-
-- CALC-8: **cc_calculations** `src/calculations/resonances.rs` (`ResonancesCalc::calculate`) — possible: the dependant modifier is applied to `bound_input` only; if it is a calc-input change (e.g. `energy`), the scattering evaluations do not see it. Works only for dependants that change the `System`. (found: ee97779)
+- CALC-8: **cc_calculations** `src/calculations/resonances.rs` (`ResonancesCalc::calculate`) — by design, the dependant modifier is applied to `bound_input` only (bound states are found below threshold, scattering is computed above it), so the user input cannot change calc-input parameters there, and registering `energy` as a resonance dependant is unnecessary. Improvement wanted, not pressing. (found: ee97779)
 
 - PRB-2: **cc_problems** `src/problems/rotor_atom_in_b_field.rs` (`build`, `params.pes.0[&SpinConfiguration::Spin(p.s())]`) — the PES of every spin configuration reachable from the basis spins is looked up by map indexing, so an input that lacks one panics with a bare "key not found" instead of an error naming the missing configuration. Input comes from the user's JSON, so under WS-1 this should be checked at validation. (found: f7e42f2)
 
