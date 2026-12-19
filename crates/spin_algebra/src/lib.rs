@@ -1,4 +1,6 @@
 pub mod angular;
+#[cfg(feature = "faer")]
+pub mod coupling;
 pub mod ops;
 use clebsch_gordan::half_integer::{
     HalfI32,
@@ -156,6 +158,34 @@ impl<S: SpinMagLike, I: SpinMagLike> SpinLike for SpinPair<S, I> {
     #[inline]
     fn m(&self) -> HalfI32 {
         self.spin.m
+    }
+}
+
+/// A [`SpinLike`] state whose magnitude part (the state without its projection) identifies its
+/// multiplet: `s` of `|s m⟩`, `(s1, s2) S` of `|(s1, s2) S M⟩`.
+pub trait Multiplet: SpinLike {
+    type Magnitude: SpinMagLike + Eq + std::hash::Hash;
+
+    fn magnitude(&self) -> Self::Magnitude;
+}
+
+impl Multiplet for Spin {
+    type Magnitude = HalfU32;
+
+    fn magnitude(&self) -> HalfU32 {
+        self.s
+    }
+}
+
+impl<S, I> Multiplet for SpinPair<S, I>
+where
+    S: SpinMagLike + Eq + std::hash::Hash,
+    I: SpinMagLike + Eq + std::hash::Hash,
+{
+    type Magnitude = SpinPairMag<S, I>;
+
+    fn magnitude(&self) -> SpinPairMag<S, I> {
+        self.as_spin_pair_mag()
     }
 }
 

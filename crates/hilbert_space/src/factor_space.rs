@@ -278,6 +278,17 @@ impl FactorSpace {
         cast_variant!(self.factors[id.index].elements()[indices[id.index]], T)
     }
 
+    /// Returns the labels of factor `id`, in order.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `id` is not a factor of this space.
+    pub fn factor_labels<T: DynSubspaceElement>(&self, id: FactorId<T>) -> impl ExactSizeIterator<Item = &T> {
+        check_factor(&self.keys, id.index, id.key);
+
+        self.factors[id.index].elements().iter().map(move |label| id.cast_ref(label))
+    }
+
     /// Returns the basis of the product states for which `filter` is true, partitioned into blocks
     /// by `key`.
     ///
@@ -504,6 +515,7 @@ mod tests {
         assert_eq!(space.factors().len(), 3);
         assert_eq!(space.size(), 4 * 2 * 3);
         assert_eq!((e.index(), n.index(), vib.index()), (0, 1, 2));
+        assert!(space.factor_labels(n).eq(&NUCLEAR));
     }
 
     #[test]
@@ -606,6 +618,15 @@ mod tests {
         let (_, n, _) = other_space_ids();
 
         space.select_unblocked(|s| s[n].1 == 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "factor id of another factor space or of a replaced factor")]
+    fn test_factor_labels_of_another_space() {
+        let (space, _) = space();
+        let (_, n, _) = other_space_ids();
+
+        let _ = space.factor_labels(n);
     }
 
     #[test]

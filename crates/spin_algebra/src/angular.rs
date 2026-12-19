@@ -4,6 +4,7 @@ use clebsch_gordan::half_integer::{
 };
 
 use crate::{
+    Multiplet,
     Spin,
     SpinLike,
     SpinMagLike,
@@ -32,6 +33,14 @@ impl SpinLike for Angular {
     #[inline]
     fn m(&self) -> HalfI32 {
         self.m
+    }
+}
+
+impl Multiplet for Angular {
+    type Magnitude = HalfU32;
+
+    fn magnitude(&self) -> HalfU32 {
+        self.l
     }
 }
 
