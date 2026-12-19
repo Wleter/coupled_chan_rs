@@ -139,6 +139,10 @@ them are nodes; how many radial terms there are may depend on input, so they for
   factor, so after a factor transform everything not touching the replaced factor stays valid,
   and everything touching it fails loudly.
 
+- Bases as factors (3c, first version): `push_basis` makes a factor with `InnerState` labels
+  (inner labels readable through the inner handles); inner operators enter as one dense part via
+  `lifted`; no inner block key on the labels (recomputed from the inner labels).
+
 ## Open questions
 
 - 3d: how block selection and product transforms interact. Two uses: keep all blocks (e.g. `l`
@@ -163,8 +167,9 @@ Status: `todo`, `in progress`, `done (<commit>)`.
    orthogonal transform leaves eigenvalues unchanged
    - 3a. per-factor keys; factor transforms of spaces; eigen-transform helper — done
      (bbb749f)
-   - 3b. parts (symbolic/dense), `tensor`, transforming operators — done `e2ce5ef`
-   - 3c. bases as factors, lifting inner operators to dense parts — todo
+   - 3b. parts (symbolic/dense), `tensor`, transforming operators — done (e2ce5ef)
+   - 3c. bases as factors, lifting inner operators to dense parts — done (b1ee77a; first
+     version, to be revised in use)
    - 3d. product-level transforms (symmetrisation), block selection — todo
 4. `cc_system`: graph-based `System`, `Parameters` derive producing inputs — todo
 5. `cc_calculations`: modifications on `Graph`, `BasisChange` removed — todo

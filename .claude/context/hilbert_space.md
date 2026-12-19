@@ -1,4 +1,4 @@
-<!-- synced: e2ce5ef -->
+<!-- synced: b1ee77a -->
 # hilbert_space
 
 Foundation for writing Hamiltonian matrix elements. A product basis is assembled from typed
@@ -45,7 +45,8 @@ RM-1 basis model (new API next to the old one until the problems are ported).
 - `FactorId<T>` (struct, `Copy`) — typed factor handle (index + key); `index()`, `erase() -> AnyFactorId`, `cast(&SubspaceElement) -> T` (clone), `cast_ref -> &T`.
 - `AnyFactorId` (struct, `Copy`) — untyped handle (index + key) for lists of mixed factors.
 - `ProductLabels<'a>` — labels of one product state given to `select`'s filter/key; `Index<FactorId<T>>` checks the key.
-- `FactorSpace` (not `Clone`, shared via `Arc`) — factor keys plus ordered factors (`SubspaceBasis`); `push_factor(labels)`, `factors`, `size`, `label(indices, id)` (checks the key), `select(filter, key) -> Basis<K>` (`K: Ord`), `select_unblocked(filter) -> Basis<()>`; crate-private `keys`, `replace_factor` (faer).
+- `FactorSpace` (not `Clone`, shared via `Arc`) — factor keys plus ordered factors (`SubspaceBasis`); `push_factor(labels)`, `push_basis(&Basis<K>) -> FactorId<InnerState>` (basis states as one factor, basis order), `factors`, `size`, `label(indices, id)` (checks the key), `select(filter, key) -> Basis<K>` (`K: Ord`), `select_unblocked(filter) -> Basis<()>`; crate-private `keys`, `replace_factor` (both faer; `AnyFactorId::key` too).
+- `InnerState` — label of a basis factor: `Arc<FactorSpace>` + `Arc<BasisElementIndices>` (cheap clone for `factor_mel!`); `space`, `indices`, `Index<FactorId<T>>` (inner labels, checks the inner key, so `p[pair][s]`), `PartialEq` (same space by pointer, same indices), `Debug` (inner labels only).
 - `Block<K>` — `key`, `offset`, `elements`, `len`, `is_empty` (never empty in a `Basis`).
 - `Basis<K>` — `Arc<FactorSpace>` plus blocks; `space`, `blocks`, `len`, `is_empty`, `elements` (basis order), `element(index)`; `Index<(usize, FactorId<T>)>`.
 
@@ -53,6 +54,7 @@ RM-1 basis model (new API next to the old one until the problems are ported).
 RM-1 operators: basis-independent sums of terms, assembled into `faer::Mat<f64>`.
 - `FactorOperator` (`Clone`, `Default`, `Debug` lists terms as `coef * diag[..] ⊗ dense[..]`) — private `Term { coef, parts }`, parts on disjoint factors multiplied; private `Part { acting, keys, diagonal, mel }`, `PartMel::Symbolic(Arc<dyn Fn(&[Braket<&SubspaceElement>]) -> f64>)` or `PartMel::Dense { matrix, strides }` (matrix on product states of the acting factors, first fastest).
 - `zero`, `from_mel([AnyFactorId; N], f)`, `from_diag_mel(..)` — one-term one-part constructors; panic on empty or repeated factor positions (keys are checked at assembly).
+- `lifted(outer_space, FactorId<InnerState>)` — operator on the inner space → one dense part on the basis factor (matrix in the inner basis, read back from the factor's labels); cross terms between basis factors via `tensor` of lifted operators.
 - `tensor(&other)` — pairwise products of terms; panics "tensor product of operators acting on a common factor".
 - `transformed(old_space, &FactorTransform)` — parts on the transformed factor become `Dense(Tᵀ A T)` (`T = U` on that factor, identity on the part's others) under the transform's new key; other parts unchanged (needs orthonormal `U`). Multi-factor parts check the transform's dense limit.
 - `assemble(&Basis<K>)` (full), `assemble_blocks(&Basis<K>)` (diagonal blocks only), `assemble_between(&Basis<K>, &Basis<L>)` (rectangular, spaces with equal factor keys).
