@@ -1,4 +1,4 @@
-<!-- synced: 6ee7c55 -->
+<!-- synced: 7f4da43 -->
 # hilbert_space
 
 Foundation for writing Hamiltonian matrix elements. A product basis is assembled from typed
@@ -45,7 +45,7 @@ RM-1 basis model (new API next to the old one until the problems are ported).
 - `FactorId<T>` (struct, `Copy`) — typed factor handle (index + key); `index()`, `erase() -> AnyFactorId`, `cast(&SubspaceElement) -> T` (clone), `cast_ref -> &T`.
 - `AnyFactorId` (struct, `Copy`) — untyped handle (index + key) for lists of mixed factors.
 - `ProductLabels<'a>` — labels of one product state given to `select`'s filter/key; `Index<FactorId<T>>` checks the key.
-- `FactorSpace` (not `Clone`, shared via `Arc`) — factor keys plus ordered factors (`SubspaceBasis`); `push_factor(labels)`, `push_basis(&Basis<K>) -> FactorId<InnerState>` (basis states as one factor, basis order), `factors`, `size`, `label(indices, id)` (checks the key), `select(filter, key) -> Basis<K>` (`K: Ord`), `select_unblocked(filter) -> Basis<()>`; crate-private `keys`, `replace_factor` (both faer; `AnyFactorId::key` too).
+- `FactorSpace` (not `Clone`, shared via `Arc`) — factor keys plus ordered factors (`SubspaceBasis`); `push_factor(labels)`, `push_basis(&Basis<K>) -> FactorId<InnerState>` (basis states as one factor, basis order), `factors`, `size`, `label(indices, id)` (checks the key), `factor_labels(id)` (typed labels of one factor, checks the key), `select(filter, key) -> Basis<K>` (`K: Ord`), `select_unblocked(filter) -> Basis<()>`; crate-private `keys`, `replace_factor` (both faer; `AnyFactorId::key` too).
 - `InnerState` — label of a basis factor: `Arc<FactorSpace>` + `Arc<BasisElementIndices>` (cheap clone for `factor_mel!`); `space`, `indices`, `Index<FactorId<T>>` (inner labels, checks the inner key, so `p[pair][s]`), `PartialEq` (same space by pointer, same indices), `Debug` (inner labels only).
 - `Block<K>` — `key`, `offset`, `elements`, `len`, `is_empty` (never empty in a `Basis`).
 - `Basis<K>` — `Arc<FactorSpace>` plus blocks; `space`, `blocks`, `len`, `is_empty`, `elements` (basis order), `element(index)`; `Index<(usize, FactorId<T>)>`.

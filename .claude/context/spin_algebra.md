@@ -1,4 +1,4 @@
-<!-- synced: 35fa421 -->
+<!-- synced: 7f4da43 -->
 # spin_algebra
 
 Angular-momentum algebra for spin and rotational matrix elements: spin state types (`Spin`,
@@ -7,11 +7,11 @@ builders, and in `ops` elementary spin operators plus Wigner–Eckart / recoupli
 (3j/6j/9j). Built on the author's `clebsch-gordan` crate, re-exported in full (`HalfU32`,
 `HalfI32`, `hu32!`, `hi32!`, `wigner_3j`, …).
 
-**Depends on (internal):** `hilbert_space` (only `operator::Braket`; no features); dev:
-`cc_math_utils` · **Used by:** `atomic_systems`, `cc_system` (`Angular`, `angular_range`,
-`get_spin_basis`), `cc_problems`, `benches`.
+**Depends on (internal):** `hilbert_space` (`operator::Braket`; with `faer` also the RM-1
+factor-space API); dev: `cc_math_utils` · **Used by:** `atomic_systems`, `cc_system`
+(`Angular`, `angular_range`, `get_spin_basis`), `cc_problems`, `benches`.
 
-**Features:** none.
+**Features:** `faer` — enables `hilbert_space/faer` and the `coupling` module.
 
 ## Files
 
@@ -23,9 +23,10 @@ Spin types, traits, the `spin!` macro and basis builders; `pub use clebsch_gorda
 - `Spin` (struct) — `|s m⟩`; `new`, `zero`.
 - `SpinPairMag<S, I>` (struct) — coupled magnitude `(s1, s2) S` without projection.
 - `SpinPair<S, I>` (struct) — `|(s1, s2) S M⟩`; `as_spin_pair_mag`. `S`/`I` may be `SpinPairMag`, so trees nest.
+- `Multiplet` (trait, `: SpinLike`) — `type Magnitude: SpinMagLike + Eq + Hash`, `magnitude()`; impls `Spin` (`s`), `SpinPair` (`SpinPairMag`), `Angular` (`l`).
 - `spin!` (macro, exported) — `spin!(s, m)` → `Spin`, `spin!((a, b), S)` → `SpinPairMag`, `spin!((a, b), S, M)` → `SpinPair`.
 - `get_spin_basis(s)` / `get_spin_basis_iter(s)` (fns) — `|s m⟩`, `m` ascending.
-- `get_summed_spin_basis(s1, s2)` (fn) — `|S M⟩` for all allowed `S` (unused).
+- `get_summed_spin_basis(s1, s2)` (fn) — `|S M⟩` for all allowed `S`, `S` then `M` ascending (used by `coupling`).
 - `coupled_spin_range(s1, s2)` (private fn) — `S` in `|s1-s2|..=s1+s2`; shared by the coupled-basis builders.
 - `get_spin_pair_magnitudes(s1s, s2s)` (fn) — all `(s1, s2) S`; order `s1`, then `s2`, then ascending `S`.
 - `get_spin_pair_basis(mags)` (fn) — expands each `SpinPairMag` into `SpinPair`s, `M` ascending.
@@ -33,6 +34,9 @@ Spin types, traits, the `spin!` macro and basis builders; `pub use clebsch_gorda
 ### `src/angular.rs`
 - `Angular` (struct) — orbital/rotational `|l m⟩` with integer values; `new(u32, i32)`, `l_value`, `m_value`; `From<Spin>` (SPIN-1).
 - `angular_range(l_max)` (fn) — `Angular(l, 0)` for `l = 0..=l_max`, partial-wave list (`m` is a placeholder).
+
+### `src/coupling.rs` (feature `faer`)
+- `coupling(space, pair: FactorId<InnerState>, first, second) -> FactorTransform<SpinPair<A::Magnitude, B::Magnitude>>` — sparse CG transform (`FactorTransform::sparse`) of a basis factor of `|j1 m1⟩|j2 m2⟩` to `|(j1 j2) J M⟩`; groups uncoupled states by `(j1, j2, M)`; order: `(j1, j2)` by first appearance, `J`, `M` ascending; only `M` present; an incomplete `(j1, j2, M)` group panics in the orthonormality check. Tests: two spins ½ (explicit `U`, `s·i` diagonal), fixed `M`, nested `(f1 f2) F` with `s1·i1` through all levels, incomplete basis.
 
 ### `src/ops.rs`
 Matrix-element functions on `Braket`s returning `f64` (`0.0` for forbidden transitions); module
