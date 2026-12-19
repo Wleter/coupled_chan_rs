@@ -428,6 +428,51 @@ mod tests {
     }
 
     #[test]
+    fn test_eigen_of_basis_factor() {
+        // two spins 1/2 (labels 2 m) coupled to singlet and triplet by s·i on a factor made of
+        // their product basis
+        let mut inner = FactorSpace::new();
+        let s = inner.push_factor(vec![-1, 1]);
+        let i = inner.push_factor(vec![-1, 1]);
+        let pairs = Arc::new(inner).select_unblocked(|_| true);
+
+        let mut outer = FactorSpace::new();
+        let pair = outer.push_basis(&pairs);
+        let level = outer.push_factor((0..2).map(Level).collect());
+
+        // s·i = s_z i_z + (s_+ i_- + s_- i_+) / 2
+        let s_dot_i = factor_mel!([s, i], |[s, i]| {
+            if s.bra == s.ket && i.bra == i.ket {
+                (s.bra * i.bra) as f64 / 4.0
+            } else if s.bra - s.ket == i.ket - i.bra {
+                0.5
+            } else {
+                0.0
+            }
+        })
+        .lifted(&outer, pair);
+
+        let mut energies = vec![];
+        let transform = FactorTransform::eigen(
+            &outer,
+            pair,
+            &s_dot_i,
+            |p| p[s] + p[i],
+            |&m, _, energy| {
+                energies.push(energy);
+                Some(m)
+            },
+        );
+        assert_approx_eq!(iter => energies, [0.25, -0.75, 0.25, 0.25], 1e-14);
+        assert_eq!(transform.labels(), [-2, 0, 0, 2]);
+
+        // the other factor keeps its handle in the coupled space
+        let (coupled, total_m) = outer.transformed(&transform);
+        let basis = Arc::new(coupled).select_unblocked(|p| p[level].0 == 1);
+        assert_eq!(basis[(1, total_m)], 0);
+    }
+
+    #[test]
     #[should_panic(expected = "dense part of 8 states exceeds the limit of 3")]
     fn test_dense_limit() {
         let (space, spin, level) = space();

@@ -197,6 +197,7 @@ impl<'a, T: DynSubspaceElement> Index<BasisId<T>> for SpaceElement<'a> {
 pub struct BasisElementIndices(Vec<usize>);
 
 impl BasisElementIndices {
+    #[cfg(feature = "faer")]
     pub(crate) fn new(indices: Vec<usize>) -> Self {
         Self(indices)
     }

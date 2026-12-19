@@ -8,9 +8,10 @@
 //! An operator is independent of any basis; [`FactorOperator::assemble`] and the related methods
 //! build its matrix in a [`Basis`] of the space (or between two bases of it). The
 //! [`factor_mel!`] and [`factor_diag_mel!`] macros create one-term operators with typed labels,
-//! [`FactorOperator::tensor`] combines operators on different factors, and
+//! [`FactorOperator::tensor`] combines operators on different factors,
 //! [`FactorOperator::transformed`] expresses an operator in the space with one factor transformed
-//! by a [`FactorTransform`].
+//! by a [`FactorTransform`], and [`FactorOperator::lifted`] turns an operator on an inner space
+//! into one on a factor made of a basis of it.
 //!
 //! [`factor_mel!`]: crate::factor_mel
 //! [`factor_diag_mel!`]: crate::factor_diag_mel
@@ -32,8 +33,10 @@ use faer::{
 use crate::factor_space::{
     AnyFactorId,
     Basis,
+    FactorId,
     FactorKey,
     FactorSpace,
+    InnerState,
     check_factor,
 };
 use crate::factor_transform::FactorTransform;
@@ -194,6 +197,46 @@ impl FactorOperator {
         }
 
         Self { terms }
+    }
+
+    /// Returns the operator on the factor `factor` of `space`, made of the states of a basis
+    /// ([`FactorSpace::push_basis`]), given the operator on the inner space of that basis.
+    ///
+    /// The result is one dense part on `factor`, the matrix of the operator in the inner basis.
+    /// Operators coupling several such factors are tensor products of lifted operators
+    /// ([`FactorOperator::tensor`]).
+    ///
+    /// # Panics
+    ///
+    /// Panics if `factor` is not a factor of `space`, or the operator acts on a factor that is not
+    /// in the inner space.
+    pub fn lifted(&self, space: &FactorSpace, factor: FactorId<InnerState>) -> Self {
+        let key = factor.erase().key();
+        check_factor(space.keys(), factor.index(), key);
+
+        let states: Vec<&InnerState> = (space.factors()[factor.index()].elements().iter())
+            .map(|label| factor.cast_ref(label))
+            .collect();
+        let elements: Vec<&BasisElementIndices> = states.iter().map(|state| state.indices()).collect();
+
+        // all states come from one basis, and factors are never empty
+        let mut matrix = Mat::zeros(elements.len(), elements.len());
+        self.add_elements(states[0].space(), &elements, &elements, &mut matrix);
+
+        Self {
+            terms: vec![Term {
+                coef: 1.0,
+                parts: vec![Part {
+                    acting: vec![factor.index()],
+                    keys: vec![key],
+                    diagonal: false,
+                    mel: PartMel::Dense {
+                        matrix: Arc::new(matrix),
+                        strides: vec![1],
+                    },
+                }],
+            }],
+        }
     }
 
     /// Returns the operator in the space with the factor of `transform` replaced by its new states
@@ -839,6 +882,91 @@ mod tests {
         let (_, (e, n, vib), _, _) = spaces();
 
         factor_mel!([e, vib], |[e, vib]| coupling(e, vib)).tensor(&factor_diag_mel!([n, vib], |[n, vib]| level(n, vib)));
+    }
+
+    fn spin_spin(e: Braket<ElectronSpin>, n: Braket<NuclearSpin>) -> f64 {
+        (5 * e.bra.1 + 3 * e.ket.1 + 2 * n.bra.1 - n.ket.1) as f64
+    }
+
+    fn electron_op(e: FactorId<ElectronSpin>) -> FactorOperator {
+        factor_mel!([e], |[e]| (e.bra.1 - 2 * e.ket.1 + 1) as f64)
+    }
+
+    /// Space of the electron and nuclear spins, and its basis of odd total projection.
+    fn spin_basis() -> (Basis<()>, FactorId<ElectronSpin>, FactorId<NuclearSpin>) {
+        let mut inner = FactorSpace::new();
+        let e = inner.push_factor(ELECTRON.to_vec());
+        let n = inner.push_factor(NUCLEAR.to_vec());
+        let basis = Arc::new(inner).select_unblocked(|s| odd_projection(s[e].1, s[n].1));
+
+        (basis, e, n)
+    }
+
+    #[test]
+    fn test_lifted_matches_flat() {
+        let (flat, (e, n, vib), _, _) = spaces();
+        let flat_basis = flat.select_unblocked(|s| odd_projection(s[e].1, s[n].1) && s[vib].0 > 0);
+        let vib_op = |vib: FactorId<Vibrational>| factor_mel!([vib], |[v]| (v.bra.0 + 3 * v.ket.0) as f64);
+
+        let flat_op = factor_mel!([e, n], |[e, n]| spin_spin(e, n))
+            + electron_op(e).tensor(&vib_op(vib))
+            + factor_mel!([e, vib], |[e, vib]| coupling(e, vib));
+
+        // the spin states as one factor; with an unblocked inner basis the nested states have the
+        // flat order
+        let (spins, inner_e, inner_n) = spin_basis();
+        let mut outer = FactorSpace::new();
+        let pair = outer.push_basis(&spins);
+        let outer_vib = outer.push_factor(VIBRATIONAL.to_vec());
+        let outer = Arc::new(outer);
+        let nested_basis = outer.select_unblocked(|s| s[outer_vib].0 > 0);
+
+        let nested_op = factor_mel!([inner_e, inner_n], |[e, n]| spin_spin(e, n)).lifted(&outer, pair)
+            + electron_op(inner_e).lifted(&outer, pair).tensor(&vib_op(outer_vib))
+            + factor_mel!([pair, outer_vib], |[p, vib]| {
+                if p.bra[inner_n] == p.ket[inner_n] {
+                    coupling(Braket::new(p.bra[inner_e], p.ket[inner_e]), vib)
+                } else {
+                    0.0
+                }
+            });
+
+        assert_eq!(nested_op.assemble(&nested_basis), flat_op.assemble(&flat_basis));
+    }
+
+    #[test]
+    fn test_lifted_on_two_factors() {
+        // two copies of the spins, as four flat factors and as two factors of one inner basis
+        let mut flat = FactorSpace::new();
+        let (e_a, n_a) = (flat.push_factor(ELECTRON.to_vec()), flat.push_factor(NUCLEAR.to_vec()));
+        let (e_b, n_b) = (flat.push_factor(ELECTRON.to_vec()), flat.push_factor(NUCLEAR.to_vec()));
+        let flat_basis =
+            Arc::new(flat).select_unblocked(|s| odd_projection(s[e_a].1, s[n_a].1) && odd_projection(s[e_b].1, s[n_b].1));
+        let flat_op = factor_mel!([e_a, n_a], |[e, n]| spin_spin(e, n)).tensor(&electron_op(e_b));
+
+        let (spins, e, n) = spin_basis();
+        let mut outer = FactorSpace::new();
+        let (a, b) = (outer.push_basis(&spins), outer.push_basis(&spins));
+        let outer = Arc::new(outer);
+        let nested_op = factor_mel!([e, n], |[e, n]| spin_spin(e, n))
+            .lifted(&outer, a)
+            .tensor(&electron_op(e).lifted(&outer, b));
+
+        assert_eq!(
+            nested_op.assemble(&outer.select_unblocked(|_| true)),
+            flat_op.assemble(&flat_basis)
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "factor id of another factor space or of a replaced factor")]
+    fn test_lifted_operator_of_another_inner_space() {
+        let (spins, _, _) = spin_basis();
+        let (_, other_e, _) = spin_basis();
+        let mut outer = FactorSpace::new();
+        let pair = outer.push_basis(&spins);
+
+        electron_op(other_e).lifted(&outer, pair);
     }
 
     #[test]
