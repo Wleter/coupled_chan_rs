@@ -142,7 +142,10 @@ Status: `todo`, `in progress`, `done (<commit>)`.
 1. `incremental_graph` crate with tests (recompute counts, early cutoff, conditional
    dependencies, independent clones, foreign handles) — done (46e67b0)
 2. `hilbert_space`: factor spaces, blocked bases, `FactorOperator` with symbolic terms, assembly
-   (square, block, rectangular), checked against current `operator_mel!` results — todo
+   (square, block, rectangular), checked against current `operator_mel!` results; new types
+   faer-only, `f64` elements, new module next to the old API
+   - 2a. `factor_space`: `FactorSpace`, `FactorId`, `Basis<K>`, `Block` — done (54ec084)
+   - 2b. `FactorOperator` with symbolic terms, macro, assembly — todo
 3. `hilbert_space`: transforms (factor- and product-level), dense terms, bases as factors;
    orthogonal transform leaves eigenvalues unchanged — todo
 4. `cc_system`: graph-based `System`, `Parameters` derive producing inputs — todo

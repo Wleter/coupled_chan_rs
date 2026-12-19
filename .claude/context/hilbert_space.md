@@ -1,4 +1,4 @@
-<!-- synced: 35fa421 -->
+<!-- synced: 54ec084 -->
 # hilbert_space
 
 Foundation for writing Hamiltonian matrix elements. A product basis is assembled from typed
@@ -32,9 +32,19 @@ Product-basis construction and indexing.
 - `SpaceBasis` (struct) — ordered subspaces; `push_subspace`, `size`, `subspaces_len`, `get_basis`, `get_filtered_basis(f)`.
 - `SpaceElement<'a>` (struct) — view of one product state during filtering; `Index<BasisId<T>>` → `&T`.
 - `BasisElementIndices` (struct) — per-subspace indices of one product state (`Deref<[usize]>`).
-- `BasisElementIter` (private struct) — mixed-radix enumeration shared by `get_basis`/`get_filtered_basis`.
+- `BasisElementIter` (private struct) — mixed-radix enumeration over a slice of subspaces.
+- `for_each_element(subspaces, f)` (crate-private fn) — calls `f(indices, SpaceElement)` for every product state; shared by `get_filtered_basis` and `FactorSpace::select`.
+- `SpaceElement::state(index)` (crate-private) — state of the subspace at a position.
 - `BasisElements` (struct) — owned basis (`pub basis`, `pub elements_indices`); `Index<(usize, BasisId<T>)>`, `Display`; delegates to `as_ref()`.
 - `BasisElementsRef<'a>` (struct, `Copy`) — borrowed version with the same API; operators are built from it.
+
+### `src/factor_space.rs`
+RM-1 basis model (new API next to the old one until the problems are ported).
+- `FactorId<T>` (struct, `Copy`) — typed factor handle with the creating space's id (private `SpaceId`, global counter); `index()`.
+- `ProductLabels<'a>` — labels of one product state given to `select`'s filter/key; `Index<FactorId<T>>` checks the space.
+- `FactorSpace` (not `Clone`, shared via `Arc`) — space id plus ordered factors (`SubspaceBasis`); `push_factor(labels)`, `factors`, `size`, `label(indices, id)` (checks the space), `select(filter, key) -> Basis<K>` (`K: Ord`), `select_unblocked(filter) -> Basis<()>`.
+- `Block<K>` — `key`, `offset`, `elements`, `len`, `is_empty` (never empty in a `Basis`).
+- `Basis<K>` — `Arc<FactorSpace>` plus blocks; `space`, `blocks`, `len`, `is_empty`, `elements` (basis order), `element(index)`; `Index<(usize, FactorId<T>)>`.
 
 ### `src/operator.rs`
 Operator wrapper, braket helpers and the construction macros.
@@ -58,14 +68,19 @@ Matrix-element generators behind the macros, plus the `Operator` constructors.
 ## Conventions and invariants
 
 - **Index ordering:** product states are enumerated with the *first pushed subspace varying
-  fastest* (mixed radix); filtering keeps that order.
+  fastest* (mixed radix); filtering keeps that order. A `Basis<K>` orders blocks by key
+  (`BTreeMap`) and keeps enumeration order within a block.
+- Unblocked bases use `select_unblocked` (`K = ()`); clippy denies unit closures as `Ord`
+  keys (`unit_return_expecting_ord`), allowed once there.
 - **Matrix convention:** entry `(i, j)` = `⟨i|O|j⟩` (bra = row, ket = column). Hermiticity is not
   enforced.
 - **Transforms:** `from_transform_mel` gives `T` with rows in the transformed and columns in the
   original basis, so `O.transform(&T)` expresses `O` in the transformed basis.
 - Operator dimension is `elements.len()` (filtered states), not `SpaceBasis::size()`.
 - A `BasisId<T>` is valid only for the `SpaceBasis` it was pushed into; with another basis it
-  panics or silently picks a wrong subspace of the same type.
+  panics or silently picks a wrong subspace of the same type. A `FactorId<T>` carries its
+  space id and panics on any foreign space ("factor id of another factor space"); spaces
+  derived by transforms (subtask 3) are meant to keep the parent's id.
 - `faer` is the backend in practice; the `faer`-only `Operator` methods mirror the backend-trait
   situation in `cc_matrix_utils.md`.
 - Downstream pattern (`atomic_systems`): push subspaces, keep the `BasisId`s, filter with

@@ -1,4 +1,4 @@
-<!-- synced: 484c07c -->
+<!-- synced: 46e67b0 -->
 # incremental_graph
 
 Generic incremental computation (RM-1 layer 1): a graph of input nodes and derived nodes
