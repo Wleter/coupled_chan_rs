@@ -562,7 +562,7 @@ where
 
         let mut upper_bound = upper_bounds
             .iter()
-            .skip(node_index + 1)
+            .skip(node_index)
             .find(|&x| x.is_some())
             .unwrap()
             .as_ref()
@@ -630,7 +630,7 @@ pub fn bound_mismatch(
     parameter: f64,
 ) -> BoundMismatch {
     let boundary_out = input.boundaries.0.get_boundary(&input.r_min, Direction::Outwards, w_matrix);
-    let boundary_in = input.boundaries.0.get_boundary(&input.r_max, Direction::Inwards, w_matrix);
+    let boundary_in = input.boundaries.1.get_boundary(&input.r_max, Direction::Inwards, w_matrix);
 
     let converter = atomic_units::units_converter();
     let r_match = converter.scalar_value(&input.r_match);
@@ -666,7 +666,7 @@ pub fn bound_mismatch(
 
 fn bound_wave(w_matrix: &CollisionWMatrix<impl RCoupling>, input: &BoundStateCalcInput, target_nodes: u64) -> WaveFunction {
     let boundary_out = input.boundaries.0.get_boundary(&input.r_min, Direction::Outwards, w_matrix);
-    let boundary_in = input.boundaries.0.get_boundary(&input.r_max, Direction::Inwards, w_matrix);
+    let boundary_in = input.boundaries.1.get_boundary(&input.r_max, Direction::Inwards, w_matrix);
 
     let converter = atomic_units::units_converter();
     let r_match = converter.scalar_value(&input.r_match);

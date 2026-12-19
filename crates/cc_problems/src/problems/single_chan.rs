@@ -660,7 +660,7 @@ impl BoundStateCalc {
 
         let mut upper_bound = *upper_bounds
             .iter()
-            .skip(node_index + 1)
+            .skip(node_index)
             .find(|&x| x.is_some())
             .unwrap()
             .as_ref()
@@ -727,7 +727,7 @@ fn bound_mismatch(
     parameter: f64,
 ) -> BoundMismatch {
     let boundary_out = input.boundaries.0.get_boundary(&input.r_min, Direction::Outwards, w_matrix);
-    let boundary_in = input.boundaries.0.get_boundary(&input.r_max, Direction::Inwards, w_matrix);
+    let boundary_in = input.boundaries.1.get_boundary(&input.r_max, Direction::Inwards, w_matrix);
 
     let converter = atomic_units::units_converter();
     let r_match = converter.scalar_value(&input.r_match);
@@ -759,7 +759,7 @@ fn bound_mismatch(
 
 fn bound_wave(w_matrix: &CollisionWFunction<impl Interaction>, input: &BoundStateCalcInput) -> WaveFunction {
     let boundary_out = input.boundaries.0.get_boundary(&input.r_min, Direction::Outwards, w_matrix);
-    let boundary_in = input.boundaries.0.get_boundary(&input.r_max, Direction::Inwards, w_matrix);
+    let boundary_in = input.boundaries.1.get_boundary(&input.r_max, Direction::Inwards, w_matrix);
 
     let converter = atomic_units::units_converter();
     let r_match = converter.scalar_value(&input.r_match);
@@ -873,8 +873,8 @@ impl SingleBoundary {
             SingleBoundary::VanishingWkb => {
                 let value = w_function.value(r);
                 let derivative = match direction {
-                    Direction::Inwards => -(value).max(0.).sqrt(),
-                    Direction::Outwards => value.max(0.).sqrt(),
+                    Direction::Inwards => -(-value).max(0.).sqrt(),
+                    Direction::Outwards => (-value).max(0.).sqrt(),
                 };
 
                 (1., derivative)

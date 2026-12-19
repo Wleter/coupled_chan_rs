@@ -58,16 +58,20 @@ impl<P: Problem, C: Send + Sync> ModifyParam for PecPolarizationScalingMod<P, C>
         ModificationAction::ParamModify(
             ParamModifications::new(move |r| {
                 if let Some(c) = scaling.configuration {
-                    r.get_mut(id_scalings)
-                        .0
-                        .insert(c, PecScaling::new(scaling.scaling, scaling.scaling_type));
-                    let s = r.get_mut(id_scalings).0.get_mut(&c).expect("Nonexistent");
-                    s.modify(scaling.scaling, scaling.scaling_type);
+                    let scalings = &mut r.get_mut(id_scalings).0;
+                    if let Some(s) = scalings.get_mut(&c) {
+                        s.modify(scaling.scaling, scaling.scaling_type);
+                    } else {
+                        scalings.insert(c, PecScaling::new(scaling.scaling, scaling.scaling_type));
+                    }
                 } else {
-                    for k in r.get(id_pec).0.keys().copied().collect::<Vec<SpinConfiguration>>() {
-                        r.get_mut(id_scalings)
-                            .0
-                            .insert(k, PecScaling::new(scaling.scaling, scaling.scaling_type));
+                    for c in r.get(id_pec).0.keys().copied().collect::<Vec<SpinConfiguration>>() {
+                        let scalings = &mut r.get_mut(id_scalings).0;
+                        if let Some(s) = scalings.get_mut(&c) {
+                            s.modify(scaling.scaling, scaling.scaling_type);
+                        } else {
+                            scalings.insert(c, PecScaling::new(scaling.scaling, scaling.scaling_type));
+                        }
                     }
                 }
 

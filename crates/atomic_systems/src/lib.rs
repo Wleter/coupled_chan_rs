@@ -28,4 +28,4 @@ pub struct HalfU32Scheme(#[schemars(extend("multipleOf" = 0.5), range(min = 0))]
 
 #[derive(schemars::JsonSchema)]
 #[allow(unused)]
-pub struct HalfI32Scheme(#[schemars(extend("multipleOf" = 0.5), range(min = 0))] f64);
+pub struct HalfI32Scheme(#[schemars(extend("multipleOf" = 0.5))] f64);

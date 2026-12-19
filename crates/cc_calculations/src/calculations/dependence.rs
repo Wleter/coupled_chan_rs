@@ -426,7 +426,7 @@ pub fn num_linspace(start: Number, end: Number, n: usize, i: usize) -> Number {
 
         let step = (end - start) / (n as i64 - 1);
         if step.abs() < 1 {
-            return Number::from_i128(start as i128 + i as i128).unwrap();
+            return Number::from_i128(start as i128 + i as i128 * (end - start).signum() as i128).unwrap();
         }
 
         Number::from_i128((start + i as i64 * step) as i128).unwrap()
