@@ -10,8 +10,12 @@
 //! A [`TransformedBasis`] is blocked by a key of the new labels. Which states it contains is up to
 //! the caller: to keep a single symmetry (e.g. only symmetric states of identical bosons), pass
 //! only those states; to keep all of them separated, make the symmetry part of the key.
+//! [`Basis::symmetrised_states`] gives the states of definite symmetry under an exchange.
 
-use std::collections::BTreeMap;
+use std::collections::{
+    BTreeMap,
+    HashMap,
+};
 use std::sync::Arc;
 
 use crate::factor_space::{
@@ -171,6 +175,65 @@ impl<K> Basis<K> {
             blocks,
         }
     }
+
+    /// Returns the states of definite symmetry under the exchange `P|x⟩ = φ(x) |x'⟩`, where
+    /// `exchange(x)` gives the factor indices of the partner `x'` and the phase `φ(x)` of the
+    /// product state with factor indices `x`.
+    ///
+    /// For every pair of partners `x ≠ x'` (in order of the first one in this basis) the states
+    /// `(|x⟩ + σ φ(x) |x'⟩) / √2` with `σ = 1`, then `σ = -1`; a state that is its own partner is
+    /// itself of symmetry `σ = φ(x)`. Pass the result, possibly filtered by
+    /// [`Symmetrised::sign`], to [`Basis::transformed`]. E.g. for identical atoms `a`, `b` and a
+    /// partial wave `l`, `exchange` swaps the indices of `a` and `b` with the phase `(-1)^l`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a partner is not in this basis, or `exchange` is not an involution: the partner
+    /// of `x'` is not `x`, or `φ(x) φ(x') ≠ 1`.
+    pub fn symmetrised_states(
+        &self,
+        mut exchange: impl FnMut(&BasisElementIndices) -> (Vec<usize>, f64),
+    ) -> Vec<TransformedState<Symmetrised>> {
+        let positions: HashMap<&[usize], usize> = self.elements().enumerate().map(|(i, x)| (&**x, i)).collect();
+        let mut partner = |x: &BasisElementIndices| {
+            let (indices, phase) = exchange(x);
+            let position = *positions.get(&*indices).expect("exchange partner outside the basis");
+
+            (position, phase)
+        };
+
+        let mut states = vec![];
+        for (i, x) in self.elements().enumerate() {
+            let (j, phase) = partner(x);
+            let (back, back_phase) = partner(self.element(j));
+            assert!(
+                back == i && (phase * back_phase - 1.0).abs() < 1e-12,
+                "exchange is not an involution"
+            );
+
+            if j == i {
+                let sign = phase.round() as i32;
+                states.push(TransformedState::new(Symmetrised { state: i, sign }, vec![(i, 1.0)]));
+            } else if j > i {
+                let c = std::f64::consts::FRAC_1_SQRT_2;
+                for sign in [1, -1] {
+                    let terms = vec![(i, c), (j, sign as f64 * phase * c)];
+                    states.push(TransformedState::new(Symmetrised { state: i, sign }, terms));
+                }
+            }
+        }
+
+        states
+    }
+}
+
+/// Label of a state from [`Basis::symmetrised_states`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Symmetrised {
+    /// Index in the underlying basis of the first of the partner states.
+    pub state: usize,
+    /// Symmetry under the exchange, `1` or `-1`.
+    pub sign: i32,
 }
 
 #[cfg(test)]
@@ -341,6 +404,73 @@ mod tests {
         // both are ordered by l within the symmetric states
         let expected = operator.assemble_transformed_blocks(&both).pop().unwrap();
         assert_matrix_eq(&operator.assemble_transformed(&symmetric), &expected);
+    }
+
+    /// Swaps the atoms with the phase `(-1)^l`.
+    fn exchange(pair: &Pair) -> impl FnMut(&BasisElementIndices) -> (Vec<usize>, f64) + use<> {
+        let (a, b, l) = (pair.a, pair.b, pair.l);
+        let space = Arc::clone(pair.basis.space());
+
+        move |x| {
+            let mut partner = x.to_vec();
+            partner.swap(a.index(), b.index());
+            let phase = if space.label(x, l).0 % 2 == 0 { 1.0 } else { -1.0 };
+
+            (partner, phase)
+        }
+    }
+
+    #[test]
+    fn test_symmetrised_states() {
+        let pair = pair();
+        let states = pair.basis.symmetrised_states(exchange(&pair));
+
+        // reference: the hand-built states in the helper's convention, the partner with the smaller
+        // index first with a positive coefficient (the overall phase of a state is free)
+        let mut expected: Vec<TransformedState<Symmetrised>> = [exchange_states(1), exchange_states(-1)]
+            .concat()
+            .into_iter()
+            .map(|s| {
+                let mut terms = s.terms;
+                terms.sort_by_key(|&(i, _)| i);
+                let phase = terms[0].1.signum();
+                terms.iter_mut().for_each(|(_, c)| *c *= phase);
+
+                let label = Symmetrised {
+                    state: terms[0].0,
+                    sign: s.label.sign,
+                };
+                TransformedState::new(label, terms)
+            })
+            .collect();
+        expected.sort_by_key(|s| (s.label.state, -s.label.sign));
+
+        assert_eq!(states, expected);
+    }
+
+    #[test]
+    #[should_panic(expected = "exchange partner outside the basis")]
+    fn test_partner_outside_basis() {
+        let pair = pair();
+        let (a, b) = (pair.a, pair.b);
+        let ordered = Pair {
+            basis: pair.basis.space().select_unblocked(|s| s[a].0 <= s[b].0),
+            ..pair
+        };
+
+        ordered.basis.symmetrised_states(exchange(&ordered));
+    }
+
+    #[test]
+    #[should_panic(expected = "exchange is not an involution")]
+    fn test_exchange_not_involution() {
+        let pair = pair();
+        let mut exchange = exchange(&pair);
+
+        pair.basis.symmetrised_states(|x| {
+            let (partner, phase) = exchange(x);
+            (partner, 2.0 * phase)
+        });
     }
 
     #[test]
