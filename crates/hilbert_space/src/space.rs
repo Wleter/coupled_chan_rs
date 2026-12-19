@@ -140,18 +140,12 @@ impl SpaceBasis {
     }
 
     pub fn get_filtered_basis(&self, f: impl Fn(SpaceElement) -> bool) -> BasisElements {
-        let mut subspaces_elements: Vec<_> = self.0.iter().map(|b| &b.basis[0]).collect();
-
-        let filtered = BasisElementIter::new(self)
-            .filter(|indices| {
-                subspaces_elements
-                    .iter_mut()
-                    .zip(indices.0.iter().zip(self.0.iter()))
-                    .for_each(|(s, (i, b))| *s = &b.basis[*i]);
-
-                f(SpaceElement(&subspaces_elements))
-            })
-            .collect();
+        let mut filtered = Vec::new();
+        for_each_element(&self.0, |indices, element| {
+            if f(element) {
+                filtered.push(indices)
+            }
+        });
 
         BasisElements {
             basis: self.clone(),
@@ -162,13 +156,34 @@ impl SpaceBasis {
     pub fn get_basis(&self) -> BasisElements {
         BasisElements {
             basis: self.clone(),
-            elements_indices: BasisElementIter::new(self).collect(),
+            elements_indices: BasisElementIter::new(&self.0).collect(),
         }
+    }
+}
+
+/// Calls `f` with the indices and the states of every product state of `subspaces`, in
+/// enumeration order (first subspace varying fastest).
+pub(crate) fn for_each_element(subspaces: &[SubspaceBasis], mut f: impl FnMut(BasisElementIndices, SpaceElement)) {
+    let mut states: Vec<&SubspaceElement> = subspaces.iter().map(|s| &s.basis[0]).collect();
+
+    for indices in BasisElementIter::new(subspaces) {
+        for ((state, &index), subspace) in states.iter_mut().zip(indices.iter()).zip(subspaces) {
+            *state = &subspace.basis[index];
+        }
+
+        f(indices, SpaceElement(&states));
     }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct SpaceElement<'a>(&'a [&'a SubspaceElement]);
+
+impl<'a> SpaceElement<'a> {
+    /// Returns the state of the subspace at position `index`.
+    pub(crate) fn state(&self, index: usize) -> &'a SubspaceElement {
+        self.0[index]
+    }
+}
 
 impl<'a, T: DynSubspaceElement> Index<BasisId<T>> for SpaceElement<'a> {
     type Output = T;
@@ -206,11 +221,13 @@ struct BasisElementIter {
 }
 
 impl BasisElementIter {
-    fn new(basis: &SpaceBasis) -> Self {
+    fn new(subspaces: &[SubspaceBasis]) -> Self {
+        let basis_sizes: Vec<usize> = subspaces.iter().map(|x| x.size()).collect();
+
         Self {
-            size: basis.size(),
-            basis_sizes: basis.0.iter().map(|x| x.size()).collect(),
-            current: BasisElementIndices(vec![0; basis.0.len()]),
+            size: basis_sizes.iter().product(),
+            current: BasisElementIndices(vec![0; basis_sizes.len()]),
+            basis_sizes,
             current_index: 0,
         }
     }
