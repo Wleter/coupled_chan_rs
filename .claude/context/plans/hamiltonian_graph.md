@@ -145,7 +145,8 @@ Status: `todo`, `in progress`, `done (<commit>)`.
    (square, block, rectangular), checked against current `operator_mel!` results; new types
    faer-only, `f64` elements, new module next to the old API
    - 2a. `factor_space`: `FactorSpace`, `FactorId`, `Basis<K>`, `Block` — done (54ec084)
-   - 2b. `FactorOperator` with symbolic terms, macro, assembly — todo
+   - 2b. `factor_operator`: `FactorOperator` with symbolic terms, `factor_mel!`/`factor_diag_mel!`,
+     assembly (full, blocks, between) — done (0a7b61a)
 3. `hilbert_space`: transforms (factor- and product-level), dense terms, bases as factors;
    orthogonal transform leaves eigenvalues unchanged — todo
 4. `cc_system`: graph-based `System`, `Parameters` derive producing inputs — todo

@@ -1,4 +1,4 @@
-<!-- synced: 54ec084 -->
+<!-- synced: 0a7b61a -->
 # hilbert_space
 
 Foundation for writing Hamiltonian matrix elements. A product basis is assembled from typed
@@ -40,11 +40,21 @@ Product-basis construction and indexing.
 
 ### `src/factor_space.rs`
 RM-1 basis model (new API next to the old one until the problems are ported).
-- `FactorId<T>` (struct, `Copy`) — typed factor handle with the creating space's id (private `SpaceId`, global counter); `index()`.
+- `FactorId<T>` (struct, `Copy`) — typed factor handle with the creating space's id (crate-private `SpaceId`, global counter); `index()`, `erase() -> AnyFactorId`, `cast(&SubspaceElement) -> T` (clone).
+- `AnyFactorId` (struct, `Copy`) — untyped handle (index + space) for lists of mixed factors.
 - `ProductLabels<'a>` — labels of one product state given to `select`'s filter/key; `Index<FactorId<T>>` checks the space.
 - `FactorSpace` (not `Clone`, shared via `Arc`) — space id plus ordered factors (`SubspaceBasis`); `push_factor(labels)`, `factors`, `size`, `label(indices, id)` (checks the space), `select(filter, key) -> Basis<K>` (`K: Ord`), `select_unblocked(filter) -> Basis<()>`.
 - `Block<K>` — `key`, `offset`, `elements`, `len`, `is_empty` (never empty in a `Basis`).
 - `Basis<K>` — `Arc<FactorSpace>` plus blocks; `space`, `blocks`, `len`, `is_empty`, `elements` (basis order), `element(index)`; `Index<(usize, FactorId<T>)>`.
+
+### `src/factor_operator.rs` (feature `faer`)
+RM-1 operators: basis-independent sums of terms, assembled into `faer::Mat<f64>`.
+- `FactorOperator` (`Clone`, `Default`) — terms (private `Term`: space id, acting factor indices, `diagonal` flag, `coef`, `Arc<dyn Fn(&[Braket<&SubspaceElement>]) -> f64 + Send + Sync>`).
+- `zero`, `from_mel([AnyFactorId; N], f)`, `from_diag_mel(..)` — one-term constructors; panic on empty, repeated or mixed-space factors.
+- `assemble(&Basis<K>)` (full), `assemble_blocks(&Basis<K>)` (diagonal blocks only), `assemble_between(&Basis<K>, &Basis<L>)` (rectangular, same space).
+- `Add`, `AddAssign` (concatenate terms), `Mul<f64>` both ways (scale coefficients).
+- private `add_elements` — per term, groups ket states by `spectator_keys` (all factors for diagonal terms) and evaluates each bra only within its group.
+- `factor_mel!([ids], |[brakets]| body)`, `factor_diag_mel!([ids], |[labels]| body)` (macros) — typed one-term operators; casts are built before `body`, so argument names may equal handle names (unlike `operator_mel!`).
 
 ### `src/operator.rs`
 Operator wrapper, braket helpers and the construction macros.
@@ -60,7 +70,8 @@ Operator wrapper, braket helpers and the construction macros.
 
 ### `src/matrix_elements.rs`
 Matrix-element generators behind the macros, plus the `Operator` constructors.
-- `get_mel(elements, action_subspaces, f)` (fn) — `FnMut(i, j)` for `from_fn`; zero unless spectators agree (private `spectator_keys`).
+- `get_mel(elements, action_subspaces, f)` (fn) — `FnMut(i, j)` for `from_fn`; zero unless spectators agree.
+- `spectator_keys(subspaces, elements, action_indices)` (crate-private fn) — mixed-radix key of the non-acting subspaces; shared by `get_mel` and `FactorOperator`.
 - `get_diagonal_mel(..)` (fn) — zero off the diagonal; `f` gets the acting states at `i`.
 - `get_transform_mel(..)` (fn) — `f(original states at column j, transformed states at row i)`; id lists must cover each basis (private `covers_all_subspaces`).
 - `Operator::from_mel` / `from_diag_mel` / `from_transform_mel` — build via `MatrixCreation::from_fn` from untyped `[Id; N]`.
