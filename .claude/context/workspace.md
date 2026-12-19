@@ -20,6 +20,7 @@ Per-crate maps are `<crate>.md` in this directory.
 | cc_math_utils | crates/cc_math_utils | Special functions (Riccati–Bessel, Airy, Legendre), grids, Brent root finding, approx-eq test macros. |
 | cc_matrix_utils | crates/cc_matrix_utils | Allocation-free faer routines (LDLᵀ/LBLᵀ/LU inverse with node counting, symmetric EVD, scratch buffers) plus minimal backend traits (`MatrixLike`, `MatrixCreation`) with faer/nalgebra/ndarray impls. |
 | cc_qol_utils | crates/cc_qol_utils | Generic helpers: `Composite`/`Pair` containers, insertion-indexed `HashVec`, `CloneAny` trait objects, threaded `DataSaver` (JSON Lines); plus legacy unused items. |
+| incremental_graph | crates/incremental_graph | Generic incremental computation: graph of input and derived nodes, recomputes only what changed (RM-1). |
 | cc_derive | crates/cc_derive | Proc-macro `#[derive(Parameters)]` generating `<Name>Ids` and a `cc_system::parameters::Parameters` impl. |
 | unit_systems | crates/unit_systems | Dimensioned physical quantities and unit-system conversion tables; atomic units behind `au`. |
 | hilbert_space | crates/hilbert_space | Typed product bases (`SpaceBasis`, `BasisId<T>`, filtering) and operator construction from matrix elements on acting subspaces (`operator_mel!`); generic over matrix backend, faer in practice. |
@@ -42,7 +43,7 @@ Cargo workspace.
 Bottom-up; internal dependencies only (dev-deps in parentheses).
 
 1. **Foundations** (no internal deps): `cc_math_utils`, `cc_matrix_utils`, `cc_qol_utils`,
-   `cc_derive`, `unit_systems` (dev: `cc_math_utils`).
+   `incremental_graph`, `cc_derive`, `unit_systems` (dev: `cc_math_utils`).
 2. **Algebra and propagation**: `hilbert_space` ← `cc_matrix_utils`;
    `cc_propagator` ← `cc_math_utils`, `cc_matrix_utils` (only with `multi_channel`).
 3. `spin_algebra` ← `hilbert_space`;

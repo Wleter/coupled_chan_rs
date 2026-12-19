@@ -76,7 +76,7 @@ them are nodes; how many radial terms there are may depend on input, so they for
 
 ## Design
 
-### Layer 1: generic incremental crate (no `cc_` prefix, no internal deps)
+### Layer 1: `incremental_graph` (no internal deps)
 
 - `GraphBuilder::input(init) -> Input<T>`, `derived(f) -> Node<T>` (`T: PartialEq`, early
   cutoff), `derived_no_eq(f)` (always propagates), `build() -> Graph`; a macro rule for
@@ -133,15 +133,14 @@ them are nodes; how many radial terms there are may depend on input, so they for
 
 - Symbolic multi-factor terms on a factor that gets transformed: densify the term on its group,
   or require explicit tensor sums there. Decide by prototyping (subtask 3).
-- Name of the incremental crate.
 - Performance of `FnOnce(&mut Graph)` modifications in grids and searches.
 
 ## Subtasks
 
 Status: `todo`, `in progress`, `done (<commit>)`.
 
-1. Incremental crate with tests (recompute counts, early cutoff, independent clones, cycle
-   panic) — todo
+1. `incremental_graph` crate with tests (recompute counts, early cutoff, conditional
+   dependencies, independent clones, foreign handles) — done (46e67b0)
 2. `hilbert_space`: factor spaces, blocked bases, `FactorOperator` with symbolic terms, assembly
    (square, block, rectangular), checked against current `operator_mel!` results — todo
 3. `hilbert_space`: transforms (factor- and product-level), dense terms, bases as factors;
