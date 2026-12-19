@@ -2,11 +2,15 @@
 //! of them, e.g. eigenstates of an operator on that factor, possibly truncated.
 //!
 //! A [`FactorTransform`] holds the matrix `U` whose columns are the new states expanded in the
-//! old ones, together with the labels of the new states. [`FactorSpace::transformed`] gives the
+//! old ones, together with the labels of the new states; `U` is stored densely or, for transforms
+//! with few nonzero elements, as the terms of every column. [`FactorSpace::transformed`] gives the
 //! space with the factor replaced; every other factor keeps its key, so their [`FactorId`]s and
 //! the operators acting only on them stay valid in the new space.
 
-use std::collections::BTreeMap;
+use std::collections::{
+    BTreeMap,
+    HashMap,
+};
 
 use cc_matrix_utils::faer::diagonalize;
 use faer::Mat;
@@ -19,13 +23,19 @@ use crate::factor_space::{
     FactorSpace,
     check_factor,
 };
+use crate::product_transform::TransformedState;
 use crate::space::DynSubspaceElement;
+
+/// Largest deviation of the overlaps of sparse transform states from `δ_kl`: far above rounding
+/// errors of coefficients from closed forms (e.g. Clebsch–Gordan coefficients), far below any
+/// deliberate non-orthogonality.
+const ORTHONORMAL_TOLERANCE: f64 = 1e-12;
 
 /// A transform of one factor of a [`FactorSpace`] to new states with labels of type `L`.
 ///
-/// Column `k` of [`FactorTransform::matrix`] is new state `k` expanded in the old states of the
-/// factor (rows in the order of the old labels); the columns are meant to be orthonormal. Fewer
-/// columns than rows truncate the factor.
+/// Column `k` of the matrix `U` ([`FactorTransform::to_matrix`]) is new state `k` expanded in the
+/// old states of the factor (rows in the order of the old labels); the columns are meant to be
+/// orthonormal. Fewer columns than rows truncate the factor.
 ///
 /// The new factor gets its key when the transform is created, so the space from
 /// [`FactorSpace::transformed`] and the operators from [`FactorOperator::transformed`] with the
@@ -34,9 +44,45 @@ use crate::space::DynSubspaceElement;
 pub struct FactorTransform<L> {
     factor: AnyFactorId,
     new_key: FactorKey,
-    matrix: Mat<f64>,
+    matrix: TransformMatrix,
     labels: Vec<L>,
     dense_limit: Option<usize>,
+}
+
+/// The matrix `U` of a [`FactorTransform`].
+#[derive(Clone, Debug)]
+pub(crate) enum TransformMatrix {
+    Dense(Mat<f64>),
+    /// The terms `(old state, coefficient)` of every column; terms of the same state add up.
+    Sparse {
+        rows: usize,
+        columns: Vec<Vec<(usize, f64)>>,
+    },
+}
+
+impl TransformMatrix {
+    pub(crate) fn nrows(&self) -> usize {
+        match self {
+            Self::Dense(matrix) => matrix.nrows(),
+            Self::Sparse { rows, .. } => *rows,
+        }
+    }
+
+    pub(crate) fn ncols(&self) -> usize {
+        match self {
+            Self::Dense(matrix) => matrix.ncols(),
+            Self::Sparse { columns, .. } => columns.len(),
+        }
+    }
+
+    /// Returns `Σ_i U[i, k] f(i)`; for a sparse matrix `f` is called only for the terms of
+    /// column `k`.
+    pub(crate) fn dot_column(&self, k: usize, mut f: impl FnMut(usize) -> f64) -> f64 {
+        match self {
+            Self::Dense(matrix) => (0..matrix.nrows()).map(|i| matrix[(i, k)] * f(i)).sum(),
+            Self::Sparse { columns, .. } => columns[k].iter().map(|&(i, coef)| coef * f(i)).sum(),
+        }
+    }
 }
 
 impl<L: DynSubspaceElement + Clone> FactorTransform<L> {
@@ -58,7 +104,46 @@ impl<L: DynSubspaceElement + Clone> FactorTransform<L> {
         Self {
             factor: factor.erase(),
             new_key: FactorKey::next(),
-            matrix,
+            matrix: TransformMatrix::Dense(matrix),
+            labels,
+            dense_limit: None,
+        }
+    }
+
+    /// Creates the transform of `factor` to the sparse combinations `states` of its states (terms
+    /// referring to them by index, terms of the same state adding up), labelled by their labels.
+    ///
+    /// For transforms with few nonzero elements, e.g. angular momentum coupling:
+    /// [`FactorOperator::transformed`] then costs time proportional to the number of terms instead
+    /// of the size of `U`. The states are checked to be orthonormal up to `1e-12`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `factor` is not a factor of `space`, a state has no terms or a term refers to a
+    /// state outside the factor, or the states are not orthonormal.
+    pub fn sparse<T>(space: &FactorSpace, factor: FactorId<T>, states: Vec<TransformedState<L>>) -> Self {
+        let factor = factor.erase();
+        check_factor(space.keys(), factor.index(), factor.key());
+        let rows = space.factors()[factor.index()].size();
+
+        let (labels, columns): (Vec<L>, Vec<_>) = states
+            .into_iter()
+            .map(|state| {
+                assert!(!state.terms.is_empty(), "transform state without terms");
+                assert!(
+                    state.terms.iter().all(|&(i, _)| i < rows),
+                    "transform state with a term outside the factor of {rows} states"
+                );
+
+                (state.label, state.terms)
+            })
+            .unzip();
+        assert_orthonormal(rows, &columns);
+
+        Self {
+            factor,
+            new_key: FactorKey::next(),
+            matrix: TransformMatrix::Sparse { rows, columns },
             labels,
             dense_limit: None,
         }
@@ -143,8 +228,25 @@ impl<L> FactorTransform<L> {
         self.factor
     }
 
-    /// Returns the matrix with the new states as columns, expanded in the old states.
-    pub fn matrix(&self) -> &Mat<f64> {
+    /// Returns the matrix `U` with the new states as columns, expanded in the old states, as a
+    /// dense matrix.
+    pub fn to_matrix(&self) -> Mat<f64> {
+        match &self.matrix {
+            TransformMatrix::Dense(matrix) => matrix.clone(),
+            TransformMatrix::Sparse { rows, columns } => {
+                let mut matrix = Mat::zeros(*rows, columns.len());
+                for (k, column) in columns.iter().enumerate() {
+                    for &(i, coef) in column {
+                        matrix[(i, k)] += coef;
+                    }
+                }
+
+                matrix
+            }
+        }
+    }
+
+    pub(crate) fn matrix(&self) -> &TransformMatrix {
         &self.matrix
     }
 
@@ -187,6 +289,45 @@ impl FactorSpace {
         );
 
         self.replace_factor(factor.index(), transform.labels.clone(), transform.new_key)
+    }
+}
+
+/// Asserts that the sparse `columns` of a matrix with `rows` rows are orthonormal up to
+/// [`ORTHONORMAL_TOLERANCE`], computing only the overlaps of columns with a common row.
+fn assert_orthonormal(rows: usize, columns: &[Vec<(usize, f64)>]) {
+    // the (column, summed coefficient) pairs of every row, in column order
+    let mut row_terms: Vec<Vec<(usize, f64)>> = vec![vec![]; rows];
+    for (k, column) in columns.iter().enumerate() {
+        for &(i, coef) in column {
+            match row_terms[i].last_mut() {
+                Some((last, sum)) if *last == k => *sum += coef,
+                _ => row_terms[i].push((k, coef)),
+            }
+        }
+    }
+
+    // overlaps (k, l) with k <= l
+    let mut overlaps: HashMap<(usize, usize), f64> = HashMap::new();
+    for terms in &row_terms {
+        for (a, &(k, coef_k)) in terms.iter().enumerate() {
+            for &(l, coef_l) in &terms[a..] {
+                *overlaps.entry((k, l)).or_default() += coef_k * coef_l;
+            }
+        }
+    }
+
+    for k in 0..columns.len() {
+        let norm = overlaps.get(&(k, k)).copied().unwrap_or(0.0);
+        assert!(
+            (norm - 1.0).abs() <= ORTHONORMAL_TOLERANCE,
+            "transform state {k} with squared norm {norm}"
+        );
+    }
+    for (&(k, l), &overlap) in &overlaps {
+        assert!(
+            k == l || overlap.abs() <= ORTHONORMAL_TOLERANCE,
+            "transform states {k} and {l} with overlap {overlap}"
+        );
     }
 }
 
@@ -257,7 +398,7 @@ mod tests {
         assert_eq!(parities, [(0, 0), (0, 1), (1, 0), (1, 1)]);
 
         // orthonormal columns that diagonalise the operator, each within its block
-        let u = transform.matrix();
+        let u = &transform.to_matrix();
         let identity = u.transpose() * u;
         let diagonal = u.transpose() * operator.factor_matrix(&space, level.erase()) * u;
         for i in 0..4 {
@@ -292,7 +433,8 @@ mod tests {
             |&parity, rank, _| (rank == 0).then_some(Dressed { parity, rank }),
         );
 
-        assert_eq!((transform.matrix().nrows(), transform.matrix().ncols()), (4, 2));
+        let u = transform.to_matrix();
+        assert_eq!((u.nrows(), u.ncols()), (4, 2));
         assert_eq!(
             transform.labels(),
             [Dressed { parity: 0, rank: 0 }, Dressed { parity: 1, rank: 0 }]
@@ -381,7 +523,7 @@ mod tests {
             let (new_space, _) = space.transformed(&transform);
             let new_space = Arc::new(new_space);
 
-            let t = product_transform(&Mat::identity(2, 2), transform.matrix());
+            let t = product_transform(&Mat::identity(2, 2), &transform.to_matrix());
             let expected = t.transpose() * &full * &t;
             let actual = operator
                 .transformed(&space, &transform)
@@ -394,7 +536,7 @@ mod tests {
         let transform = FactorTransform::new(spin, generic_isometry(2, 2), vec![0, 1]);
         let (new_space, _) = space.transformed(&transform);
 
-        let t = product_transform(transform.matrix(), &Mat::identity(4, 4));
+        let t = product_transform(&transform.to_matrix(), &Mat::identity(4, 4));
         let expected = t.transpose() * &full * &t;
         let actual = operator
             .transformed(&space, &transform)
@@ -417,14 +559,112 @@ mod tests {
 
         // the second transform acts on the dense parts created by the first
         let transformed = operator.transformed(&space, &first).transformed(&first_space, &second);
-        let t = product_transform(&Mat::identity(2, 2), first.matrix())
-            * product_transform(second.matrix(), &Mat::identity(3, 3));
+        let t = product_transform(&Mat::identity(2, 2), &first.to_matrix())
+            * product_transform(&second.to_matrix(), &Mat::identity(3, 3));
         let expected = t.transpose() * &full * &t;
 
         assert_matrix_eq(
             &transformed.assemble(&Arc::new(second_space).select_unblocked(|_| true)),
             &expected,
         );
+    }
+
+    #[test]
+    fn test_sparse_transform() {
+        let (space, spin, level) = space();
+        let space = Arc::new(space);
+        let operator = mixed_operator(spin, level);
+        let full = operator.assemble(&space.select_unblocked(|_| true));
+
+        // levels 0 and 3 rotated, level 2 with a sign, level 1 dropped
+        let level_transform = FactorTransform::sparse(
+            &space,
+            level,
+            vec![
+                TransformedState::new(0, vec![(0, 0.6), (3, 0.8)]),
+                TransformedState::new(1, vec![(2, -1.0)]),
+                TransformedState::new(2, vec![(3, 0.6), (0, -0.8)]),
+            ],
+        );
+        let u_level = Mat::from_fn(4, 3, |i, k| match (i, k) {
+            (0, 0) | (3, 2) => 0.6,
+            (3, 0) => 0.8,
+            (0, 2) => -0.8,
+            (2, 1) => -1.0,
+            _ => 0.0,
+        });
+        assert_eq!(level_transform.to_matrix(), u_level);
+
+        // the first factor of a part, with stride 1
+        let r = std::f64::consts::FRAC_1_SQRT_2;
+        let spin_transform = FactorTransform::sparse(
+            &space,
+            spin,
+            vec![
+                TransformedState::new(0, vec![(0, r), (1, r)]),
+                TransformedState::new(1, vec![(0, r), (1, -r)]),
+            ],
+        );
+        let u_spin = Mat::from_fn(2, 2, |i, k| if (i, k) == (1, 1) { -r } else { r });
+        assert_eq!(spin_transform.to_matrix(), u_spin);
+
+        for (transform, t) in [
+            (level_transform, product_transform(&Mat::identity(2, 2), &u_level)),
+            (spin_transform, product_transform(&u_spin, &Mat::identity(4, 4))),
+        ] {
+            let (new_space, _) = space.transformed(&transform);
+            let expected = t.transpose() * &full * &t;
+            let actual = operator
+                .transformed(&space, &transform)
+                .assemble(&Arc::new(new_space).select_unblocked(|_| true));
+
+            assert_matrix_eq(&actual, &expected);
+        }
+    }
+
+    #[test]
+    fn test_sparse_duplicate_terms() {
+        let (space, _, level) = space();
+        let states = (0..4).map(|n| TransformedState::new(n, vec![(n, 0.5), (n, 0.5)])).collect();
+
+        let transform = FactorTransform::sparse(&space, level, states);
+        assert_eq!(transform.to_matrix(), Mat::<f64>::identity(4, 4));
+    }
+
+    #[test]
+    #[should_panic(expected = "transform state 0 with squared norm 0.25")]
+    fn test_sparse_not_normalised() {
+        let (space, _, level) = space();
+
+        FactorTransform::sparse(&space, level, vec![TransformedState::new(0, vec![(0, 0.5)])]);
+    }
+
+    #[test]
+    #[should_panic(expected = "transform states 0 and 1 with overlap 0.6")]
+    fn test_sparse_not_orthogonal() {
+        let (space, _, level) = space();
+        let states = vec![
+            TransformedState::new(0, vec![(0, 1.0)]),
+            TransformedState::new(1, vec![(0, 0.6), (1, 0.8)]),
+        ];
+
+        FactorTransform::sparse(&space, level, states);
+    }
+
+    #[test]
+    #[should_panic(expected = "transform state with a term outside the factor of 4 states")]
+    fn test_sparse_term_outside_factor() {
+        let (space, _, level) = space();
+
+        FactorTransform::sparse(&space, level, vec![TransformedState::new(0, vec![(4, 1.0)])]);
+    }
+
+    #[test]
+    #[should_panic(expected = "transform state without terms")]
+    fn test_sparse_state_without_terms() {
+        let (space, _, level) = space();
+
+        FactorTransform::sparse(&space, level, vec![TransformedState::new(0, vec![])]);
     }
 
     #[test]

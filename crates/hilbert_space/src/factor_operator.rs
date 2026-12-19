@@ -39,7 +39,10 @@ use crate::factor_space::{
     InnerState,
     check_factor,
 };
-use crate::factor_transform::FactorTransform;
+use crate::factor_transform::{
+    FactorTransform,
+    TransformMatrix,
+};
 use crate::matrix_elements::spectator_keys;
 use crate::operator::Braket;
 use crate::product_transform::{
@@ -596,8 +599,8 @@ impl Part {
         }
 
         let stride = sizes[..position].iter().product();
-        let half = transform_rows(self.dense_matrix(factors).as_ref(), stride, u.as_ref());
-        let matrix = transform_rows(half.transpose(), stride, u.as_ref()).transpose().to_owned();
+        let half = transform_rows(self.dense_matrix(factors).as_ref(), stride, u);
+        let matrix = transform_rows(half.transpose(), stride, u).transpose().to_owned();
 
         sizes[position] = u.ncols();
         let strides = (sizes.iter())
@@ -626,8 +629,9 @@ impl Part {
 
 /// Returns `(I ⊗ Uᵀ ⊗ I) m` for the rows of `m` numbered as product states in which the factor
 /// transformed by `u` has stride `stride`: the rows of the result are the product states with
-/// that factor replaced by the columns of `u`, in the same numbering.
-fn transform_rows(m: MatRef<f64>, stride: usize, u: MatRef<f64>) -> Mat<f64> {
+/// that factor replaced by the columns of `u`, in the same numbering. A sparse `u` costs time
+/// proportional to its number of terms per element of the result.
+fn transform_rows(m: MatRef<f64>, stride: usize, u: &TransformMatrix) -> Mat<f64> {
     let (old, new) = (u.nrows(), u.ncols());
     let outer = m.nrows() / (stride * old);
 
@@ -635,9 +639,7 @@ fn transform_rows(m: MatRef<f64>, stride: usize, u: MatRef<f64>) -> Mat<f64> {
         let (inner, rest) = (row % stride, row / stride);
         let (k, high) = (rest % new, rest / new);
 
-        (0..old)
-            .map(|i| u[(i, k)] * m[(inner + stride * (i + old * high), col)])
-            .sum()
+        u.dot_column(k, |i| m[(inner + stride * (i + old * high), col)])
     })
 }
 
