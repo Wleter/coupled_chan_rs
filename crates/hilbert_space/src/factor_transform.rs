@@ -15,6 +15,7 @@ use crate::factor_operator::FactorOperator;
 use crate::factor_space::{
     AnyFactorId,
     FactorId,
+    FactorKey,
     FactorSpace,
     check_factor,
 };
@@ -25,11 +26,17 @@ use crate::space::DynSubspaceElement;
 /// Column `k` of [`FactorTransform::matrix`] is new state `k` expanded in the old states of the
 /// factor (rows in the order of the old labels); the columns are meant to be orthonormal. Fewer
 /// columns than rows truncate the factor.
+///
+/// The new factor gets its key when the transform is created, so the space from
+/// [`FactorSpace::transformed`] and the operators from [`FactorOperator::transformed`] with the
+/// same transform fit together.
 #[derive(Clone, Debug)]
 pub struct FactorTransform<L> {
     factor: AnyFactorId,
+    new_key: FactorKey,
     matrix: Mat<f64>,
     labels: Vec<L>,
+    dense_limit: Option<usize>,
 }
 
 impl<L: DynSubspaceElement + Clone> FactorTransform<L> {
@@ -50,8 +57,10 @@ impl<L: DynSubspaceElement + Clone> FactorTransform<L> {
 
         Self {
             factor: factor.erase(),
+            new_key: FactorKey::next(),
             matrix,
             labels,
+            dense_limit: None,
         }
     }
 
@@ -117,6 +126,18 @@ impl<L: DynSubspaceElement + Clone> FactorTransform<L> {
 }
 
 impl<L> FactorTransform<L> {
+    /// Sets the largest number of product states of a dense operator part acting on several
+    /// factors that [`FactorOperator::transformed`] may create; without a limit it creates parts
+    /// of any size.
+    ///
+    /// A term acting on the transformed factor together with other factors becomes a dense matrix
+    /// on the product of all of them, whose size grows quickly with the number of factors.
+    #[must_use]
+    pub fn with_dense_limit(mut self, max_states: usize) -> Self {
+        self.dense_limit = Some(max_states);
+        self
+    }
+
     /// Returns the transformed factor.
     pub fn factor(&self) -> AnyFactorId {
         self.factor
@@ -131,14 +152,23 @@ impl<L> FactorTransform<L> {
     pub fn labels(&self) -> &[L] {
         &self.labels
     }
+
+    pub(crate) fn new_key(&self) -> FactorKey {
+        self.new_key
+    }
+
+    pub(crate) fn dense_limit(&self) -> Option<usize> {
+        self.dense_limit
+    }
 }
 
 impl FactorSpace {
     /// Returns the space with the factor of `transform` replaced by its new states, and the handle
     /// of the new factor.
     ///
-    /// The new factor gets a new key, so handles and operators referring to the replaced factor
-    /// panic when used with the new space; every other factor keeps its key and its handles.
+    /// The new factor gets the key of the transform, so handles and operators referring to the
+    /// replaced factor panic when used with the new space; every other factor keeps its key and
+    /// its handles.
     ///
     /// # Panics
     ///
@@ -156,7 +186,7 @@ impl FactorSpace {
             transform.matrix.nrows()
         );
 
-        self.replace_factor(factor.index(), transform.labels.clone())
+        self.replace_factor(factor.index(), transform.labels.clone(), transform.new_key)
     }
 }
 
@@ -294,6 +324,128 @@ mod tests {
         let matrix = zeeman.assemble(&new_space.select_unblocked(|_| true));
         let diagonal: Vec<f64> = (0..4).map(|i| matrix[(i, i)]).collect();
         assert_eq!(diagonal, [-1.0, 1.0, -1.0, 1.0]);
+    }
+
+    /// Sum of a symbolic term on the level, a symbolic and a diagonal term on both factors, and a
+    /// tensor product, all with distinct asymmetric elements.
+    fn mixed_operator(spin: FactorId<Spin>, level: FactorId<Level>) -> FactorOperator {
+        let coupling = factor_mel!([spin, level], |[s, n]| {
+            (10 * s.bra.0 + 3 * s.ket.0 + 7 * n.bra.0 - 2 * n.ket.0) as f64
+        });
+        let energy = factor_diag_mel!([spin, level], |[s, n]| (s.0 * n.0 + 1) as f64);
+        let flip = factor_mel!([spin], |[s]| if s.bra != s.ket { 1.0 } else { 0.5 });
+
+        level_operator(level) + coupling + 0.5 * energy + flip.tensor(&level_operator(level))
+    }
+
+    /// Orthonormal columns without block structure or symmetry, so that index and transposition
+    /// errors show up: the first `cols` eigenvectors of a generic symmetric matrix.
+    fn generic_isometry(rows: usize, cols: usize) -> Mat<f64> {
+        let symmetric = Mat::from_fn(rows, rows, |i, j| ((3 * (i + j) + i * j) % 7) as f64 / 7.0 - 0.3);
+        let (_, vectors) = diagonalize(symmetric.as_ref());
+
+        vectors.subcols(0, cols).to_owned()
+    }
+
+    /// Transform of the full basis (spin fastest) by `u_spin` on the spin and `u_level` on the
+    /// level.
+    fn product_transform(u_spin: &Mat<f64>, u_level: &Mat<f64>) -> Mat<f64> {
+        let (spins, new_spins) = (u_spin.nrows(), u_spin.ncols());
+
+        Mat::from_fn(spins * u_level.nrows(), new_spins * u_level.ncols(), |row, col| {
+            u_spin[(row % spins, col % new_spins)] * u_level[(row / spins, col / new_spins)]
+        })
+    }
+
+    /// Asserts equality up to rounding relative to the largest element: entries that cancel to
+    /// zero keep absolute errors of the size of the others.
+    fn assert_matrix_eq(actual: &Mat<f64>, expected: &Mat<f64>) {
+        assert_eq!((actual.nrows(), actual.ncols()), (expected.nrows(), expected.ncols()));
+        let error = (actual - expected).norm_max();
+        let scale = expected.norm_max();
+
+        assert!(error <= 1e-14 * scale, "error {error:e} for elements up to {scale:e}");
+    }
+
+    #[test]
+    fn test_transformed_operator() {
+        let (space, spin, level) = space();
+        let space = Arc::new(space);
+        let operator = mixed_operator(spin, level);
+        let full = operator.assemble(&space.select_unblocked(|_| true));
+
+        let eigen = FactorTransform::eigen(&space, level, &level_operator(level), |_| 0, |_, rank, _| Some(rank));
+        let truncated = FactorTransform::new(level, generic_isometry(4, 3), vec![0, 1, 2]);
+
+        for transform in [eigen, truncated] {
+            let (new_space, _) = space.transformed(&transform);
+            let new_space = Arc::new(new_space);
+
+            let t = product_transform(&Mat::identity(2, 2), transform.matrix());
+            let expected = t.transpose() * &full * &t;
+            let actual = operator
+                .transformed(&space, &transform)
+                .assemble(&new_space.select_unblocked(|_| true));
+
+            assert_matrix_eq(&actual, &expected);
+        }
+
+        // the first factor of a part, with stride 1
+        let transform = FactorTransform::new(spin, generic_isometry(2, 2), vec![0, 1]);
+        let (new_space, _) = space.transformed(&transform);
+
+        let t = product_transform(transform.matrix(), &Mat::identity(4, 4));
+        let expected = t.transpose() * &full * &t;
+        let actual = operator
+            .transformed(&space, &transform)
+            .assemble(&Arc::new(new_space).select_unblocked(|_| true));
+
+        assert_matrix_eq(&actual, &expected);
+    }
+
+    #[test]
+    fn test_chained_transforms() {
+        let (space, spin, level) = space();
+        let space = Arc::new(space);
+        let operator = mixed_operator(spin, level);
+        let full = operator.assemble(&space.select_unblocked(|_| true));
+
+        let first = FactorTransform::new(level, generic_isometry(4, 3), vec![0, 1, 2]);
+        let (first_space, _) = space.transformed(&first);
+        let second = FactorTransform::new(spin, generic_isometry(2, 2), vec![0, 1]);
+        let (second_space, _) = first_space.transformed(&second);
+
+        // the second transform acts on the dense parts created by the first
+        let transformed = operator.transformed(&space, &first).transformed(&first_space, &second);
+        let t = product_transform(&Mat::identity(2, 2), first.matrix())
+            * product_transform(second.matrix(), &Mat::identity(3, 3));
+        let expected = t.transpose() * &full * &t;
+
+        assert_matrix_eq(
+            &transformed.assemble(&Arc::new(second_space).select_unblocked(|_| true)),
+            &expected,
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "dense part of 8 states exceeds the limit of 3")]
+    fn test_dense_limit() {
+        let (space, spin, level) = space();
+        let transform = FactorTransform::new(level, Mat::identity(4, 4), (0..4).collect::<Vec<usize>>()).with_dense_limit(3);
+
+        // parts on the transformed factor alone are not limited
+        level_operator(level).transformed(&space, &transform);
+        factor_diag_mel!([spin, level], |[s, n]| (s.0 * n.0) as f64).transformed(&space, &transform);
+    }
+
+    #[test]
+    #[should_panic(expected = "factor id of another factor space or of a replaced factor")]
+    fn test_transformed_operator_in_old_space() {
+        let (space, _, level) = space();
+        let transform = FactorTransform::new(level, Mat::identity(4, 4), (0..4).collect::<Vec<usize>>());
+
+        let transformed = level_operator(level).transformed(&space, &transform);
+        transformed.assemble(&Arc::new(space).select_unblocked(|_| true));
     }
 
     #[test]

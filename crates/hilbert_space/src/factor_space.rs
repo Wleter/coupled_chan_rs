@@ -33,7 +33,7 @@ use crate::space::{
 pub(crate) struct FactorKey(u64);
 
 impl FactorKey {
-    fn next() -> Self {
+    pub(crate) fn next() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
 
         Self(NEXT.fetch_add(1, Ordering::Relaxed))
@@ -200,14 +200,19 @@ impl FactorSpace {
         &self.keys
     }
 
-    /// Returns a copy of the space with factor `index` replaced by `labels` under a new key, and
-    /// the handle of the new factor; all other factors keep their keys.
+    /// Returns a copy of the space with factor `index` replaced by `labels` under the key `key`,
+    /// and the handle of the new factor; all other factors keep their keys.
     ///
     /// # Panics
     ///
     /// Panics if `index` is out of range or `labels` is empty.
     #[cfg(feature = "faer")]
-    pub(crate) fn replace_factor<L: DynSubspaceElement>(&self, index: usize, labels: Vec<L>) -> (Self, FactorId<L>) {
+    pub(crate) fn replace_factor<L: DynSubspaceElement>(
+        &self,
+        index: usize,
+        labels: Vec<L>,
+        key: FactorKey,
+    ) -> (Self, FactorId<L>) {
         assert!(
             index < self.factors.len(),
             "factor {index} out of a space of {} factors",
@@ -215,7 +220,6 @@ impl FactorSpace {
         );
 
         let (factor, _) = SubspaceBasisOf::new(labels).forget();
-        let key = FactorKey::next();
 
         let mut factors = self.factors.clone();
         let mut keys = self.keys.clone();
