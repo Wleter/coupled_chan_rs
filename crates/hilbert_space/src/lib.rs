@@ -5,6 +5,8 @@ pub mod factor_space;
 pub mod factor_transform;
 pub mod matrix_elements;
 pub mod operator;
+#[cfg(feature = "faer")]
+pub mod product_transform;
 pub mod space;
 
 #[cfg(feature = "faer")]
