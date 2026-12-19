@@ -145,10 +145,9 @@ them are nodes; how many radial terms there are may depend on input, so they for
 
 ## Open questions
 
-- 3d: how block selection and product transforms interact. Two uses: keep all blocks (e.g. `l`
-  blocks for the asymptotic part) versus keep one block of a symmetry (only the symmetric
-  states of identical bosons; only even `l` when the couplings are purely dipolar). To discuss
-  at 3d with examples.
+- 3d: block selection, first version in 3d-i: keeping one symmetry (symmetric states of
+  identical bosons, even `l` for purely dipolar couplings) = passing only those states; keeping
+  all = symmetry in the block key. To revisit with the user once used in a problem.
 - Performance of `FnOnce(&mut Graph)` modifications in grids and searches.
 
 ## Subtasks
@@ -170,7 +169,10 @@ Status: `todo`, `in progress`, `done (<commit>)`.
    - 3b. parts (symbolic/dense), `tensor`, transforming operators — done (e2ce5ef)
    - 3c. bases as factors, lifting inner operators to dense parts — done (b1ee77a; first
      version, to be revised in use)
-   - 3d. product-level transforms (symmetrisation), block selection — todo
+   - 3d. product-level transforms (symmetrisation), block selection
+     - 3d-i. `TransformedBasis` (sparse combinations of basis states, blocked by a key of the new
+       labels), `assemble_transformed(_blocks)` — done (34f7554)
+     - 3d-ii. symmetrisation helper (exchange of identical factors with a phase) — todo
 4. `cc_system`: graph-based `System`, `Parameters` derive producing inputs — todo
 5. `cc_calculations`: modifications on `Graph`, `BasisChange` removed — todo
 6. Port `diatom in B field` and `rotor + atom in B field`; compare outputs with the old code in

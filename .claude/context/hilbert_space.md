@@ -1,4 +1,4 @@
-<!-- synced: b1ee77a -->
+<!-- synced: 34f7554 -->
 # hilbert_space
 
 Foundation for writing Hamiltonian matrix elements. A product basis is assembled from typed
@@ -58,6 +58,7 @@ RM-1 operators: basis-independent sums of terms, assembled into `faer::Mat<f64>`
 - `tensor(&other)` — pairwise products of terms; panics "tensor product of operators acting on a common factor".
 - `transformed(old_space, &FactorTransform)` — parts on the transformed factor become `Dense(Tᵀ A T)` (`T = U` on that factor, identity on the part's others) under the transform's new key; other parts unchanged (needs orthonormal `U`). Multi-factor parts check the transform's dense limit.
 - `assemble(&Basis<K>)` (full), `assemble_blocks(&Basis<K>)` (diagonal blocks only), `assemble_between(&Basis<K>, &Basis<L>)` (rectangular, spaces with equal factor keys).
+- `assemble_transformed(&TransformedBasis)`, `assemble_transformed_blocks(..)` — `Uᵀ O U` via private `combined_elements`: assembles only the underlying states the rows/cols use, then `O V` and `Uᵀ(O V)` with the sparse terms (cost linear in terms).
 - `factor_matrix(space, factor)` — matrix on one factor alone (all parts must act only on it).
 - `Add`, `AddAssign` (concatenate terms), `Mul<f64>` both ways (scale coefficients).
 - private `add_elements` — per term, groups ket states by `spectator_keys` excluding the factors of non-diagonal parts, evaluates each bra only within its group, value `coef × Π part` (stops at 0).
@@ -67,6 +68,13 @@ RM-1 operators: basis-independent sums of terms, assembled into `faer::Mat<f64>`
 ### `src/factor_transform.rs` (feature `faer`)
 - `FactorTransform<L>` — factor, new key (generated in `new`, shared by the transformed space and operators), matrix `U` (columns = new states in the old ones), labels, optional dense limit; `new(id, U, labels)`, `eigen(space, id, operator, block, label)` (per-block eigenvectors via `cc_matrix_utils::faer::diagonalize`, ascending rank, `label` returns `Option` to truncate, largest component made positive), `with_dense_limit(max_states)`, `factor`, `matrix`, `labels`; crate-private `new_key`, `dense_limit`.
 - `FactorSpace::transformed(&transform) -> (FactorSpace, FactorId<L>)` — factor replaced under the transform's key, others keep theirs.
+
+### `src/product_transform.rs` (feature `faer`)
+RM-1 product-level transforms (no product structure afterwards; operators assembled underneath and transformed).
+- `TransformedState<L>` (pub `label`, `terms: Vec<(usize, f64)>` = underlying basis index + coefficient), `new`.
+- `TransformedBlock<K, L>` — `key`, `offset`, `states`, `len`, `is_empty`.
+- `TransformedBasis<K, L>` — space, flattened underlying `elements`, blocks by key of the new labels; `space`, `elements`, `blocks`, `len`, `is_empty`, `states`, `state(index)`. Orthonormality not checked.
+- `Basis::transformed(states, key) -> TransformedBasis` — panics on empty terms or out-of-range indices. Block selection = which states are passed (one symmetry) vs. symmetry in the key (all).
 
 ### `src/operator.rs`
 Operator wrapper, braket helpers and the construction macros.
