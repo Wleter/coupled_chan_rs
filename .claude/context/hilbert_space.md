@@ -1,4 +1,4 @@
-<!-- synced: 34f7554 -->
+<!-- synced: 4fb300d -->
 # hilbert_space
 
 Foundation for writing Hamiltonian matrix elements. A product basis is assembled from typed
@@ -75,6 +75,8 @@ RM-1 product-level transforms (no product structure afterwards; operators assemb
 - `TransformedBlock<K, L>` — `key`, `offset`, `states`, `len`, `is_empty`.
 - `TransformedBasis<K, L>` — space, flattened underlying `elements`, blocks by key of the new labels; `space`, `elements`, `blocks`, `len`, `is_empty`, `states`, `state(index)`. Orthonormality not checked.
 - `Basis::transformed(states, key) -> TransformedBasis` — panics on empty terms or out-of-range indices. Block selection = which states are passed (one symmetry) vs. symmetry in the key (all).
+- `Basis::symmetrised_states(exchange) -> Vec<TransformedState<Symmetrised>>` — `exchange(x) = (partner indices, phase φ(x))`; pairs give `(|x⟩ ± φ(x)|x'⟩)/√2` (σ = +1 then −1, first partner = smaller basis index), self-partners `|x⟩` with σ = φ(x); panics if a partner is outside the basis or `exchange` is not an involution (`φ(x)φ(x') = 1` to 1e-12).
+- `Symmetrised` (pub `state` = first partner's basis index, `sign` = ±1).
 
 ### `src/operator.rs`
 Operator wrapper, braket helpers and the construction macros.

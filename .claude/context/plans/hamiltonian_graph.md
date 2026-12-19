@@ -172,7 +172,8 @@ Status: `todo`, `in progress`, `done (<commit>)`.
    - 3d. product-level transforms (symmetrisation), block selection
      - 3d-i. `TransformedBasis` (sparse combinations of basis states, blocked by a key of the new
        labels), `assemble_transformed(_blocks)` — done (34f7554)
-     - 3d-ii. symmetrisation helper (exchange of identical factors with a phase) — todo
+     - 3d-ii. symmetrisation helper (exchange of identical factors with a phase) — done
+       (4fb300d)
 4. `cc_system`: graph-based `System`, `Parameters` derive producing inputs — todo
 5. `cc_calculations`: modifications on `Graph`, `BasisChange` removed — todo
 6. Port `diatom in B field` and `rotor + atom in B field`; compare outputs with the old code in
