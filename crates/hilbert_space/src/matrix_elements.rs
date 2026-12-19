@@ -1,7 +1,9 @@
 use crate::operator::Operator;
 use crate::space::{
+    BasisElementIndices,
     BasisElementsRef,
     Id,
+    SubspaceBasis,
     SubspaceElement,
 };
 use cc_matrix_utils::{
@@ -28,7 +30,7 @@ where
         assert!(subspace_id < subspaces_len, "Action subspace ID is larger than subspace size")
     }
 
-    let spectator_keys = spectator_keys(elements, &action_indices);
+    let spectator_keys = spectator_keys(elements.basis.subspaces(), elements.elements_indices, &action_indices);
 
     move |i, j| {
         if spectator_keys[i] != spectator_keys[j] {
@@ -98,20 +100,23 @@ where
     }
 }
 
-/// Returns, for each product state, the mixed-radix index of its states in the subspaces not
-/// listed in `action_indices`.
+/// Returns, for each product state in `elements`, the mixed-radix index of its states in the
+/// subspaces not listed in `action_indices`.
 ///
 /// An operator acting only on `action_indices` couples two product states only if their keys are
-/// equal. The key is bounded by `SpaceBasis::size`, so it fits in `usize`.
-fn spectator_keys(elements: &BasisElementsRef, action_indices: &[usize]) -> Vec<usize> {
-    let spectators: Vec<(usize, usize)> = (elements.basis.subspaces().iter().enumerate())
+/// equal. The key is bounded by the product of the subspace sizes, so it fits in `usize`.
+pub(crate) fn spectator_keys<'e>(
+    subspaces: &[SubspaceBasis],
+    elements: impl IntoIterator<Item = &'e BasisElementIndices>,
+    action_indices: &[usize],
+) -> Vec<usize> {
+    let spectators: Vec<(usize, usize)> = (subspaces.iter().enumerate())
         .filter(|(index, _)| !action_indices.contains(index))
         .map(|(index, subspace)| (index, subspace.size()))
         .collect();
 
     elements
-        .elements_indices
-        .iter()
+        .into_iter()
         .map(|indices| spectators.iter().fold(0, |key, &(index, size)| key * size + indices[index]))
         .collect()
 }

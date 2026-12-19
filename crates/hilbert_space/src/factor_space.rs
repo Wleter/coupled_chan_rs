@@ -23,12 +23,13 @@ use crate::space::{
     SpaceElement,
     SubspaceBasis,
     SubspaceBasisOf,
+    SubspaceElement,
     for_each_element,
 };
 
 /// Identifies the [`FactorSpace`] a [`FactorId`] was created by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct SpaceId(u64);
+pub(crate) struct SpaceId(u64);
 
 impl SpaceId {
     fn next() -> Self {
@@ -52,6 +53,43 @@ impl<T> FactorId<T> {
     /// Returns the position of the factor in its space.
     pub fn index(self) -> usize {
         self.index
+    }
+
+    /// Returns the handle without the label type, for lists of factors of different types.
+    pub fn erase(self) -> AnyFactorId {
+        AnyFactorId {
+            index: self.index,
+            space: self.space,
+        }
+    }
+}
+
+impl<T: DynSubspaceElement + Clone> FactorId<T> {
+    /// Returns a copy of `label`, a label of this factor.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `label` is not of type `T`.
+    pub fn cast(self, label: &SubspaceElement) -> T {
+        cast_variant!(label, T).clone()
+    }
+}
+
+/// A handle to a factor of a [`FactorSpace`] without the label type; see [`FactorId::erase`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AnyFactorId {
+    index: usize,
+    space: SpaceId,
+}
+
+impl AnyFactorId {
+    /// Returns the position of the factor in its space.
+    pub fn index(self) -> usize {
+        self.index
+    }
+
+    pub(crate) fn space(self) -> SpaceId {
+        self.space
     }
 }
 
@@ -143,6 +181,10 @@ impl FactorSpace {
     /// Returns the factors in order.
     pub fn factors(&self) -> &[SubspaceBasis] {
         &self.factors
+    }
+
+    pub(crate) fn id(&self) -> SpaceId {
+        self.id
     }
 
     /// Returns the number of product states, the product of the factor sizes.
