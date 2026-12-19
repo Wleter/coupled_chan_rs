@@ -1,4 +1,4 @@
-<!-- synced: bbb749f -->
+<!-- synced: e2ce5ef -->
 # hilbert_space
 
 Foundation for writing Hamiltonian matrix elements. A product basis is assembled from typed
@@ -41,7 +41,7 @@ Product-basis construction and indexing.
 
 ### `src/factor_space.rs`
 RM-1 basis model (new API next to the old one until the problems are ported).
-- `FactorKey` (crate-private) — unique per pushed/replaced factor (global counter); `check_factor(keys, index, key)` panics "factor id of another factor space or of a replaced factor".
+- `FactorKey` (crate-private) — unique per pushed factor and per transform (global counter, `next()`); `check_factor(keys, index, key)` panics "factor id of another factor space or of a replaced factor".
 - `FactorId<T>` (struct, `Copy`) — typed factor handle (index + key); `index()`, `erase() -> AnyFactorId`, `cast(&SubspaceElement) -> T` (clone), `cast_ref -> &T`.
 - `AnyFactorId` (struct, `Copy`) — untyped handle (index + key) for lists of mixed factors.
 - `ProductLabels<'a>` — labels of one product state given to `select`'s filter/key; `Index<FactorId<T>>` checks the key.
@@ -51,17 +51,20 @@ RM-1 basis model (new API next to the old one until the problems are ported).
 
 ### `src/factor_operator.rs` (feature `faer`)
 RM-1 operators: basis-independent sums of terms, assembled into `faer::Mat<f64>`.
-- `FactorOperator` (`Clone`, `Default`) — terms (private `Term`: acting factor indices and keys, `diagonal` flag, `coef`, `Arc<dyn Fn(&[Braket<&SubspaceElement>]) -> f64 + Send + Sync>`).
-- `zero`, `from_mel([AnyFactorId; N], f)`, `from_diag_mel(..)` — one-term constructors; panic on empty or repeated factor positions (keys are checked at assembly).
+- `FactorOperator` (`Clone`, `Default`, `Debug` lists terms as `coef * diag[..] ⊗ dense[..]`) — private `Term { coef, parts }`, parts on disjoint factors multiplied; private `Part { acting, keys, diagonal, mel }`, `PartMel::Symbolic(Arc<dyn Fn(&[Braket<&SubspaceElement>]) -> f64>)` or `PartMel::Dense { matrix, strides }` (matrix on product states of the acting factors, first fastest).
+- `zero`, `from_mel([AnyFactorId; N], f)`, `from_diag_mel(..)` — one-term one-part constructors; panic on empty or repeated factor positions (keys are checked at assembly).
+- `tensor(&other)` — pairwise products of terms; panics "tensor product of operators acting on a common factor".
+- `transformed(old_space, &FactorTransform)` — parts on the transformed factor become `Dense(Tᵀ A T)` (`T = U` on that factor, identity on the part's others) under the transform's new key; other parts unchanged (needs orthonormal `U`). Multi-factor parts check the transform's dense limit.
 - `assemble(&Basis<K>)` (full), `assemble_blocks(&Basis<K>)` (diagonal blocks only), `assemble_between(&Basis<K>, &Basis<L>)` (rectangular, spaces with equal factor keys).
-- `factor_matrix(space, factor)` — matrix on one factor alone (all terms must act only on it).
+- `factor_matrix(space, factor)` — matrix on one factor alone (all parts must act only on it).
 - `Add`, `AddAssign` (concatenate terms), `Mul<f64>` both ways (scale coefficients).
-- private `add_elements` — per term, groups ket states by `spectator_keys` (all factors for diagonal terms) and evaluates each bra only within its group.
+- private `add_elements` — per term, groups ket states by `spectator_keys` excluding the factors of non-diagonal parts, evaluates each bra only within its group, value `coef × Π part` (stops at 0).
+- private `Part::{check, element, dense_matrix, transformed}`, fn `transform_rows` (applies `Uᵀ` to one mixed-radix digit of the rows, `O(N'·N·n)`).
 - `factor_mel!([ids], |[brakets]| body)`, `factor_diag_mel!([ids], |[labels]| body)` (macros) — typed one-term operators; casts are built before `body`, so argument names may equal handle names (unlike `operator_mel!`).
 
 ### `src/factor_transform.rs` (feature `faer`)
-- `FactorTransform<L>` — factor, matrix `U` (columns = new states in the old ones), labels; `new(id, U, labels)`, `eigen(space, id, operator, block, label)` (per-block eigenvectors via `cc_matrix_utils::faer::diagonalize`, ascending rank, `label` returns `Option` to truncate, largest component made positive), `factor`, `matrix`, `labels`.
-- `FactorSpace::transformed(&transform) -> (FactorSpace, FactorId<L>)` — factor replaced under a new key, others keep theirs. Operators are not transformed yet (3b).
+- `FactorTransform<L>` — factor, new key (generated in `new`, shared by the transformed space and operators), matrix `U` (columns = new states in the old ones), labels, optional dense limit; `new(id, U, labels)`, `eigen(space, id, operator, block, label)` (per-block eigenvectors via `cc_matrix_utils::faer::diagonalize`, ascending rank, `label` returns `Option` to truncate, largest component made positive), `with_dense_limit(max_states)`, `factor`, `matrix`, `labels`; crate-private `new_key`, `dense_limit`.
+- `FactorSpace::transformed(&transform) -> (FactorSpace, FactorId<L>)` — factor replaced under the transform's key, others keep theirs.
 
 ### `src/operator.rs`
 Operator wrapper, braket helpers and the construction macros.

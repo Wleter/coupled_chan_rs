@@ -163,7 +163,7 @@ Status: `todo`, `in progress`, `done (<commit>)`.
    orthogonal transform leaves eigenvalues unchanged
    - 3a. per-factor keys; factor transforms of spaces; eigen-transform helper — done
      (bbb749f)
-   - 3b. parts (symbolic/dense), `tensor`, transforming operators — todo
+   - 3b. parts (symbolic/dense), `tensor`, transforming operators — done `e2ce5ef`
    - 3c. bases as factors, lifting inner operators to dense parts — todo
    - 3d. product-level transforms (symmetrisation), block selection — todo
 4. `cc_system`: graph-based `System`, `Parameters` derive producing inputs — todo
