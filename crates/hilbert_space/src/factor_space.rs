@@ -27,11 +27,12 @@ use crate::space::{
     for_each_element,
 };
 
-/// Identifies the [`FactorSpace`] a [`FactorId`] was created by.
+/// Identifies one factor (its labels) across the spaces that contain it: a factor keeps its key
+/// in a space derived by transforming another factor, and a replaced factor gets a new key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct SpaceId(u64);
+pub(crate) struct FactorKey(u64);
 
-impl SpaceId {
+impl FactorKey {
     fn next() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -39,13 +40,22 @@ impl SpaceId {
     }
 }
 
+/// Panics unless the factor at `index` of a space with factor keys `keys` has the key `key`.
+pub(crate) fn check_factor(keys: &[FactorKey], index: usize, key: FactorKey) {
+    assert!(
+        keys.get(index) == Some(&key),
+        "factor id of another factor space or of a replaced factor"
+    );
+}
+
 /// A typed handle to a factor of a [`FactorSpace`] whose labels have type `T`.
 ///
-/// A handle is valid only for the factor space that created it; reading labels of another space
-/// with it panics.
+/// A handle is valid for the space that created it and for spaces derived from it by
+/// transforming *other* factors; using it with any other space, or after its own factor was
+/// replaced, panics.
 pub struct FactorId<T> {
     index: usize,
-    space: SpaceId,
+    key: FactorKey,
     phantom: PhantomData<fn() -> T>,
 }
 
@@ -59,7 +69,7 @@ impl<T> FactorId<T> {
     pub fn erase(self) -> AnyFactorId {
         AnyFactorId {
             index: self.index,
-            space: self.space,
+            key: self.key,
         }
     }
 }
@@ -71,7 +81,18 @@ impl<T: DynSubspaceElement + Clone> FactorId<T> {
     ///
     /// Panics if `label` is not of type `T`.
     pub fn cast(self, label: &SubspaceElement) -> T {
-        cast_variant!(label, T).clone()
+        self.cast_ref(label).clone()
+    }
+}
+
+impl<T: DynSubspaceElement> FactorId<T> {
+    /// Returns `label`, a label of this factor, as its type `T`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `label` is not of type `T`.
+    pub fn cast_ref(self, label: &SubspaceElement) -> &T {
+        cast_variant!(label, T)
     }
 }
 
@@ -79,7 +100,7 @@ impl<T: DynSubspaceElement + Clone> FactorId<T> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AnyFactorId {
     index: usize,
-    space: SpaceId,
+    key: FactorKey,
 }
 
 impl AnyFactorId {
@@ -88,8 +109,8 @@ impl AnyFactorId {
         self.index
     }
 
-    pub(crate) fn space(self) -> SpaceId {
-        self.space
+    pub(crate) fn key(self) -> FactorKey {
+        self.key
     }
 }
 
@@ -103,7 +124,7 @@ impl<T> Copy for FactorId<T> {}
 
 impl<T> PartialEq for FactorId<T> {
     fn eq(&self, other: &Self) -> bool {
-        self.index == other.index && self.space == other.space
+        self.index == other.index && self.key == other.key
     }
 }
 
@@ -119,7 +140,7 @@ impl<T> fmt::Debug for FactorId<T> {
 /// given to the filter and key of [`FactorSpace::select`].
 #[derive(Clone, Copy, Debug)]
 pub struct ProductLabels<'a> {
-    space: SpaceId,
+    keys: &'a [FactorKey],
     element: SpaceElement<'a>,
 }
 
@@ -127,33 +148,23 @@ impl<T: DynSubspaceElement> Index<FactorId<T>> for ProductLabels<'_> {
     type Output = T;
 
     fn index(&self, id: FactorId<T>) -> &Self::Output {
-        check_space(id.space, self.space);
+        check_factor(self.keys, id.index, id.key);
 
         cast_variant!(self.element.state(id.index), T)
     }
 }
 
-fn check_space(id: SpaceId, space: SpaceId) {
-    assert_eq!(id, space, "factor id of another factor space");
-}
-
 /// An ordered list of factors, the product of which is the space bases are selected from.
 ///
-/// A space is built once and then shared (e.g. behind an [`Arc`]); it is not [`Clone`], so
-/// [`FactorId`]s of one space can never be mistaken for those of a modified copy.
-#[derive(Debug)]
+/// Every factor has a unique key, which its [`FactorId`] and the operators acting on it check. A
+/// space is built once and then shared (e.g. behind an [`Arc`]); it is not [`Clone`], so a
+/// modified copy can never share keys with it, except through
+/// [`FactorSpace::transformed`](crate::factor_transform), which keeps the keys of the untouched
+/// factors on purpose.
+#[derive(Debug, Default)]
 pub struct FactorSpace {
-    id: SpaceId,
+    keys: Vec<FactorKey>,
     factors: Vec<SubspaceBasis>,
-}
-
-impl Default for FactorSpace {
-    fn default() -> Self {
-        Self {
-            id: SpaceId::next(),
-            factors: Vec::new(),
-        }
-    }
 }
 
 impl FactorSpace {
@@ -169,11 +180,13 @@ impl FactorSpace {
     /// Panics if `labels` is empty.
     pub fn push_factor<T: DynSubspaceElement>(&mut self, labels: Vec<T>) -> FactorId<T> {
         let (factor, _) = SubspaceBasisOf::new(labels).forget();
+        let key = FactorKey::next();
         self.factors.push(factor);
+        self.keys.push(key);
 
         FactorId {
             index: self.factors.len() - 1,
-            space: self.id,
+            key,
             phantom: PhantomData,
         }
     }
@@ -183,8 +196,39 @@ impl FactorSpace {
         &self.factors
     }
 
-    pub(crate) fn id(&self) -> SpaceId {
-        self.id
+    pub(crate) fn keys(&self) -> &[FactorKey] {
+        &self.keys
+    }
+
+    /// Returns a copy of the space with factor `index` replaced by `labels` under a new key, and
+    /// the handle of the new factor; all other factors keep their keys.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index` is out of range or `labels` is empty.
+    #[cfg(feature = "faer")]
+    pub(crate) fn replace_factor<L: DynSubspaceElement>(&self, index: usize, labels: Vec<L>) -> (Self, FactorId<L>) {
+        assert!(
+            index < self.factors.len(),
+            "factor {index} out of a space of {} factors",
+            self.factors.len()
+        );
+
+        let (factor, _) = SubspaceBasisOf::new(labels).forget();
+        let key = FactorKey::next();
+
+        let mut factors = self.factors.clone();
+        let mut keys = self.keys.clone();
+        factors[index] = factor;
+        keys[index] = key;
+
+        let id = FactorId {
+            index,
+            key,
+            phantom: PhantomData,
+        };
+
+        (Self { keys, factors }, id)
     }
 
     /// Returns the number of product states, the product of the factor sizes.
@@ -196,9 +240,9 @@ impl FactorSpace {
     ///
     /// # Panics
     ///
-    /// Panics if `id` does not belong to this space, or `indices` are not indices of its factors.
+    /// Panics if `id` is not a factor of this space, or `indices` are not indices of its factors.
     pub fn label<'a, T: DynSubspaceElement>(&'a self, indices: &BasisElementIndices, id: FactorId<T>) -> &'a T {
-        check_space(id.space, self.id);
+        check_factor(&self.keys, id.index, id.key);
 
         cast_variant!(self.factors[id.index].elements()[indices[id.index]], T)
     }
@@ -216,7 +260,10 @@ impl FactorSpace {
     ) -> Basis<K> {
         let mut grouped: BTreeMap<K, Vec<BasisElementIndices>> = BTreeMap::new();
         for_each_element(&self.factors, |indices, element| {
-            let labels = ProductLabels { space: self.id, element };
+            let labels = ProductLabels {
+                keys: &self.keys,
+                element,
+            };
             if filter(labels) {
                 grouped.entry(key(labels)).or_default().push(indices)
             }
@@ -465,7 +512,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "factor id of another factor space")]
+    #[should_panic(expected = "factor id of another factor space or of a replaced factor")]
     fn test_label_of_another_space() {
         let (space, _) = space();
         let (_, n, _) = other_space_ids();
@@ -474,7 +521,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "factor id of another factor space")]
+    #[should_panic(expected = "factor id of another factor space or of a replaced factor")]
     fn test_select_with_id_of_another_space() {
         let (space, _) = space();
         let (_, n, _) = other_space_ids();

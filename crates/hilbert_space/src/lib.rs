@@ -1,6 +1,8 @@
 #[cfg(feature = "faer")]
 pub mod factor_operator;
 pub mod factor_space;
+#[cfg(feature = "faer")]
+pub mod factor_transform;
 pub mod matrix_elements;
 pub mod operator;
 pub mod space;

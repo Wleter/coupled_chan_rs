@@ -23,8 +23,9 @@ use faer::Mat;
 use crate::factor_space::{
     AnyFactorId,
     Basis,
+    FactorKey,
     FactorSpace,
-    SpaceId,
+    check_factor,
 };
 use crate::matrix_elements::spectator_keys;
 use crate::operator::Braket;
@@ -37,9 +38,10 @@ type LabelMel = dyn Fn(&[Braket<&SubspaceElement>]) -> f64 + Send + Sync;
 
 #[derive(Clone)]
 struct Term {
-    space: SpaceId,
     /// Factor indices the term acts on, in the order its element function receives them.
     acting: Vec<usize>,
+    /// Keys of the acting factors, checked against the space at assembly.
+    keys: Vec<FactorKey>,
     /// Whether the term is diagonal on the acting factors too, so that only identical states
     /// are coupled and the element function is never evaluated off the diagonal.
     diagonal: bool,
@@ -86,7 +88,7 @@ impl FactorOperator {
     ///
     /// # Panics
     ///
-    /// Panics if `acting` is empty, lists a factor twice or mixes factors of different spaces.
+    /// Panics if `acting` is empty or lists a factor position twice.
     pub fn from_mel<const N: usize>(
         acting: [AnyFactorId; N],
         mel: impl Fn([Braket<&SubspaceElement>; N]) -> f64 + Send + Sync + 'static,
@@ -102,7 +104,7 @@ impl FactorOperator {
     ///
     /// # Panics
     ///
-    /// Panics if `acting` is empty, lists a factor twice or mixes factors of different spaces.
+    /// Panics if `acting` is empty or lists a factor position twice.
     pub fn from_diag_mel<const N: usize>(
         acting: [AnyFactorId; N],
         mel: impl Fn([&SubspaceElement; N]) -> f64 + Send + Sync + 'static,
@@ -115,11 +117,8 @@ impl FactorOperator {
         diagonal: bool,
         mel: impl Fn(&[Braket<&SubspaceElement>]) -> f64 + Send + Sync + 'static,
     ) -> Self {
-        let space = acting.first().expect("an operator term acts on at least one factor").space();
-        assert!(
-            acting.iter().all(|id| id.space() == space),
-            "operator term acting on factors of different factor spaces"
-        );
+        assert!(!acting.is_empty(), "an operator term acts on at least one factor");
+        let keys = acting.iter().map(|id| id.key()).collect();
         let acting: Vec<usize> = acting.iter().map(|id| id.index()).collect();
         assert!(
             acting.iter().enumerate().all(|(k, f)| !acting[..k].contains(f)),
@@ -128,8 +127,8 @@ impl FactorOperator {
 
         Self {
             terms: vec![Term {
-                space,
                 acting,
+                keys,
                 diagonal,
                 coef: 1.0,
                 mel: Arc::new(mel),
@@ -142,7 +141,8 @@ impl FactorOperator {
     ///
     /// # Panics
     ///
-    /// Panics if the operator has terms of another factor space.
+    /// Panics if a term acts on a factor that is not in the basis's space (another space, or a
+    /// factor replaced by a transform).
     pub fn assemble<K>(&self, basis: &Basis<K>) -> Mat<f64> {
         let elements: Vec<&BasisElementIndices> = basis.elements().collect();
 
@@ -160,7 +160,7 @@ impl FactorOperator {
     ///
     /// # Panics
     ///
-    /// Panics if the operator has terms of another factor space.
+    /// Panics if a term acts on a factor that is not in the basis's space.
     pub fn assemble_blocks<K>(&self, basis: &Basis<K>) -> Vec<Mat<f64>> {
         basis
             .blocks()
@@ -181,12 +181,11 @@ impl FactorOperator {
     ///
     /// # Panics
     ///
-    /// Panics if the bases belong to different factor spaces or the operator has terms of
-    /// another space.
+    /// Panics if the bases belong to spaces with different factors, or a term acts on a factor
+    /// that is not in their space.
     pub fn assemble_between<K, L>(&self, bra: &Basis<K>, ket: &Basis<L>) -> Mat<f64> {
-        assert_eq!(
-            bra.space().id(),
-            ket.space().id(),
+        assert!(
+            bra.space().keys() == ket.space().keys(),
             "bra and ket bases of different factor spaces"
         );
         let rows: Vec<&BasisElementIndices> = bra.elements().collect();
@@ -194,6 +193,39 @@ impl FactorOperator {
 
         let mut matrix = Mat::zeros(rows.len(), cols.len());
         self.add_elements(bra.space(), &rows, &cols, &mut matrix);
+
+        matrix
+    }
+
+    /// Returns the matrix of the operator on the states of factor `factor` of `space` alone, in
+    /// the order of the factor's labels.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `factor` is not a factor of `space`, or a term acts on any other factor.
+    pub fn factor_matrix(&self, space: &FactorSpace, factor: AnyFactorId) -> Mat<f64> {
+        check_factor(space.keys(), factor.index(), factor.key());
+        assert!(
+            self.terms.iter().all(|t| t.acting == [factor.index()]),
+            "operator term acting on other factors than factor {}",
+            factor.index()
+        );
+
+        // the other factors are spectators of every term, so fixing them at state 0 gives the
+        // matrix on the factor alone
+        let factors_len = space.factors().len();
+        let states: Vec<BasisElementIndices> = (0..space.factors()[factor.index()].size())
+            .map(|i| {
+                let mut indices = vec![0; factors_len];
+                indices[factor.index()] = i;
+
+                BasisElementIndices::new(indices)
+            })
+            .collect();
+        let states: Vec<&BasisElementIndices> = states.iter().collect();
+
+        let mut matrix = Mat::zeros(states.len(), states.len());
+        self.add_elements(space, &states, &states, &mut matrix);
 
         matrix
     }
@@ -214,7 +246,9 @@ impl FactorOperator {
         let label = |indices: &BasisElementIndices, factor: usize| &factors[factor].elements()[indices[factor]];
 
         for term in &self.terms {
-            assert_eq!(term.space, space.id(), "operator term of another factor space");
+            for (&factor, &key) in term.acting.iter().zip(&term.keys) {
+                check_factor(space.keys(), factor, key);
+            }
 
             let acting: &[usize] = if term.diagonal { &[] } else { &term.acting };
             let row_keys = spectator_keys(factors, rows.iter().copied(), acting);
@@ -534,7 +568,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "operator term of another factor space")]
+    #[should_panic(expected = "factor id of another factor space or of a replaced factor")]
     fn test_operator_of_another_space() {
         let (space, _, _, _) = spaces();
         let (_, (e, _, _), _, _) = spaces();
@@ -553,12 +587,12 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "operator term acting on factors of different factor spaces")]
+    #[should_panic(expected = "factor id of another factor space or of a replaced factor")]
     fn test_term_of_two_spaces() {
-        let (_, (e, _, _), _, _) = spaces();
+        let (space, (e, _, _), _, _) = spaces();
         let (_, (_, n, _), _, _) = spaces();
 
-        factor_mel!([e, n], |[e, n]| (e.bra.1 + n.ket.1) as f64);
+        factor_mel!([e, n], |[e, n]| (e.bra.1 + n.ket.1) as f64).assemble(&space.select_unblocked(|_| true));
     }
 
     #[test]

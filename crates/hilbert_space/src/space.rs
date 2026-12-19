@@ -197,6 +197,10 @@ impl<'a, T: DynSubspaceElement> Index<BasisId<T>> for SpaceElement<'a> {
 pub struct BasisElementIndices(Vec<usize>);
 
 impl BasisElementIndices {
+    pub(crate) fn new(indices: Vec<usize>) -> Self {
+        Self(indices)
+    }
+
     pub fn index<'a, T: DynSubspaceElement>(&'a self, id: BasisId<T>, basis: &'a SpaceBasis) -> &'a T {
         let basis_subspace = &basis.0[id.0.0];
         let subspace_index = self.0[id.0.0];
