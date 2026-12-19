@@ -1,4 +1,4 @@
-<!-- synced: 0a7b61a -->
+<!-- synced: bbb749f -->
 # hilbert_space
 
 Foundation for writing Hamiltonian matrix elements. A product basis is assembled from typed
@@ -8,7 +8,8 @@ only the acting subspaces (`operator_mel!`, `operator_diag_mel!`); Kronecker del
 subspaces are handled by the crate. Subspace elements are arbitrary user types, stored
 type-erased and downcast through their `BasisId<T>`.
 
-**Depends on (internal):** `cc_matrix_utils` (`MatrixLike`, `MatrixCreation`) · **Used by:**
+**Depends on (internal):** `cc_matrix_utils` (`MatrixLike`, `MatrixCreation`; `faer::diagonalize`
+with `faer`); dev: `cc_math_utils` (`assert_approx_eq!`) · **Used by:**
 `spin_algebra` (`Braket`, `kron_delta`), `cc_system` (`Operator<faer::Mat<f64>>`,
 `BasisElementsRef`, `BasisElementIndices`), `atomic_systems`, `cc_problems`, `benches`.
 
@@ -40,21 +41,27 @@ Product-basis construction and indexing.
 
 ### `src/factor_space.rs`
 RM-1 basis model (new API next to the old one until the problems are ported).
-- `FactorId<T>` (struct, `Copy`) — typed factor handle with the creating space's id (crate-private `SpaceId`, global counter); `index()`, `erase() -> AnyFactorId`, `cast(&SubspaceElement) -> T` (clone).
-- `AnyFactorId` (struct, `Copy`) — untyped handle (index + space) for lists of mixed factors.
-- `ProductLabels<'a>` — labels of one product state given to `select`'s filter/key; `Index<FactorId<T>>` checks the space.
-- `FactorSpace` (not `Clone`, shared via `Arc`) — space id plus ordered factors (`SubspaceBasis`); `push_factor(labels)`, `factors`, `size`, `label(indices, id)` (checks the space), `select(filter, key) -> Basis<K>` (`K: Ord`), `select_unblocked(filter) -> Basis<()>`.
+- `FactorKey` (crate-private) — unique per pushed/replaced factor (global counter); `check_factor(keys, index, key)` panics "factor id of another factor space or of a replaced factor".
+- `FactorId<T>` (struct, `Copy`) — typed factor handle (index + key); `index()`, `erase() -> AnyFactorId`, `cast(&SubspaceElement) -> T` (clone), `cast_ref -> &T`.
+- `AnyFactorId` (struct, `Copy`) — untyped handle (index + key) for lists of mixed factors.
+- `ProductLabels<'a>` — labels of one product state given to `select`'s filter/key; `Index<FactorId<T>>` checks the key.
+- `FactorSpace` (not `Clone`, shared via `Arc`) — factor keys plus ordered factors (`SubspaceBasis`); `push_factor(labels)`, `factors`, `size`, `label(indices, id)` (checks the key), `select(filter, key) -> Basis<K>` (`K: Ord`), `select_unblocked(filter) -> Basis<()>`; crate-private `keys`, `replace_factor` (faer).
 - `Block<K>` — `key`, `offset`, `elements`, `len`, `is_empty` (never empty in a `Basis`).
 - `Basis<K>` — `Arc<FactorSpace>` plus blocks; `space`, `blocks`, `len`, `is_empty`, `elements` (basis order), `element(index)`; `Index<(usize, FactorId<T>)>`.
 
 ### `src/factor_operator.rs` (feature `faer`)
 RM-1 operators: basis-independent sums of terms, assembled into `faer::Mat<f64>`.
-- `FactorOperator` (`Clone`, `Default`) — terms (private `Term`: space id, acting factor indices, `diagonal` flag, `coef`, `Arc<dyn Fn(&[Braket<&SubspaceElement>]) -> f64 + Send + Sync>`).
-- `zero`, `from_mel([AnyFactorId; N], f)`, `from_diag_mel(..)` — one-term constructors; panic on empty, repeated or mixed-space factors.
-- `assemble(&Basis<K>)` (full), `assemble_blocks(&Basis<K>)` (diagonal blocks only), `assemble_between(&Basis<K>, &Basis<L>)` (rectangular, same space).
+- `FactorOperator` (`Clone`, `Default`) — terms (private `Term`: acting factor indices and keys, `diagonal` flag, `coef`, `Arc<dyn Fn(&[Braket<&SubspaceElement>]) -> f64 + Send + Sync>`).
+- `zero`, `from_mel([AnyFactorId; N], f)`, `from_diag_mel(..)` — one-term constructors; panic on empty or repeated factor positions (keys are checked at assembly).
+- `assemble(&Basis<K>)` (full), `assemble_blocks(&Basis<K>)` (diagonal blocks only), `assemble_between(&Basis<K>, &Basis<L>)` (rectangular, spaces with equal factor keys).
+- `factor_matrix(space, factor)` — matrix on one factor alone (all terms must act only on it).
 - `Add`, `AddAssign` (concatenate terms), `Mul<f64>` both ways (scale coefficients).
 - private `add_elements` — per term, groups ket states by `spectator_keys` (all factors for diagonal terms) and evaluates each bra only within its group.
 - `factor_mel!([ids], |[brakets]| body)`, `factor_diag_mel!([ids], |[labels]| body)` (macros) — typed one-term operators; casts are built before `body`, so argument names may equal handle names (unlike `operator_mel!`).
+
+### `src/factor_transform.rs` (feature `faer`)
+- `FactorTransform<L>` — factor, matrix `U` (columns = new states in the old ones), labels; `new(id, U, labels)`, `eigen(space, id, operator, block, label)` (per-block eigenvectors via `cc_matrix_utils::faer::diagonalize`, ascending rank, `label` returns `Option` to truncate, largest component made positive), `factor`, `matrix`, `labels`.
+- `FactorSpace::transformed(&transform) -> (FactorSpace, FactorId<L>)` — factor replaced under a new key, others keep theirs. Operators are not transformed yet (3b).
 
 ### `src/operator.rs`
 Operator wrapper, braket helpers and the construction macros.
@@ -89,9 +96,9 @@ Matrix-element generators behind the macros, plus the `Operator` constructors.
   original basis, so `O.transform(&T)` expresses `O` in the transformed basis.
 - Operator dimension is `elements.len()` (filtered states), not `SpaceBasis::size()`.
 - A `BasisId<T>` is valid only for the `SpaceBasis` it was pushed into; with another basis it
-  panics or silently picks a wrong subspace of the same type. A `FactorId<T>` carries its
-  space id and panics on any foreign space ("factor id of another factor space"); spaces
-  derived by transforms (subtask 3) are meant to keep the parent's id.
+  panics or silently picks a wrong subspace of the same type. A `FactorId<T>` and every
+  operator term carry the keys of their factors: valid in the creating space and in spaces
+  derived by transforming other factors; any other use panics.
 - `faer` is the backend in practice; the `faer`-only `Operator` methods mirror the backend-trait
   situation in `cc_matrix_utils.md`.
 - Downstream pattern (`atomic_systems`): push subspaces, keep the `BasisId`s, filter with

@@ -129,10 +129,22 @@ them are nodes; how many radial terms there are may depend on input, so they for
   graph inputs; replaces `cc_system::HamiltonianSpec`; general block keys; product-level
   transforms (symmetrisation) in the first version (needed for diatoms).
 
+- Terms are tensor products of parts, `coef · (part_1 ⊗ part_2 ⊗ … ⊗ I)`, a part acting on a
+  factor group with a symbolic or dense element; `tensor` combines operators on disjoint
+  factors. Under a factor transform, single-factor parts become dense (cheap); multi-factor
+  symbolic parts are densified on their group, with a configurable size limit (or none, letting
+  memory run out). Reason: e.g. dipole–dipole on `[rotor A, rotor B, l]` is far too large to
+  densify, but is a sum of tensor products of small factor matrices.
+- Per-factor keys instead of a space id: handles and operator terms check the key of their
+  factor, so after a factor transform everything not touching the replaced factor stays valid,
+  and everything touching it fails loudly.
+
 ## Open questions
 
-- Symbolic multi-factor terms on a factor that gets transformed: densify the term on its group,
-  or require explicit tensor sums there. Decide by prototyping (subtask 3).
+- 3d: how block selection and product transforms interact. Two uses: keep all blocks (e.g. `l`
+  blocks for the asymptotic part) versus keep one block of a symmetry (only the symmetric
+  states of identical bosons; only even `l` when the couplings are purely dipolar). To discuss
+  at 3d with examples.
 - Performance of `FnOnce(&mut Graph)` modifications in grids and searches.
 
 ## Subtasks
@@ -148,7 +160,12 @@ Status: `todo`, `in progress`, `done (<commit>)`.
    - 2b. `factor_operator`: `FactorOperator` with symbolic terms, `factor_mel!`/`factor_diag_mel!`,
      assembly (full, blocks, between) — done (0a7b61a)
 3. `hilbert_space`: transforms (factor- and product-level), dense terms, bases as factors;
-   orthogonal transform leaves eigenvalues unchanged — todo
+   orthogonal transform leaves eigenvalues unchanged
+   - 3a. per-factor keys; factor transforms of spaces; eigen-transform helper — done
+     (bbb749f)
+   - 3b. parts (symbolic/dense), `tensor`, transforming operators — todo
+   - 3c. bases as factors, lifting inner operators to dense parts — todo
+   - 3d. product-level transforms (symmetrisation), block selection — todo
 4. `cc_system`: graph-based `System`, `Parameters` derive producing inputs — todo
 5. `cc_calculations`: modifications on `Graph`, `BasisChange` removed — todo
 6. Port `diatom in B field` and `rotor + atom in B field`; compare outputs with the old code in
