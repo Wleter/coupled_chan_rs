@@ -1,4 +1,4 @@
-<!-- synced: 4fb300d -->
+<!-- synced: 6ee7c55 -->
 # hilbert_space
 
 Foundation for writing Hamiltonian matrix elements. A product basis is assembled from typed
@@ -62,11 +62,12 @@ RM-1 operators: basis-independent sums of terms, assembled into `faer::Mat<f64>`
 - `factor_matrix(space, factor)` — matrix on one factor alone (all parts must act only on it).
 - `Add`, `AddAssign` (concatenate terms), `Mul<f64>` both ways (scale coefficients).
 - private `add_elements` — per term, groups ket states by `spectator_keys` excluding the factors of non-diagonal parts, evaluates each bra only within its group, value `coef × Π part` (stops at 0).
-- private `Part::{check, element, dense_matrix, transformed}`, fn `transform_rows` (applies `Uᵀ` to one mixed-radix digit of the rows, `O(N'·N·n)`).
+- private `Part::{check, element, dense_matrix, transformed}`, fn `transform_rows` (applies `Uᵀ` to one mixed-radix digit of the rows via `TransformMatrix::dot_column`; `O(N'·N·n)` dense, `O(N'·N·terms per column)` sparse).
 - `factor_mel!([ids], |[brakets]| body)`, `factor_diag_mel!([ids], |[labels]| body)` (macros) — typed one-term operators; casts are built before `body`, so argument names may equal handle names (unlike `operator_mel!`).
 
 ### `src/factor_transform.rs` (feature `faer`)
-- `FactorTransform<L>` — factor, new key (generated in `new`, shared by the transformed space and operators), matrix `U` (columns = new states in the old ones), labels, optional dense limit; `new(id, U, labels)`, `eigen(space, id, operator, block, label)` (per-block eigenvectors via `cc_matrix_utils::faer::diagonalize`, ascending rank, `label` returns `Option` to truncate, largest component made positive), `with_dense_limit(max_states)`, `factor`, `matrix`, `labels`; crate-private `new_key`, `dense_limit`.
+- `FactorTransform<L>` — factor, new key (generated in `new`, shared by the transformed space and operators), matrix `U` (columns = new states in the old ones), labels, optional dense limit; `new(id, U, labels)` (dense), `sparse(space, id, Vec<TransformedState<L>>)` (column terms, duplicates summed; panics on empty states, terms outside the factor, or non-orthonormal columns beyond `ORTHONORMAL_TOLERANCE = 1e-12`, checked only over overlapping column pairs by private `assert_orthonormal`), `eigen(space, id, operator, block, label)` (per-block eigenvectors via `cc_matrix_utils::faer::diagonalize`, ascending rank, `label` returns `Option` to truncate, largest component made positive; dense), `with_dense_limit(max_states)`, `factor`, `to_matrix` (dense copy of `U`), `labels`; crate-private `matrix() -> &TransformMatrix`, `new_key`, `dense_limit`.
+- crate-private enum `TransformMatrix { Dense(Mat), Sparse { rows, columns: Vec<Vec<(usize, f64)>> } }` — `nrows`, `ncols`, `dot_column(k, f) = Σ_i U[i,k] f(i)` (sparse visits only the terms).
 - `FactorSpace::transformed(&transform) -> (FactorSpace, FactorId<L>)` — factor replaced under the transform's key, others keep theirs.
 
 ### `src/product_transform.rs` (feature `faer`)

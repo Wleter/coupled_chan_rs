@@ -174,6 +174,10 @@ Status: `todo`, `in progress`, `done (<commit>)`.
        labels), `assemble_transformed(_blocks)` — done (34f7554)
      - 3d-ii. symmetrisation helper (exchange of identical factors with a phase) — done
        (4fb300d)
+   - 3e. sparse `FactorTransform` matrix (`FactorTransform::sparse`, orthonormality checked), so
+     hierarchical recoupling costs `O(terms)` per element instead of dense `U` — done (6ee7c55)
+   - 3f. `coupling` helper (Clebsch–Gordan sparse transform of a two-factor basis factor,
+     `Multiplet` trait, in `spin_algebra`) — todo
 4. `cc_system`: graph-based `System`, `Parameters` derive producing inputs — todo
 5. `cc_calculations`: modifications on `Graph`, `BasisChange` removed — todo
 6. Port `diatom in B field` and `rotor + atom in B field`; compare outputs with the old code in
