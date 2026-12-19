@@ -33,6 +33,9 @@ descriptions live in `.claude/context/` — read `workspace.md` there before tou
   description per line in `todo_details.md` (look up by ID, don't read it whole). Check the
   index before working on an area; record any possible logic/numerical error, unsoundness or
   style issue you encounter (not missing docs, for now); remove entries your changes fix.
+- Planned work is indexed in `.claude/context/roadmap.md`, with one file per designed plan in
+  `.claude/context/plans/`. Before working on a plan, read its file and keep its subtask status
+  up to date.
 - Refer to code by file and item name, not line numbers, in anything that persists (context,
   todo entries).
 - Report any loss of accuracy a change causes, with numbers; never loosen a test tolerance

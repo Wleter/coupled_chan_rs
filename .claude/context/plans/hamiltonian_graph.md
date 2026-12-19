@@ -1,0 +1,153 @@
+# RM-1: Hamiltonian as an incremental graph
+
+Branch `hamiltonian_refactor` (code and context). Prototype: commit after each reviewed subtask;
+history may be rewritten before merging.
+
+## Goal
+
+Replace the fixed pipeline "filtered product basis → operators from matrix elements → per-`l`
+blocks + masked potentials" (`cc_system::HamiltonianSpec`, `System`, `ParameterRegistry`) by a
+graph in which every piece of the construction (parameters, bases, transforms, operators,
+outputs) is a node. A change recomputes only the nodes that depend on it. Bases and operators
+are general enough for e.g. field-dressed monomer states truncated below the dressing basis,
+second-order (Van Vleck) corrections from excluded states, and exchange-symmetrised bases.
+
+## Mathematical model
+
+### Bases
+
+A *basis* `B` is a finite label set `L(B)` with an isometric embedding
+`E_B : ℂ^{L(B)} → H(B)` (`E_Bᵀ E_B = I`, real in practice) into an ambient space `H(B)`; its
+vectors are the columns of `E_B`.
+
+- **Factor.** `F` with an orthonormal labelled basis, `E = I`. A factor may itself be a direct
+  sum of irreducible pieces with tagged labels, e.g. `⊕_{l ≤ l_max} V_l` with labels `|l m⟩`,
+  or `|(n l) N M⟩` for TRAM (this is today's `SubspaceBasisOf`).
+- **Product.** `B₁ ⊗ … ⊗ B_k`, `L = L₁ × … × L_k`, `E = E₁ ⊗ … ⊗ E_k`.
+- **Selection.** `B|_S`, `S ⊆ L(B)`, `E' = E J_S` with `J_S` the inclusion of the selected
+  coordinate vectors (filters: total projection, parity, `ñ ≤ ñ_max`, P and Q partitions).
+- **Transform.** `B·U` with `U : ℂ^{L'} → ℂ^{L(B)}` an isometry and new labels `L'`
+  (`E' = E U`). Orthogonal if `|L'| = |L(B)|`, truncating otherwise. Covers eigenvector
+  transforms (dressing), sparse fixed transforms (exchange symmetrisation, recoupling such as
+  today's `operator_transform_mel!`).
+- **Blocking.** A key `κ : L(B) → K` partitions the labels, `B = ⊕_κ B_κ`. Transforms must be
+  block-diagonal (`U` maps within blocks), so keys propagate; an operator declared block-diagonal
+  must not couple blocks.
+
+The constructors compose recursively: a basis can be a factor of a larger product (e.g. a
+dressed monomer basis built from rotor ⊗ spins, then used twice in a pair basis).
+
+Today's code builds exactly `(F₁ ⊗ … ⊗ F_k)|_S`, blocked by `l` at the end. The new model also
+allows transforms before a product (cheap, structure-preserving: factor-level), transforms after
+a selection (product-level, e.g. symmetrisation), and recursion. Structure is kept as long as
+transforms are applied as deep as possible; after a product-level transform, operators can only
+be assembled in the underlying basis and transformed.
+
+### Operators
+
+An operator value is a matrix between two bases with the same ambient space,
+`O_{AB} = E_Aᵀ Ô E_B` (square for `A = B`, rectangular e.g. for P × Q).
+
+1. **Symbolic leaf** on a product: `Ô = Σ_t c_t Â_t ⊗ I`, `Â_t` acting on a group `G_t` of
+   factors, elements `⟨a|Â_t|a'⟩` a function of the labels (today's `operator_mel!`, one term).
+2. **Linear combinations** `α O + β O'` (same pair of bases).
+3. **Basis change.** For `A' = A·U`, `B' = B·V`: `O_{A'B'} = Uᵀ O_{AB} V`. If `U = U_s ⊗ I` acts
+   on factor `s`, terms whose group does not contain `s` are unchanged; the others are
+   transformed on their group only.
+4. **Selection** `O_{A|S, B|T}`: a sub-matrix, no arithmetic.
+5. **Composition through an intermediate basis** `O_{AB} O'_{BC} = E_Aᵀ Ô E_B E_Bᵀ Ô' E_C`: the
+   projector onto `B` is inserted; this is where truncation enters, deliberately.
+6. **Spectral decomposition** `O_{BB} = U diag(ε) Uᵀ` per block: gives the transform `B·U`
+   (with a labelling rule, e.g. energy rank within a block) and the energies `ε` as a value.
+7. **Element-wise (Hadamard) products** with matrices built from spectra,
+   `(G ∘ O)_{ij} = g(ε_i, ε'_j) O_{ij}`.
+
+Example (Van Vleck): with `V` the `r⁻³` coefficient of the dipole–dipole operator and `ε` the
+asymptotic energies, `A = G ∘ V_{PQ}`, `G_{ik} = 1 / (ε_i − ε_k)`, the `r⁻⁶` coefficient is
+`M = ½ (A V_{QP} + V_{PQ} Aᵀ)`, i.e. `M_{ij} = ½ Σ_k V_{ik} V_{kj} [1/(ε_i − ε_k) + 1/(ε_j − ε_k)]`
+(constructors 1, 3, 5, 6, 7).
+
+### Hamiltonian output
+
+`H(r) = H_∞ + Σ_t f_t(r) M_t`: `H_∞` block-diagonal in the asymptotic key (today `l`, as
+`AngularBlocks`), `M_t` operators on the final basis, `f_t` curves (`DynInteraction`). All of
+them are nodes; how many radial terms there are may depend on input, so they form one value
+`Vec<RadialTerm>`.
+
+## Design
+
+### Layer 1: generic incremental crate (no `cc_` prefix, no internal deps)
+
+- `GraphBuilder::input(init) -> Input<T>`, `derived(f) -> Node<T>` (`T: PartialEq`, early
+  cutoff), `derived_no_eq(f)` (always propagates), `build() -> Graph`; a macro rule for
+  creating derived nodes from a list of inputs (sugar over the `Cx` closure form, which stays
+  for conditional reads).
+- `Graph::get(id) -> Arc<T>`, `set(input, value)` (new revision only if the value differs),
+  `update(input, f)`; `Cx::get` inside node closures records dependencies.
+- Pull-based with revisions: per slot `value`, `changed_at`, `verified_at`, recorded `deps`,
+  in-progress flag (cycle → panic). Recompute only if a dependency changed after `verified_at`;
+  keep `changed_at` when the new value equals the old one.
+- Node definitions in `Arc<[…]>`, shared; per-clone slots with `Arc` values, so `Clone` gives an
+  independent copy that keeps the cache (parallel grids: one clone per thread). `&mut self`, no
+  locks. Handles carry a graph id (checked in debug builds).
+- Graph shape fixed at `build`; counts that depend on input live inside values.
+- Not `salsa`: its clones share one cache and setting an input cancels other handles (forking
+  was removed in 0.26), its queries are static functions, and it is pre-1.0 with frequent
+  breaking changes.
+
+### Layer 2: `hilbert_space`
+
+- Factors (today's subspaces, `FactorId<T>` = today's `BasisId<T>`), `FactorSpace`, selected and
+  blocked `Basis` with a general user-defined block key (trait bound, e.g.
+  `Clone + Eq + Ord + Hash + Debug + Send + Sync + 'static`).
+- Basis constructors as in the model, including transforms on bases (factor-level and
+  product-level) and bases used as factors.
+- `FactorOperator { terms }`, `Term { acting group, coef, mel: Symbolic(closure) | Dense(matrix
+  on the group) }`; `operator_mel!` produces one symbolic term; `Add`, `Mul<f64>`.
+- Transforms of operators (constructor 3), spectral transforms (6), Hadamard helpers (7).
+- Assembly: block-diagonal, full, rectangular (bra and ket bases of the same space); pairs are
+  enumerated per term by grouping elements on spectator indices (as `spectator_keys` today).
+
+### Layer 3: `cc_system`
+
+- `#[derive(Parameters)]` adds inputs to a `GraphBuilder` and returns typed `Input` handles;
+  basis-recipe values are inputs too.
+- `Problem::build` returns the builder plus output nodes (`Node<AngularBlocks>`,
+  `Node<Vec<RadialTerm>>`); `System` wraps `Graph` and the outputs (`angular_blocks`,
+  `coupling`, `inputs`).
+- Helpers for problems: basis, operator, scaled (coupling-factor fast path), radial; transform,
+  Van Vleck for the example.
+
+### Layer 4: `cc_calculations`
+
+- Modifications become `FnOnce(&mut Graph)` (performance to be checked); no returned id lists,
+  no `ModificationAction::BasisChange` rebuild path (also removes CALC-4's comparator).
+
+## Decisions
+
+- Pull-based tracking with recorded reads; factorised operators from the start; basis recipe as
+  graph inputs; replaces `cc_system::HamiltonianSpec`; general block keys; product-level
+  transforms (symmetrisation) in the first version (needed for diatoms).
+
+## Open questions
+
+- Symbolic multi-factor terms on a factor that gets transformed: densify the term on its group,
+  or require explicit tensor sums there. Decide by prototyping (subtask 3).
+- Name of the incremental crate.
+- Performance of `FnOnce(&mut Graph)` modifications in grids and searches.
+
+## Subtasks
+
+Status: `todo`, `in progress`, `done (<commit>)`.
+
+1. Incremental crate with tests (recompute counts, early cutoff, independent clones, cycle
+   panic) — todo
+2. `hilbert_space`: factor spaces, blocked bases, `FactorOperator` with symbolic terms, assembly
+   (square, block, rectangular), checked against current `operator_mel!` results — todo
+3. `hilbert_space`: transforms (factor- and product-level), dense terms, bases as factors;
+   orthogonal transform leaves eigenvalues unchanged — todo
+4. `cc_system`: graph-based `System`, `Parameters` derive producing inputs — todo
+5. `cc_calculations`: modifications on `Graph`, `BasisChange` removed — todo
+6. Port `diatom in B field` and `rotor + atom in B field`; compare outputs with the old code in
+   `coupled_chan_rs_testing` — todo
+7. Example problem: field-dressed rotors with Van Vleck terms (test of generality) — todo
