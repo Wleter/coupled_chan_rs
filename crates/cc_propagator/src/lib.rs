@@ -40,7 +40,8 @@ pub struct Boundary<T> {
 }
 
 /// The condition a propagation starts from, turned into a [`Boundary`] for a given `W` by
-/// `BoundaryCondition::single_channel_boundary`.
+/// `BoundaryCondition::single_channel_boundary` (feature `single_channel`) or
+/// `BoundaryCondition::multi_channel_boundary` (feature `multi_channel`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum BoundaryCondition {
     /// The WKB solution that decays away from the start: unit value and the derivative

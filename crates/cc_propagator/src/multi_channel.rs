@@ -13,6 +13,7 @@ use faer::linalg::matmul::triangular::{
 use faer::linalg::solvers::DenseSolveCore;
 use faer::{
     Accum,
+    Col,
     ColRef,
     Mat,
     MatMut,
@@ -25,6 +26,9 @@ use faer::{
 };
 
 use crate::{
+    Boundary,
+    BoundaryCondition,
+    Direction,
     LogDeriv,
     Propagator,
     WaveStorage,
@@ -45,11 +49,66 @@ impl<'a, T: Propagator<LogDeriv<Matrix>> + WithNodeCount + WithConnectionWatcher
 {
 }
 
+/// A multi-channel log-derivative method with its step strategy, which creates propagators.
+pub trait LogDerivMethod {
+    /// Returns a propagator through `w` that starts from `boundary`.
+    fn propagator<'a, W: WMatrix<f64>>(
+        &self,
+        boundary: Boundary<Matrix>,
+        w: &'a W,
+    ) -> Box<dyn LogDerivativePropagator<'a> + 'a>;
+}
+
 /// Trait for representing W matrix
 /// in an equation y''(x) + W(x) y(x) = 0
 pub trait WMatrix<E> {
     fn size(&self) -> usize;
     fn value_inplace(&self, r: f64, value: &mut Mat<E>);
+}
+
+impl BoundaryCondition {
+    /// Returns the multi-channel boundary at `r` for a propagation in `direction` through `w`.
+    ///
+    /// [`BoundaryCondition::VanishingWkb`] is built in the eigenbasis `W(r) = U diag(w_i) U^T`: the
+    /// value is the unit matrix and the derivative `U diag(±sqrt(max(-w_i, 0))) U^T`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the eigendecomposition of `W(r)` fails (for [`BoundaryCondition::VanishingWkb`]).
+    pub fn multi_channel_boundary(&self, r: f64, direction: Direction, w: &impl WMatrix<f64>) -> Boundary<Matrix> {
+        let size = w.size();
+        let (value, derivative) = match *self {
+            BoundaryCondition::VanishingWkb => {
+                let mut w_value = Matrix::zeros(size, size);
+                w.value_inplace(r, &mut w_value);
+                let eigen = w_value
+                    .self_adjoint_eigen(faer::Side::Lower)
+                    .expect("could not diagonalise W at the start radius");
+
+                let sign = match direction {
+                    Direction::Outwards => 1.,
+                    Direction::Inwards => -1.,
+                };
+                let kappa = Col::from_fn(size, |i| sign * (-eigen.S()[i]).max(0.).sqrt());
+
+                (
+                    Matrix::identity(size, size),
+                    eigen.U() * kappa.as_diagonal() * eigen.U().transpose(),
+                )
+            }
+            BoundaryCondition::Set { value, derivative } => (
+                Matrix::identity(size, size) * faer::Scale(value),
+                Matrix::identity(size, size) * faer::Scale(derivative),
+            ),
+        };
+
+        Boundary {
+            r_start: r,
+            direction,
+            value,
+            derivative,
+        }
+    }
 }
 
 /// Returns the local wavelength of the fastest oscillating solution, estimated from the largest
@@ -1018,6 +1077,44 @@ mod tests {
             // dominated by the first propagator (2e-6)
             assert_approx_eq!(error, 0., 1e-5, "{method}");
             assert_eq!(propagator.nodes(), channels.zeros(r_start, r_end), "{method}");
+        }
+    }
+
+    /// `W = U diag(-4, 9) U^T` has one closed channel (`kappa = 2`) and one open channel, whose
+    /// WKB derivative is zero.
+    #[test]
+    fn test_multi_channel_boundary() {
+        struct ConstW(Matrix);
+
+        impl WMatrix<f64> for ConstW {
+            fn size(&self) -> usize {
+                self.0.nrows()
+            }
+
+            fn value_inplace(&self, _r: f64, value: &mut Matrix) {
+                value.copy_from(&self.0);
+            }
+        }
+
+        let w = ConstW(rotate_diag(-4., 9.));
+        let identity = Matrix::identity(2, 2);
+        let vanishing = BoundaryCondition::VanishingWkb;
+        let set = BoundaryCondition::Set {
+            value: 2.,
+            derivative: 3.,
+        };
+        let cases = [
+            (vanishing, Direction::Outwards, identity.clone(), rotate_diag(2., 0.)),
+            (vanishing, Direction::Inwards, identity.clone(), rotate_diag(-2., 0.)),
+            (set, Direction::Outwards, &identity * 2., &identity * 3.),
+        ];
+
+        for (condition, direction, value, derivative) in cases {
+            let boundary = condition.multi_channel_boundary(1.5, direction, &w);
+            let case = format!("{condition:?}, {direction:?}");
+            assert_eq!(boundary.r_start, 1.5, "{case}");
+            assert_approx_eq!(mat => boundary.value, value, 1e-14, "{case}");
+            assert_approx_eq!(mat => boundary.derivative, derivative, 1e-14, "{case}");
         }
     }
 }

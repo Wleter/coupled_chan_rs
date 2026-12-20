@@ -23,6 +23,16 @@ impl<'a, T: Propagator<LogDeriv<f64>> + WithNodeCount + WithConnectionWatcher<'a
 {
 }
 
+/// A single-channel log-derivative method with its step strategy, which creates propagators.
+pub trait SingleChanLogDerivMethod {
+    /// Returns a propagator through `w` that starts from `boundary`.
+    fn propagator<'a, W: WFunction>(
+        &self,
+        boundary: Boundary<f64>,
+        w: &'a W,
+    ) -> Box<dyn SingleChanLogDerivPropagator<'a> + 'a>;
+}
+
 /// Trait for representing W function
 /// in an equation y''(x) + W(x) y(x) = 0
 pub trait WFunction {
