@@ -20,9 +20,21 @@ use crate::interactions::{
     SpinConfiguration,
 };
 
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct PecPolarizations(pub HashMap<SpinConfiguration, Interactions>);
+
+impl PecPolarizations {
+    /// Returns the curve of total spin `s_tot`, scaled by its scaling in `scalings` (none if it
+    /// has none), or `None` if there is no curve of `s_tot`.
+    pub fn scaled_curve(&self, s_tot: HalfU32, scalings: &PecPolarizationScalings) -> Option<DynInteraction> {
+        let configuration = SpinConfiguration::Spin(s_tot);
+        let interaction = self.0.get(&configuration)?;
+        let scaling = scalings.0.get(&configuration).copied().unwrap_or_default();
+
+        Some(interaction.scaled_interactions(scaling))
+    }
+}
 
 pub struct PecPolarizationSpec<Mask>
 where
@@ -51,26 +63,35 @@ where
     }
 
     fn curve(&self, params: &ParameterRegistry) -> DynInteraction {
-        let interaction = params
+        params
             .get(self.pecs)
-            .0
-            .get(&SpinConfiguration::Spin(self.s_tot))
-            .unwrap_or_else(|| panic!("input does not have PEC for S_tot = {}", self.s_tot));
-
-        let scaling = params
-            .get(self.scalings)
-            .0
-            .get(&SpinConfiguration::Spin(self.s_tot))
-            .copied()
-            .unwrap_or_default();
-
-        interaction.scaled_interactions(scaling)
+            .scaled_curve(self.s_tot, params.get(self.scalings))
+            .unwrap_or_else(|| panic!("input does not have PEC for S_tot = {}", self.s_tot))
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct PecPolarizationScalings(pub HashMap<SpinConfiguration, PecScaling>);
+
+impl PecPolarizationScalings {
+    /// Sets the scaling of the type of `scaling` to its value, for its configuration if it has
+    /// one and for every configuration of `pecs` otherwise; the other scaling types keep their
+    /// values.
+    pub fn apply(&mut self, scaling: &PecPolarizationScaling, pecs: &PecPolarizations) {
+        let configurations: Vec<SpinConfiguration> = match scaling.configuration {
+            Some(configuration) => vec![configuration],
+            None => pecs.0.keys().copied().collect(),
+        };
+
+        for configuration in configurations {
+            self.0
+                .entry(configuration)
+                .and_modify(|s| s.modify(scaling.scaling, scaling.scaling_type))
+                .or_insert_with(|| PecScaling::new(scaling.scaling, scaling.scaling_type));
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]

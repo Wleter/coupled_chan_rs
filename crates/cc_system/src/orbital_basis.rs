@@ -120,7 +120,7 @@ impl OrbitalBasisElements {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(deny_unknown_fields)]
 /// Options of orbital parity (-1)^l
@@ -129,6 +129,17 @@ pub enum OrbitalParity {
     All,
     Even,
     Odd,
+}
+
+impl OrbitalParity {
+    /// Returns whether the orbital angular momentum `l` has the parity.
+    pub fn allows(&self, l: u32) -> bool {
+        match self {
+            OrbitalParity::All => true,
+            OrbitalParity::Even => l.is_multiple_of(2),
+            OrbitalParity::Odd => !l.is_multiple_of(2),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -147,7 +158,7 @@ impl OrbitalBasis {
 }
 
 /// Recipe of orbital angular momentum l of a system
-#[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(deny_unknown_fields)]
 pub enum OrbitalRecipe {

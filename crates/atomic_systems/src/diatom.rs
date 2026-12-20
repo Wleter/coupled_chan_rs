@@ -61,7 +61,10 @@
 //! assert_eq!(blocks[0].nrows(), 4);
 //! ```
 
+use cc_qol_utils::Pair;
 use cc_system::orbital_basis::OrbitalRecipe;
+use coupled_chan::DynInteraction;
+use coupled_chan::dispersion::PowerLaw;
 use hilbert_space::factor_operator::FactorOperator;
 use hilbert_space::factor_space::{
     FactorId,
@@ -100,6 +103,7 @@ use spin_algebra::{
     get_spin_pair_magnitudes,
     spin,
 };
+use unit_systems::CODATA_2022;
 
 use crate::atom::{
     AtomRecipe,
@@ -108,6 +112,7 @@ use crate::atom::{
     TwiceSpin,
     UncoupledAtom,
 };
+use crate::interactions::Interactions;
 
 /// Total electronic spin `(s_a s_b) S`.
 pub type SpinSTot = SpinPairMag<HalfU32, HalfU32>;
@@ -117,7 +122,7 @@ pub type SpinITot = SpinPairMag<HalfU32, HalfU32>;
 pub type SpinFTot = SpinPairMag<SpinSTot, SpinITot>;
 
 /// The atoms of a diatom and the orbital angular momenta between them.
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct DiatomRecipe {
     /// internal structure of atom_a
@@ -479,6 +484,18 @@ impl DiatomStructure for CoupledDiatom {
                 * red_first_subsystem_mel_factor(fl_tot_mag, 1)
                 * atom.red_i_in_f(fl_tot_mag.map(|x| x.pair.0))
         })
+    }
+}
+
+/// Returns the radial curve of [`CoupledSIDiatom::second_order_so`]: the magnetic dipole–dipole
+/// coefficient `−α²/r³` of the electron spins, plus the effective second-order spin–orbit curve
+/// `second_order_so` if given.
+pub fn spin_spin_curve(second_order_so: Option<&Interactions>) -> DynInteraction {
+    let dipole_term = PowerLaw::new(-CODATA_2022.fine_constant.powi(2), -3);
+
+    match second_order_so {
+        Some(second_order_so) => DynInteraction::new(Pair::new(dipole_term, second_order_so.interactions())),
+        None => DynInteraction::new(dipole_term),
     }
 }
 

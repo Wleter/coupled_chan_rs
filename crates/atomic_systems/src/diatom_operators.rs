@@ -1,4 +1,3 @@
-use cc_qol_utils::Pair;
 use cc_system::hamiltonian_spec::PotentialSpec;
 use cc_system::param_ids;
 use cc_system::parameters::{
@@ -6,7 +5,6 @@ use cc_system::parameters::{
     TypedParamId,
 };
 use coupled_chan::DynInteraction;
-use coupled_chan::dispersion::PowerLaw;
 use hilbert_space::operator_mel;
 use hilbert_space::space::BasisElementsRef;
 use spin_algebra::ops::{
@@ -25,7 +23,6 @@ use spin_algebra::{
     SpinMagLike,
     spin,
 };
-use unit_systems::CODATA_2022;
 
 use crate::atom_operators::{
     BFieldId,
@@ -34,6 +31,7 @@ use crate::atom_operators::{
     GFactorId,
     ZeemanSpec,
 };
+use crate::diatom::spin_spin_curve;
 use crate::diatom_basis::{
     CoupledDiatomBasis,
     CoupledFTotDiatomBasis,
@@ -67,15 +65,7 @@ where
     }
 
     fn curve(&self, params: &ParameterRegistry) -> DynInteraction {
-        let fine_constant = CODATA_2022.fine_constant;
-        let dipole_term = PowerLaw::new(-fine_constant.powi(2), -3);
-
-        if let Some(so) = params.get(self.so_curve) {
-            let spin_orbit_term = so.interactions();
-            DynInteraction::new(Pair::new(dipole_term, spin_orbit_term))
-        } else {
-            DynInteraction::new(dipole_term)
-        }
+        spin_spin_curve(params.get(self.so_curve).as_ref())
     }
 }
 

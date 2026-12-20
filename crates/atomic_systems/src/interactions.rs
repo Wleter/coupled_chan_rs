@@ -45,7 +45,7 @@ use crate::interactions::pec::{
 };
 
 /// Power law interaction of the form V(r) = d * (r_e / r)^n
-#[derive(Clone, Debug, Default, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, schemars::JsonSchema)]
 #[allow(non_camel_case_types)]
 #[schemars(deny_unknown_fields)]
 pub struct C_N {
@@ -66,7 +66,7 @@ impl C_N {
 }
 
 /// Exponential interaction of the form V(r) = d * e^(-exponent * (r - r_offset))
-#[derive(Clone, Debug, Default, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct Exp {
     d: Scalar<Energy>,
@@ -87,7 +87,7 @@ impl Exp {
 
 /// Analytic interaction component containing
 /// the product of power law interactions and exponential interactions
-#[derive(Clone, Default, Debug, Deserialize, Parameters, schemars::JsonSchema)]
+#[derive(Clone, Default, Debug, PartialEq, Deserialize, Parameters, schemars::JsonSchema)]
 #[serde(default)]
 #[schemars(deny_unknown_fields)]
 pub struct Analytic {
@@ -107,7 +107,7 @@ impl Analytic {
 }
 
 /// Lenard-Jones interaction V(r) = d_e ((r_e/r)^12 - 2 (r_e/r)^6)
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct LenardJones {
     /// well depth value
@@ -126,7 +126,7 @@ impl LenardJones {
 
 /// Morse long-range potential form with
 /// optional short-range Douketis damping functions
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct MorseLongRange {
     pub d0: Scalar<Energy>,
@@ -160,7 +160,7 @@ impl MorseLongRange {
 }
 
 /// Spline interpolated data-points
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct Spline {
     /// path to the data-points, containing json file
@@ -201,14 +201,14 @@ impl Spline {
 }
 
 /// Switching function to use between short-range and long-range regions
-#[derive(Clone, Copy, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(deny_unknown_fields)]
 pub enum SwitchingRegion {
     SinTransition,
 }
 
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(deny_unknown_fields)]
 pub enum Interactions {

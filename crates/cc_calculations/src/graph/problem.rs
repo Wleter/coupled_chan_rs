@@ -49,6 +49,14 @@ pub trait Problem: Send + Sync + Sized + 'static {
     const NAME: &str;
     const DESCRIPTION: &str;
 
+    /// Checks the basis recipe and the parameters beyond their schemas, before any calculation.
+    ///
+    /// [`build`](Problem::build) may rely on these checks; modifiers must not be able to make the
+    /// inputs invalid again.
+    fn validate(_basis_recipe: &Self::BasisRecipe, _params: &Self::Params) -> Result<()> {
+        Ok(())
+    }
+
     /// Builds the system on `graph`, which holds the inputs `inputs` of the basis recipe and the
     /// parameters.
     fn build(graph: GraphBuilder, inputs: ProblemInputs<Self>) -> System<ProblemInputs<Self>>;
@@ -145,6 +153,7 @@ impl<P: Problem> DynProblem for GraphProblem<P> {
     fn run(&self, problem_input: ProblemInput) -> Result<()> {
         let calculations = self.0.calculations();
         let (calculation, input) = parse_input::<P::BasisRecipe, P::Params>(problem_input)?;
+        P::validate(&input.basis_recipe, &input.parameters).context("invalid problem input")?;
 
         let calculation = calculations
             .get(&calculation)

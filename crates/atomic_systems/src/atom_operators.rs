@@ -48,7 +48,9 @@ pub fn electron_g_e() -> Scalar<MagneticDipole> {
     Scalar::new(ELECTRON_G_FACTOR, MagneticDipole, "mu_bohr")
 }
 
-#[derive(Debug, Clone, cc_system::Parameters, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, PartialEq, cc_system::Parameters, cc_system::graph::GraphParameters, Deserialize, schemars::JsonSchema,
+)]
 #[serde(default)]
 #[schemars(deny_unknown_fields)]
 /// Atom's internal structure parameters data struct

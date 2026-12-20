@@ -5,7 +5,6 @@ use atomic_systems::interactions::pec::{
     PecPolarizationScaling,
     PecPolarizationScalings,
     PecPolarizations,
-    PecScaling,
 };
 use atomic_systems::interactions::pes::{
     PesPolarizationScaling,
@@ -57,23 +56,8 @@ impl<P: Problem, C: Send + Sync> ModifyParam for PecPolarizationScalingMod<P, C>
 
         ModificationAction::ParamModify(
             ParamModifications::new(move |r| {
-                if let Some(c) = scaling.configuration {
-                    let scalings = &mut r.get_mut(id_scalings).0;
-                    if let Some(s) = scalings.get_mut(&c) {
-                        s.modify(scaling.scaling, scaling.scaling_type);
-                    } else {
-                        scalings.insert(c, PecScaling::new(scaling.scaling, scaling.scaling_type));
-                    }
-                } else {
-                    for c in r.get(id_pec).0.keys().copied().collect::<Vec<SpinConfiguration>>() {
-                        let scalings = &mut r.get_mut(id_scalings).0;
-                        if let Some(s) = scalings.get_mut(&c) {
-                            s.modify(scaling.scaling, scaling.scaling_type);
-                        } else {
-                            scalings.insert(c, PecScaling::new(scaling.scaling, scaling.scaling_type));
-                        }
-                    }
-                }
+                let pecs = r.get(id_pec).clone();
+                r.get_mut(id_scalings).apply(&scaling, &pecs);
 
                 param_ids![id_scalings.vanish()]
             })

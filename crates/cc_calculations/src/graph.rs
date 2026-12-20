@@ -11,6 +11,7 @@ mod bound_states;
 mod calculations;
 mod dependence;
 mod modifier;
+mod potential_scalings;
 mod problem;
 #[cfg(test)]
 mod toy;
@@ -42,6 +43,7 @@ pub use modifier::{
     ModifierRegistry,
     Modify,
 };
+pub use potential_scalings::pec_scaling_recipe;
 pub use problem::{
     Calc,
     Calculations,
