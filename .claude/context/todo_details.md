@@ -81,7 +81,6 @@ Line format: `- <ID>: **<crate>** `<file>` (`<symbol>`) — <issue>. <failing ca
 
 - ATOM-3: **atomic_systems** `src/interactions.rs` (`LenardJones` struct, `Interactions::LenardJones` variant) — style (API-breaking): misspells Lennard-Jones; renaming may change its serialized name. (found: 83f6165)
 
-- DRV-1: **cc_derive** `src/lib.rs` (`cc_problems_path`, `is_nested`) — `cc_problems_path` resolves `cc_system`, not `cc_problems`; `is_nested` discards `parse_nested_meta` errors, so a typo like `#[parameter(nestd)]` is silently treated as a plain field; a missing `cc_system` dependency panics instead of emitting `compile_error!`. (found: ee97779)
 
 - ATOM-4: **atomic_systems** `src/interactions.rs` (`Interactions::scaled_interactions`, `Spline` arm) — the scaling asserts have swapped messages (the `long_range` check says "short range" and vice versa). (found: ee97779)
 

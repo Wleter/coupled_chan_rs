@@ -1,15 +1,17 @@
-<!-- synced: ee97779 -->
+<!-- synced: c40286d -->
 # cc_system
 
 Turns a basis plus operator/potential *specifications* into a parametrised coupled-channel
 system: a type-erased parameter registry, the asymptotic Hamiltonian as `AngularBlocks` (one
 block per `l`) and the radial coupling as masked potentials, rebuilt selectively on parameter
 changes. Entry points: `HamiltonianSpec`, `System::new`, `System::modify_params`,
-`#[derive(Parameters)]`.
+`#[derive(Parameters)]`. The new graph-based API (RM-1, plan `plans/hamiltonian_graph.md`) is
+being built in `graph` next to the old one; the old one goes away in subtask 6.
 
 **Depends on (internal):** `coupled_chan` (`AngularBlocks`, `Masked`, `DynInteraction`,
 `Matrix`), `hilbert_space[faer]`, `spin_algebra` (`Angular`, `get_spin_basis`), `cc_derive`
-(re-exported `Parameters` derive), `cc_qol_utils` (`HashVec`, `Composite`, `CloneAny`) ·
+(re-exported `Parameters` and `GraphParameters` derives), `incremental_graph` (re-exported
+`GraphBuilder`, `Input`, `derived!` in `graph`), `cc_qol_utils` (`HashVec`, `Composite`, `CloneAny`) ·
 **Used by:** `atomic_systems`, `cc_calculations`, `cc_problems`.
 
 External: `anyhow`, `serde`, `schemars`, `smallvec` (re-exported for `param_ids!`).
@@ -23,6 +25,11 @@ External: `anyhow`, `serde`, `schemars`, `smallvec` (re-exported for `param_ids!
 - `System::modify_params` — applies `ParamModifications`, rebuilds only parts whose `build_params`/`coupling_params`/`curve_params` changed.
 - `System::angular_blocks()` — `Σ factor · blocks`; `System::coupling()` — `Composite` of potentials with nonzero masking.
 - `param_registry()`, `basis()`.
+- `extern crate self as cc_system` — lets `cc_derive` output use `::cc_system` inside the crate and its doctests.
+
+### `src/graph.rs` (+ `src/graph/`)
+- Re-exports `GraphBuilder`, `Input`, `derived!` from `incremental_graph`, and `GraphParameters` (trait + derive).
+- `graph/parameters.rs`: `GraphParameters` (trait) — `Inputs: Copy + Send + Sync + 'static`, `add_inputs(self, &mut GraphBuilder)` moves values into graph inputs; implemented by the derive (`NameInputs` handle struct, nested via `#[parameter(nested)]`).
 
 ### `src/parameters.rs`
 - `Parameters` (trait) — `Ids`, `PARAM_COUNT`, `ids()`, hidden `ids_at(offset)`, `registry()`; implemented by the derive.

@@ -21,7 +21,7 @@ Per-crate maps are `<crate>.md` in this directory.
 | cc_matrix_utils | crates/cc_matrix_utils | Allocation-free faer routines (LDLᵀ/LBLᵀ/LU inverse with node counting, symmetric EVD, scratch buffers) plus minimal backend traits (`MatrixLike`, `MatrixCreation`) with faer/nalgebra/ndarray impls. |
 | cc_qol_utils | crates/cc_qol_utils | Generic helpers: `Composite`/`Pair` containers, insertion-indexed `HashVec`, `CloneAny` trait objects, threaded `DataSaver` (JSON Lines); plus legacy unused items. |
 | incremental_graph | crates/incremental_graph | Generic incremental computation: graph of input and derived nodes, recomputes only what changed (RM-1). |
-| cc_derive | crates/cc_derive | Proc-macro `#[derive(Parameters)]` generating `<Name>Ids` and a `cc_system::parameters::Parameters` impl. |
+| cc_derive | crates/cc_derive | Proc-macros `#[derive(Parameters)]` (`<Name>Ids` + `cc_system::parameters::Parameters` impl) and `#[derive(GraphParameters)]` (`<Name>Inputs` graph handles, RM-1). |
 | unit_systems | crates/unit_systems | Dimensioned physical quantities and unit-system conversion tables; atomic units behind `au`. |
 | hilbert_space | crates/hilbert_space | Typed product bases (`SpaceBasis`, `BasisId<T>`, filtering) and operator construction from matrix elements on acting subspaces (`operator_mel!`); generic over matrix backend, faer in practice. |
 | spin_algebra | crates/spin_algebra | Spin/angular-momentum state types, coupled-basis builders, spin operators, Wigner–Eckart and 6j/9j recoupling factors; re-exports `clebsch-gordan`. |
@@ -50,7 +50,7 @@ Bottom-up; internal dependencies only (dev-deps in parentheses).
    `single_chan` ← `cc_propagator[single_channel]`, `cc_math_utils`, `cc_qol_utils`.
 4. `coupled_chan` ← `cc_propagator[multi_channel]`, `single_chan`, `cc_matrix_utils[faer]`,
    `cc_math_utils`, `cc_qol_utils`.
-5. `cc_system` ← `coupled_chan`, `hilbert_space[faer]`, `spin_algebra`, `cc_derive`, `cc_qol_utils`.
+5. `cc_system` ← `coupled_chan`, `hilbert_space[faer]`, `spin_algebra`, `incremental_graph`, `cc_derive`, `cc_qol_utils`.
 6. `atomic_systems` ← `cc_system`, `coupled_chan`, `hilbert_space[faer]`, `spin_algebra`,
    `unit_systems`, `cc_qol_utils` (dev: `cc_math_utils`).
 7. `cc_calculations` ← `atomic_systems`, `cc_system`, `coupled_chan`, `hilbert_space[faer]`,

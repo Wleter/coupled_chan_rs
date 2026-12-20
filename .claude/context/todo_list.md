@@ -56,7 +56,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - CC-3 **coupled_chan** — `SMatrix::from_log_deriv`/`from_ratio` duplicate
 - CC-4 **coupled_chan** — `transform` duplicates `hilbert_space`
 - ATOM-3 **atomic_systems** — `LenardJones` misspelling
-- DRV-1 **cc_derive** — wrong path helper, swallowed attribute errors
 - ATOM-4 **atomic_systems** — `Spline` scaling assert messages swapped
 - ATOM-5 **atomic_systems** — unused/duplicated operator code, naming
 - CALC-8 **cc_calculations** — resonances dependant only for `System` changes (by design), `energy` registered needlessly

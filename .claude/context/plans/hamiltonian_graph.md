@@ -179,7 +179,14 @@ Status: `todo`, `in progress`, `done (<commit>)`.
    - 3f. `coupling` helper (Clebsch–Gordan sparse transform of a two-factor basis factor,
      `Multiplet` trait, in `spin_algebra` behind feature `faer`; `FactorSpace::factor_labels`) —
      done (7f4da43)
-4. `cc_system`: graph-based `System`, `Parameters` derive producing inputs — todo
+4. `cc_system`: graph-based `System`, `Parameters` derive producing inputs (new code in
+   `cc_system::graph`, temporary name `GraphParameters` until the old API is removed in 6)
+   - 4a. `GraphParameters` trait and derive (`NameInputs` handle structs, nested) — done
+     (c40286d)
+   - 4b. `SystemBuilder`/`System<I>`: named asymptotic and radial terms (single nodes and
+     input-dependent `Vec` nodes, registration order kept), reduced-mass output, helpers from
+     `FactorOperator`/`Basis<K>` to `AngularBlocks` and full maskings; toy-problem test with
+     recompute counts — todo
 5. `cc_calculations`: modifications on `Graph`, `BasisChange` removed — todo
 6. Port `diatom in B field` and `rotor + atom in B field`; compare outputs with the old code in
    `coupled_chan_rs_testing` — todo
