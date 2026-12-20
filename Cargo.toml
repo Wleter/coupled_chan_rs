@@ -1,22 +1,22 @@
 [workspace]
-members = [ 
-    "benches", 
+members = [
+    "benches",
 
     "crates/cc_qol_utils",
     "crates/incremental_graph",
-    "crates/cc_math_utils", 
-    "crates/cc_matrix_utils", 
-    "crates/hilbert_space", 
-    "crates/spin_algebra", 
+    "crates/cc_math_utils",
+    "crates/cc_matrix_utils",
+    "crates/hilbert_space",
+    "crates/spin_algebra",
     "crates/unit_systems",
-    "crates/cc_propagator", 
-    "crates/single_chan", 
+    "crates/cc_propagator",
+    "crates/single_chan",
     "crates/coupled_chan",
-    "crates/cc_problems", 
-    "crates/coupled_chan_cli", 
-    "crates/cc_derive", 
-    "crates/cc_system", 
-    "crates/cc_calculations", 
+    "crates/cc_problems",
+    "crates/coupled_chan_cli",
+    "crates/cc_derive",
+    "crates/cc_system",
+    "crates/cc_calculations",
     "crates/atomic_systems",
 ]
 resolver = "3"
@@ -47,5 +47,8 @@ schemars = "1.2"
 clebsch-gordan = { git = "https://github.com/Wleter/clebsch-gordan", features = ["serde"]}
 unit_systems = { path = "crates/unit_systems", features = ["au", "serde", "schemars"] }
 
-[profile.dev.package.faer]
+# Generic `faer` code is compiled in the crate that instantiates it, at that crate's opt-level, and
+# `faer` itself relies on optimised dependencies (`pulp`, `gemm`, ...).
+# So the dev profile is optimised
+[profile.dev]
 opt-level = 3
