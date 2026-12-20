@@ -6,7 +6,11 @@ use anyhow::{
 };
 use hilbert_space::faer::MatRef;
 use jsonschema::error::ValidationErrorKind;
-use schemars::Schema;
+use schemars::{
+    JsonSchema,
+    Schema,
+    SchemaGenerator,
+};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -50,104 +54,130 @@ impl<P: Problem> DynProblem for P {
     }
 
     fn schema(&self) -> Schema {
-        let problem_name = P::NAME;
-        let description = P::DESCRIPTION;
-        let mut schema_generator = schemars::SchemaGenerator::default();
-        let basis = schema_generator.subschema_for::<P::BasisRecipe>();
-        let params = schema_generator.subschema_for::<P::Params>();
-
-        let calcs: Vec<(&Box<str>, schemars::Schema)> = self
-            .calculations()
-            .iter()
-            .map(|(key, value)| (key, value.as_ref().subschema(&mut schema_generator)))
-            .collect();
-
-        let calc_names: Vec<&str> = calcs.iter().map(|(s, _)| s.as_ref()).collect();
-        let calc_if_statements: Vec<Value> = calcs
-            .iter()
-            .map(|(s, x)| {
-                serde_json::json!({
-                    "if": {
-                        "properties": { "calculation": { "const": s.as_ref() } }
-                    },
-                    "then": {
-                        "properties": {
-                            "calculation_parameters": x
-                        }
-                    }
-                })
-            })
-            .collect();
-
-        let mut schema = schema_generator.into_root_schema_for::<ProblemInput>();
-        let object = schema.ensure_object();
-
-        object.insert("title".into(), Value::String(problem_name.into()));
-        object.insert("description".into(), Value::String(description.into()));
-        object.insert("type".into(), "object".into());
-        object.insert(
-            "properties".into(),
-            serde_json::json!({
-                "problem_name": {
-                    "description": description,
-                    "const": problem_name
-                },
-                "basis_recipe": basis,
-                "parameters": params,
-                "calculation": {
-                    "type": "string",
-                    "enum": calc_names
-                },
-                "calculation_parameters": {
-                    "type": "object"
-                },
-            }),
-        );
-        object.insert(
-            "required".into(),
-            serde_json::json!([
-                "problem_name",
-                "basis_recipe",
-                "parameters",
-                "calculation",
-                "calculation_parameters"
-            ]),
-        );
-        object.insert("allOf".into(), Value::Array(calc_if_statements));
-        object.insert("additionalProperties".into(), Value::Bool(true));
-
-        schema
+        problem_schema::<P::BasisRecipe, P::Params>(P::NAME, P::DESCRIPTION, |generator| {
+            (self.calculations().iter())
+                .map(|(key, value)| (key.clone(), value.subschema(generator)))
+                .collect()
+        })
     }
 
     fn run(&self, problem_input: ProblemInput) -> Result<()> {
-        let map = &self.calculations();
+        let map = self.calculations();
+        let (calculation, input) = parse_input::<P::BasisRecipe, P::Params>(problem_input)?;
 
-        let basis_schema = schemars::schema_for!(P::BasisRecipe);
-        let parameters_schema = schemars::schema_for!(P::Params);
-
-        schema_validate(basis_schema.as_value(), &problem_input.basis_recipe).context("basis_recipe validation error")?;
-        schema_validate(parameters_schema.as_value(), &problem_input.parameters).context("parameters validation error")?;
-
-        let input = TypedProblemInput {
-            basis_recipe: serde_json::from_value(problem_input.basis_recipe).context("basis_recipe validation error")?,
-            parameters: serde_json::from_value(problem_input.parameters).context("parameters validation error")?,
-            calc_parameters: problem_input.calculation_parameters,
-            worker: problem_input.worker,
-            workers: problem_input.workers,
-        };
-
-        let calculation = map.get(&problem_input.calculation).ok_or(anyhow::anyhow!(
-            "Did not find calculation {}, available calculations are {:?}",
-            problem_input.calculation,
-            map.keys()
-        ))?;
-
-        let calc_schema = calculation.schema();
-        schema_validate(calc_schema.as_value(), &input.calc_parameters)
-            .context("calculation_parameters validation error")?;
+        let calculation = map
+            .get(&calculation)
+            .ok_or_else(|| unknown_calculation(&calculation, map.keys()))?;
+        validate_calc_parameters(&calculation.schema(), &input.calc_parameters)?;
 
         calculation.run(input, self)
     }
+}
+
+/// Returns the JSON schema of the input of the problem `problem_name` with basis recipe `B`,
+/// parameters `P`, and the calculations named and described by `calc_subschemas`.
+pub(crate) fn problem_schema<B: JsonSchema, P: JsonSchema>(
+    problem_name: &str,
+    description: &str,
+    calc_subschemas: impl FnOnce(&mut SchemaGenerator) -> Vec<(Box<str>, Schema)>,
+) -> Schema {
+    let mut schema_generator = schemars::SchemaGenerator::default();
+    let basis = schema_generator.subschema_for::<B>();
+    let params = schema_generator.subschema_for::<P>();
+
+    let calcs = calc_subschemas(&mut schema_generator);
+
+    let calc_names: Vec<&str> = calcs.iter().map(|(s, _)| s.as_ref()).collect();
+    let calc_if_statements: Vec<Value> = calcs
+        .iter()
+        .map(|(s, x)| {
+            serde_json::json!({
+                "if": {
+                    "properties": { "calculation": { "const": s.as_ref() } }
+                },
+                "then": {
+                    "properties": {
+                        "calculation_parameters": x
+                    }
+                }
+            })
+        })
+        .collect();
+
+    let mut schema = schema_generator.into_root_schema_for::<ProblemInput>();
+    let object = schema.ensure_object();
+
+    object.insert("title".into(), Value::String(problem_name.into()));
+    object.insert("description".into(), Value::String(description.into()));
+    object.insert("type".into(), "object".into());
+    object.insert(
+        "properties".into(),
+        serde_json::json!({
+            "problem_name": {
+                "description": description,
+                "const": problem_name
+            },
+            "basis_recipe": basis,
+            "parameters": params,
+            "calculation": {
+                "type": "string",
+                "enum": calc_names
+            },
+            "calculation_parameters": {
+                "type": "object"
+            },
+        }),
+    );
+    object.insert(
+        "required".into(),
+        serde_json::json!([
+            "problem_name",
+            "basis_recipe",
+            "parameters",
+            "calculation",
+            "calculation_parameters"
+        ]),
+    );
+    object.insert("allOf".into(), Value::Array(calc_if_statements));
+    object.insert("additionalProperties".into(), Value::Bool(true));
+
+    schema
+}
+
+/// Validates the basis recipe and the parameters of `problem_input` against the schemas of `B`
+/// and `P` and deserializes them; returns the name of the requested calculation and the typed
+/// input with the calculation parameters still as JSON.
+pub(crate) fn parse_input<B: InputData, P: InputData>(
+    problem_input: ProblemInput,
+) -> Result<(Box<str>, TypedProblemInput<B, P, Value>)> {
+    let basis_schema = schemars::schema_for!(B);
+    let parameters_schema = schemars::schema_for!(P);
+
+    schema_validate(basis_schema.as_value(), &problem_input.basis_recipe).context("basis_recipe validation error")?;
+    schema_validate(parameters_schema.as_value(), &problem_input.parameters).context("parameters validation error")?;
+
+    let input = TypedProblemInput {
+        basis_recipe: serde_json::from_value(problem_input.basis_recipe).context("basis_recipe validation error")?,
+        parameters: serde_json::from_value(problem_input.parameters).context("parameters validation error")?,
+        calc_parameters: problem_input.calculation_parameters,
+        worker: problem_input.worker,
+        workers: problem_input.workers,
+    };
+
+    Ok((problem_input.calculation, input))
+}
+
+/// Validates the calculation parameters `value` against the calculation's schema.
+pub(crate) fn validate_calc_parameters(schema: &Schema, value: &Value) -> Result<()> {
+    schema_validate(schema.as_value(), value).context("calculation_parameters validation error")
+}
+
+/// Returns the error for a request of the calculation `name`, listing the available `names`.
+pub(crate) fn unknown_calculation<'a>(name: &str, names: impl Iterator<Item = &'a Box<str>>) -> anyhow::Error {
+    let mut names: Vec<&Box<str>> = names.collect();
+    names.sort();
+
+    anyhow::anyhow!("Did not find calculation {name}, available calculations are {names:?}")
 }
 
 pub trait Problem: Sync + Send {

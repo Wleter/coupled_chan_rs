@@ -120,7 +120,7 @@ where
                 .with_parallelism(parallel_no)
                 .par_execute(indices, |s, i| {
                     let mut input = input.clone();
-                    let grid_points = grid.get(i, &self.registry);
+                    let grid_points = grid.get(i, &self.registry)?;
 
                     let mut modified = Modified {
                         system: s,
@@ -251,7 +251,18 @@ impl GridParams {
         }
     }
 
-    pub fn get<P: Problem, C>(&self, index: usize, registry: &ModifyRegistry<P, C>) -> GridPoint<P, C> {
+    /// Returns the grid point `index`: the numbers of its values and the modifiers that set them.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a value names a modifier unknown to `lookup` or is not a valid value
+    /// of its modifier.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index` is not smaller than [`size`](Self::size), or if the limits of a linear or
+    /// log grid name different modifiers (checked by [`validate_grid`](Self::validate_grid)).
+    pub fn get<L: ModifierLookup>(&self, index: usize, lookup: &L) -> Result<GridPoint<L::Modifier>> {
         assert!(index < self.size(), "Index of GridParams larger than its size");
         let mut grid_point = GridPoint {
             numbers: SmallVec::new(),
@@ -266,7 +277,7 @@ impl GridParams {
                     let index = reduced_index % c_len;
                     reduced_index /= c_len;
 
-                    let sub_points = components[i].get(index, registry);
+                    let sub_points = components[i].get(index, lookup)?;
 
                     grid_point.numbers.insert_many(0, sub_points.numbers);
                     grid_point.modifiers.insert_many(0, sub_points.modifiers);
@@ -274,50 +285,33 @@ impl GridParams {
             }
             GridParams::Line { components } => {
                 for c in components {
-                    let sub_points = c.get(index, registry);
+                    let sub_points = c.get(index, lookup)?;
 
                     grid_point.numbers.extend(sub_points.numbers);
                     grid_point.modifiers.extend(sub_points.modifiers);
                 }
             }
             GridParams::Linear { start, end, n } => {
-                assert_eq!(
-                    start.name, end.name,
-                    "start and end modified param for linspace should be the same"
-                );
-                let modifier = &registry.0[&start.name];
-
-                let mut modifier_s = (modifier.recipe)(start.value.clone());
-                let start = modifier_s.as_number();
-                let end = (modifier.recipe)(end.value.clone()).as_number();
+                let (start, end, mut modifier) = interval(start, end, lookup)?;
                 let value = num_linspace(start, end, *n, index);
 
-                grid_point.numbers = smallvec::smallvec![value.clone()];
-                modifier_s.mut_number(value);
-                grid_point.modifiers = smallvec::smallvec![modifier_s];
+                modifier.set_number(value.clone())?;
+                grid_point.numbers = smallvec::smallvec![value];
+                grid_point.modifiers = smallvec::smallvec![modifier];
             }
             GridParams::Log { start, end, n } => {
-                assert_eq!(
-                    start.name, end.name,
-                    "start and end modified param for linspace should be the same"
-                );
-                let modifier = &registry.0[&start.name];
-
-                let mut modifier_s = (modifier.recipe)(start.value.clone());
-                let start = modifier_s.as_number();
-                let end = (modifier.recipe)(end.value.clone()).as_number();
+                let (start, end, mut modifier) = interval(start, end, lookup)?;
                 let value = num_logspace(start, end, *n, index);
 
-                grid_point.numbers = smallvec::smallvec![value.clone()];
-                modifier_s.mut_number(value);
-                grid_point.modifiers = smallvec::smallvec![modifier_s];
+                modifier.set_number(value.clone())?;
+                grid_point.numbers = smallvec::smallvec![value];
+                grid_point.modifiers = smallvec::smallvec![modifier];
             }
             GridParams::Points { name, values } => {
-                let modifier = &registry.0[name];
-                let modifier_s = (modifier.recipe)(values[index].clone());
+                let modifier = lookup.create(name, values[index].clone())?;
 
-                grid_point.numbers = smallvec::smallvec![modifier_s.as_number()];
-                grid_point.modifiers = smallvec::smallvec![modifier_s];
+                grid_point.numbers = smallvec::smallvec![modifier.as_number()?];
+                grid_point.modifiers = smallvec::smallvec![modifier];
             }
             GridParams::Sum { components } => {
                 let mut size_start = 0;
@@ -328,84 +322,112 @@ impl GridParams {
                         continue;
                     }
 
-                    grid_point = components[i].get(index - size_start, registry);
+                    grid_point = components[i].get(index - size_start, lookup)?;
                     break;
                 }
             }
         }
 
-        grid_point
+        Ok(grid_point)
     }
 
-    pub fn validate_grid<P: Problem, C>(&self, registry: &ModifyRegistry<P, C>) -> Result<()> {
+    /// Checks that every value of the grid creates a modifier of `lookup` and that the limits of
+    /// each linear and log grid name the same modifier.
+    pub fn validate_grid<L: ModifierLookup>(&self, lookup: &L) -> Result<()> {
         match self {
-            GridParams::Cartesian { components } => {
+            GridParams::Cartesian { components } | GridParams::Line { components } | GridParams::Sum { components } => {
                 for c in components {
-                    c.validate_grid(registry)?;
+                    c.validate_grid(lookup)?;
                 }
             }
-            GridParams::Line { components } => {
-                for c in components {
-                    c.validate_grid(registry)?;
-                }
-            }
-            GridParams::Linear { start, end, n: _ } => {
+            GridParams::Linear { start, end, n: _ } | GridParams::Log { start, end, n: _ } => {
                 if start.name != end.name {
                     anyhow::bail!(
-                        "Linear grid have incompatible limits - start: {}, end: {}",
+                        "grid limits of different parameters - start: {}, end: {}",
                         start.name,
                         end.name
                     );
                 }
-                let keys: Vec<&Box<str>> = registry.0.keys().collect();
-                if keys.iter().find(|&x| *x == &start.name).is_none() {
-                    anyhow::bail!(
-                        "Linear grid have unknown dependence type - got: {}, available {:?}",
-                        start.name,
-                        keys
-                    );
-                }
+                interval(start, end, lookup)?;
             }
-            GridParams::Log { start, end, n: _ } => {
-                if start.name != end.name {
-                    anyhow::bail!("Log grid have incompatible limits - start: {}, end: {}", start.name, end.name);
-                }
-                let keys: Vec<&Box<str>> = registry.0.keys().collect();
-                if keys.iter().find(|&x| *x == &start.name).is_none() {
-                    anyhow::bail!(
-                        "Log grid have unknown dependence type - got: {}, available {:?}",
-                        start.name,
-                        keys
-                    );
-                }
-            }
-            GridParams::Points { name, values: _ } => {
-                let keys: Vec<&Box<str>> = registry.0.keys().collect();
-                if keys.iter().find(|&x| x == &name).is_none() {
-                    anyhow::bail!(
-                        "Point grid have unknown dependence type - got: {}, available {:?}",
-                        name,
-                        keys
-                    );
-                }
-            }
-            GridParams::Sum { components } => {
-                for c in components {
-                    c.validate_grid(registry)?;
+            GridParams::Points { name, values } => {
+                for value in values {
+                    lookup.create(name, value.clone())?.as_number()?;
                 }
             }
         }
-
-        // test if fails
-        self.get(0, registry);
 
         Ok(())
     }
 }
 
-pub struct GridPoint<P, C> {
+/// Returns the numbers of the limits `start` and `end` of a linear or log grid and the modifier
+/// created from `start`.
+fn interval<L: ModifierLookup>(
+    start: &NamedValue,
+    end: &NamedValue,
+    lookup: &L,
+) -> Result<(Number, Number, Box<L::Modifier>)> {
+    assert_eq!(start.name, end.name, "grid limits of different parameters");
+
+    let modifier = lookup.create(&start.name, start.value.clone())?;
+    let start = modifier.as_number()?;
+    let end = lookup.create(&end.name, end.value.clone())?.as_number()?;
+
+    Ok((start, end, modifier))
+}
+
+/// A modifier created from a grid value, with the number that represents its value in grids
+/// (interpolation between limits) and in the output.
+pub trait GridModifier {
+    /// Returns the number of the value.
+    fn as_number(&self) -> Result<Number>;
+
+    /// Sets the value from a number.
+    fn set_number(&mut self, number: Number) -> Result<()>;
+}
+
+/// The named modifiers that grid values can refer to.
+pub trait ModifierLookup {
+    type Modifier: GridModifier + ?Sized;
+
+    /// Creates the modifier `name` with the value given in the input as `value`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if there is no modifier `name` or `value` is not a valid value of it.
+    fn create(&self, name: &str, value: Value) -> Result<Box<Self::Modifier>>;
+}
+
+impl<P: Problem, C> GridModifier for dyn ModifyParam<P = P, C = C> {
+    fn as_number(&self) -> Result<Number> {
+        Ok(ModifyParam::as_number(self))
+    }
+
+    fn set_number(&mut self, number: Number) -> Result<()> {
+        self.mut_number(number);
+
+        Ok(())
+    }
+}
+
+impl<P: Problem, C> ModifierLookup for ModifyRegistry<P, C> {
+    type Modifier = dyn ModifyParam<P = P, C = C>;
+
+    fn create(&self, name: &str, value: Value) -> Result<Box<Self::Modifier>> {
+        let modifier = self.0.get(name).with_context(|| {
+            let mut names: Vec<&Box<str>> = self.0.keys().collect();
+            names.sort();
+            format!("unknown dependence type {name}, available {names:?}")
+        })?;
+
+        Ok((modifier.recipe)(value))
+    }
+}
+
+pub struct GridPoint<M: ?Sized> {
     pub numbers: SmallVec<[Number; 3]>,
-    pub modifiers: SmallVec<[Box<dyn ModifyParam<P = P, C = C>>; 3]>,
+    pub modifiers: SmallVec<[Box<M>; 3]>,
 }
 
 pub fn num_linspace(start: Number, end: Number, n: usize, i: usize) -> Number {
@@ -762,7 +784,7 @@ mod tests {
             Number::from_f64(1.0).unwrap(),
             Number::from_f64(0.5).unwrap(),
         ];
-        let points = grid.get(i, &registry);
+        let points = grid.get(i, &registry).unwrap();
         assert_eq!(&expected, points.numbers.as_ref());
 
         let i = 8;
@@ -773,7 +795,7 @@ mod tests {
             Number::from_f64(1.0).unwrap(),
             Number::from_f64(2.5).unwrap(),
         ];
-        let points = grid.get(i, &registry);
+        let points = grid.get(i, &registry).unwrap();
         assert_eq!(&expected, points.numbers.as_ref());
 
         let i = 12;
@@ -784,7 +806,7 @@ mod tests {
             Number::from_f64(1.0).unwrap(),
             Number::from_f64(0.5).unwrap(),
         ];
-        let points = grid.get(i, &registry);
+        let points = grid.get(i, &registry).unwrap();
         assert_eq!(&expected, points.numbers.as_ref());
 
         let i = grid.size() - 2;
@@ -795,7 +817,7 @@ mod tests {
             Number::from_f64(2.0).unwrap(),
             Number::from_f64(1.5).unwrap(),
         ];
-        let points = grid.get(i, &registry);
+        let points = grid.get(i, &registry).unwrap();
         assert_eq!(&expected, points.numbers.as_ref());
     }
 }

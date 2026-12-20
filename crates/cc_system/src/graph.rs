@@ -23,4 +23,5 @@ pub use system::{
     RadialTerm,
     System,
     SystemBuilder,
+    SystemInputs,
 };

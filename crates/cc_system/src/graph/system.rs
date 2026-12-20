@@ -305,6 +305,34 @@ impl<I> System<I> {
         self.graph.update(input, f)
     }
 
+    /// Returns a view that reads and changes only the inputs of the system.
+    pub fn inputs_mut(&mut self) -> SystemInputs<'_, I> {
+        SystemInputs {
+            graph: &mut self.graph,
+            inputs: &self.inputs,
+        }
+    }
+
+    /// Computes all outputs of the system, so that clones made afterwards share them instead of
+    /// computing them each.
+    pub fn compute_outputs(&mut self) {
+        let Outputs {
+            channels,
+            red_mass,
+            asymptotic_terms,
+            asymptotic,
+            radial_terms,
+            coupling,
+        } = self.outputs;
+
+        self.graph.get(channels);
+        self.graph.get(red_mass);
+        self.graph.get(asymptotic_terms);
+        self.graph.get(asymptotic);
+        self.graph.get(radial_terms);
+        self.graph.get(coupling);
+    }
+
     /// Returns the channel layout.
     pub fn channels(&mut self) -> Arc<Channels> {
         self.graph.get(self.outputs.channels)
@@ -335,6 +363,37 @@ impl<I> System<I> {
     /// skipped).
     pub fn coupling(&mut self) -> Arc<Coupling> {
         self.graph.get(self.outputs.coupling)
+    }
+}
+
+/// A view of a [`System`] that reads and changes its inputs and cannot request derived values.
+///
+/// Changing several inputs through it never recomputes anything in between: derived values are
+/// computed only when requested from the system afterwards, from all changed inputs at once.
+pub struct SystemInputs<'a, I> {
+    graph: &'a mut Graph,
+    inputs: &'a I,
+}
+
+impl<I> SystemInputs<'_, I> {
+    /// Returns the input handles.
+    pub fn handles(&self) -> &I {
+        self.inputs
+    }
+
+    /// Returns the current value of `input`.
+    pub fn get<T: Send + Sync + 'static>(&mut self, input: Input<T>) -> Arc<T> {
+        self.graph.get(input)
+    }
+
+    /// Sets the value of `input`; see [`Graph::set`].
+    pub fn set<T: PartialEq + Send + Sync + 'static>(&mut self, input: Input<T>, value: T) {
+        self.graph.set(input, value)
+    }
+
+    /// Modifies the value of `input` in place with `f`; see [`Graph::update`].
+    pub fn update<T: Clone + PartialEq + Send + Sync + 'static>(&mut self, input: Input<T>, f: impl FnOnce(&mut T)) {
+        self.graph.update(input, f)
     }
 }
 
