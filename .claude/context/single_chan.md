@@ -1,4 +1,4 @@
-<!-- synced: 21883f0 -->
+<!-- synced: 356da96 -->
 # single_chan
 
 Single-channel collision physics on top of `cc_propagator::single_channel`: the `Interaction`
@@ -26,12 +26,11 @@ External: `num-complex`, `spline-interpolation` (author's git repo, re-exported 
 - `InvalidRegion([f64; 3])` (`Error`).
 
 ### `src/bound/wave.rs` (shared with `coupled_chan`)
-- `WaveFunction<T> { distances, values }` — `join_at_match(outward, inward)` (halves as `WaveStorage::reconstruct(_, true)` returns them, matching point kept once; panics on mismatched lengths or start radii), `integral(density)` (trapezoid); `WaveFunction<f64>::normalized`.
+- `WaveFunction<T> { distances, values }` — `join_at_match(outward, inward)` (halves as `WaveStorage::reconstruct(_, true)` returns them, matching point kept once; panics on mismatched lengths or start radii), `integral(density)` (trapezoid); `WaveFunction<f64>::normalized`; `WaveFunction<Vec<f64>>::normalized` (summed over channels) and `occupations` (per-channel `∫ psi_i^2`).
 
 ### `src/bound/single.rs`
-- `PropagatorFactory` (trait) — `propagator<'a, W: WFunction>(boundary, &'a W) -> Box<dyn SingleChanLogDerivPropagator<'a>>`.
 - `SingleChanMismatch` — `value() = Y_out - Y_in` at `r_match`, `propagated_nodes()`; `Mismatch` with `nodes = propagated + (value < 0)`, root value when `propagated == target`.
-- `BoundSetup<P> { region, outwards, inwards }` — `new`, `region`; for `P: PropagatorFactory`: `mismatch(w)`, `wave_function(w)` (halves scaled to 1 at `r_match`, normalised; radii are step ends without `r_min`/`r_max`), private `propagate(w, watchers)`.
+- `BoundSetup<P> { region, outwards, inwards }` — `new`, `region`; for `P: SingleChanLogDerivMethod` (from `cc_propagator::single_channel`): `mismatch(w)`, `wave_function(w)` (halves scaled to 1 at `r_match`, normalised; radii are step ends without `r_min`/`r_max`), private `propagate(w, watchers)`.
 - Tests: Morse levels (`dr = 0.01` Johnson, error ≤ 2.6e-9, `dr^4` convergence ratio 15–17); Brent vs bisection (37 vs 172 evaluations); Morse wave functions (sign changes = nodes, ground state vs analytic to 2.4e-9); box with `Set` conditions (exact, rounding only; zero value at `r_min` because of PROP-18).
 
 ### `src/bound/search.rs`

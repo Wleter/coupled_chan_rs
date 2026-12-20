@@ -1,4 +1,4 @@
-<!-- synced: b45d4b3 -->
+<!-- synced: 356da96 -->
 # cc_propagator
 
 Radial propagators for the single- and multi-channel Schrödinger equation. Each propagator holds
@@ -23,8 +23,8 @@ Core types and traits shared by all propagators.
   in every constructor), `Boundary<T>` — start radius, direction, value, derivative.
 - `BoundaryCondition` — `VanishingWkb` (default) / `Set { value, derivative }`: how a propagation
   starts, independent of `W`; shared by bound-state and scattering calculations. Converted by
-  `single_channel_boundary` (in `single_channel.rs`); the matrix conversion is planned in
-  `multi_channel` (RM-1 5c-iii).
+  `single_channel_boundary` (in `single_channel.rs`) and `multi_channel_boundary` (in
+  `multi_channel.rs`).
 - `Solution<R>` — current `r`, signed step `dr`, solution `sol`.
 - `Propagator<R>` (trait) — `step`, `propagate_to(r)`.
 - `step_towards(r, r_target, dr)` (`pub(crate)`) — length and end radius of a step, landing
@@ -55,6 +55,8 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 
 ### `src/single_channel.rs` (feature `single_channel`)
 - `WFunction` (trait) — `value(r)` of `W`.
+- `SingleChanLogDerivMethod` (trait) — a method with its step strategy: `propagator<'a, W>(boundary,
+  &'a W) -> Box<dyn SingleChanLogDerivPropagator<'a>>`; used by `single_chan::bound::BoundSetup`.
 - `BoundaryCondition::single_channel_boundary(r, direction, w) -> Boundary<f64>` — `VanishingWkb`
   gives value 1, derivative `±sqrt(max(-W, 0))` growing in the propagation direction.
 - `local_wavelength(w)` (`pub(crate)`) — `2π / sqrt(|W|)`; shared with the multi-channel steps.
@@ -100,11 +102,16 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 ### `src/multi_channel.rs` (feature `multi_channel`)
 - `Matrix = Mat<f64>` — matrix type of all multi-channel propagators.
 - `WMatrix<E>` (trait) — `size`, `value_inplace(r, &mut Mat)`.
+- `BoundaryCondition::multi_channel_boundary(r, direction, w) -> Boundary<Matrix>` — `VanishingWkb`
+  in the eigenbasis of `W(r)`: unit value, derivative `U diag(±sqrt(max(-w_i, 0))) Uᵀ` (panics if
+  the eigendecomposition fails); `Set` times the unit matrix. Tested on a rotated closed/open pair.
 - `local_wavelength(w)` (private) — step scale of the diabatic log-derivatives and Numerov: `O(n²)`
   estimate of the largest eigenvalue, diagonal plus the pairwise level repulsion (between the
   largest diagonal element and the Gershgorin bound), at least `|max W_ii|`. `largest(values)` —
   maximum with a NaN panic, also used by the quasi-adiabatic step on the eigenvalues.
 - `LogDerivativePropagator<'a>` — blanket trait alias, as in single channel.
+- `LogDerivMethod` (trait) — multi-channel counterpart of `SingleChanLogDerivMethod`, returning
+  `Box<dyn LogDerivativePropagator<'a>>`; used by `coupled_chan::bound::BoundSetup`.
 - Matrix helpers (`pub(crate)`) shared by the log-derivative propagators: `symmetric_matmul`
   (lower triangle, mirrored), `identity_plus_scaled`, `diag_mat_mul_inplace`,
   `mat_diag_mul_inplace`, `mat_diag_add/sub_inplace`, `to_diabatic_basis` (`T^T Y T`, used by

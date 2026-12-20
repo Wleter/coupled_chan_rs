@@ -72,7 +72,9 @@ Bottom-up; internal dependencies only (dev-deps in parentheses).
   (`deny_unknown_fields` is common); `cc_calculations` validates input against the schema.
 - Tests: `#[cfg(test)] mod tests` in the same file; floating-point checks with
   `cc_math_utils::assert_approx_eq!`.
-- Build: `.cargo/config.toml` sets `-C target-cpu=native`; `faer` is built at `opt-level = 3` in dev.
+- Build: `.cargo/config.toml` sets `-C target-cpu=native`; the whole dev profile is at
+  `opt-level = 3`, because generic `faer` code is compiled at the opt-level of the crate
+  instantiating it (unoptimised multi-channel propagation is ~30–70× slower).
 - External git dependencies: `clebsch-gordan` and `spline-interpolation` (author's own repos).
 
 ## Error handling policy (proposed, not yet decided — WS-1)

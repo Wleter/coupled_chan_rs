@@ -207,23 +207,28 @@ Status: `todo`, `in progress`, `done (<commit>)`.
        ends already have `t` and `t + 1` nodes, so they cannot tighten other states' brackets
      - 5c-ii. single-channel matching: `BoundaryCondition` in `cc_propagator` (not bound-specific;
        `single_channel_boundary` conversion in `single_channel`), shared `BoundRegion` (radii,
-       conditions at both ends) and `WaveFunction<T>`; `BoundSetup<P>` with a
-       `PropagatorFactory` trait for out/in propagators, `SingleChanMismatch`, wave function;
-       Morse and box tests — done (356da96). `coupled_chan` gets its own
-       `BoundSetup`/`PropagatorFactory` (inherent methods cannot be added to the single_chan
-       types) and reuses region, wave and search.
-     - 5c-iii. `coupled_chan::bound` multi-channel matching (matching eigenvalues), wave function,
-       occupations; `BoundaryCondition::multi_channel_boundary` in `cc_propagator::multi_channel`;
-       uncoupled and rotated two-channel Morse tests — todo
+       conditions at both ends) and `WaveFunction<T>`; `BoundSetup<P>` over out/in propagation
+       methods, `SingleChanMismatch`, wave function; Morse and box tests — done (356da96).
+       `coupled_chan` gets its own `BoundSetup` (inherent methods cannot be added to the
+       single_chan types) and reuses region, wave and search.
+     - 5c-iii. `coupled_chan::bound` multi-channel matching (`MultiChanMismatch` with matching
+       eigenvalues, `BoundSetup`), wave function (`Option`, eigenvector by index);
+       `WaveFunction<Vec<f64>>::{normalized, occupations}` in `single_chan`;
+       `BoundaryCondition::multi_channel_boundary` in `cc_propagator::multi_channel`; the
+       propagator-creating traits moved out of `bound` into `cc_propagator` as
+       `single_channel::SingleChanLogDerivMethod` and `multi_channel::LogDerivMethod` (not
+       bound-specific); dev profile at `opt-level = 3` (fixes PROP-16); rotated two-channel Morse tests — done (dffeb7e..0e75baa)
      - 5c-iv. old `cc_calculations` bound states and resonances and the `cc_problems`
-       single_chan problem on the core (serde enums implement the factory, `to_setup`); compare
+       single_chan problem on the core (serde propagator enums implement the `*LogDerivMethod`
+       traits, `to_setup`); compare
        example outputs with `21883f0` in the testing worktree; fixes CALC-9 (search), CALC-11,
        CALC-12, PRB-1 (bound part) — todo
      - 5c-v. graph `BoundStatesCalc` and `ResonancesCalc` — todo
-   - also reuse `cc_propagator::BoundaryCondition` (and its `*_boundary` conversions) in the
-     scattering calculations: the serde `Boundary` enums of `cc_calculations` (scattering) and
-     `cc_problems` single_chan (`SingleBoundary`) become thin wrappers converting to it, old and
-     graph `ScatteringCalc` alike (with 5c-iv, or a separate step after it) — todo
+   - also reuse `cc_propagator::BoundaryCondition` (and its `*_boundary` conversions) and the
+     `*LogDerivMethod` traits in the scattering calculations: the serde `Boundary` enums of
+     `cc_calculations` (scattering) and `cc_problems` single_chan (`SingleBoundary`) become thin
+     wrappers converting to it, and `CoupledChanPropagator`/`SingleChanPropagator` implement the
+     traits, old and graph `ScatteringCalc` alike (with 5c-iv, or a separate step after it) — todo
    - later: cache the block diagonalisation of the asymptotic Hamiltonian as a system output
      (energy-independent part of `Asymptote::new_angular_blocks`)
 6. Port `diatom in B field` and `rotor + atom in B field`; compare outputs with the old code in

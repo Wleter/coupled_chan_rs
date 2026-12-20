@@ -1,4 +1,4 @@
-<!-- synced: ee97779 -->
+<!-- synced: 356da96 -->
 # coupled_chan
 
 Multi-channel collision physics on top of `cc_propagator::multi_channel`: radial couplings
@@ -17,8 +17,14 @@ External: `faer`, `num-complex`.
 ## Files
 
 ### `src/lib.rs`
-- Re-exports (see above).
+- Modules `bound`, `coupling`, `s_matrix`; re-exports (see above).
 - `transform(m, u)` / `transform_rev(m, u)` (fns) — `U M Uᵀ` / `Uᵀ M U`, allocating (CC-4).
+
+### `src/bound.rs` (RM-1 5c-iii)
+- Re-exports the shared `single_chan::bound` items (search, `BoundRegion`, `InvalidRegion`, `WaveFunction`); not the single-channel `BoundSetup`.
+- `MultiChanMismatch` — ascending eigenvalues of `Y_out - Y_in` at `r_match`, `propagated_nodes`; `Mismatch` with `nodes = propagated + #negative`, root value = eigenvalue `target - propagated` (`None` out of range); private `eigen_index`.
+- `BoundSetup<P> { region, outwards, inwards }` — `new`, `region`; for `P: multi_channel::LogDerivMethod`: `mismatch(w)`, `wave_function(w, target) -> Option<WaveFunction<Vec<f64>>>` (eigenvector of the target's eigenvalue at `r_match`, normalised), private `propagate`.
+- Tests: two Morse channels (second shifted by 3) under a constant 0.3 rotation: levels interleaved vs analytic (`dr = 0.01`, ≤ 5.2e-9 relative), occupations `cos²/sin²` exact to rounding; matching eigenvalues rotation-invariant; `MultiChanMismatch` indexing.
 
 ### `src/coupling.rs`
 - `CollisionParams { mass, energy, entrance }` — reduced mass, energy above entrance threshold, entrance index.
