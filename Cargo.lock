@@ -331,6 +331,7 @@ dependencies = [
  "cc_qol_utils",
  "coupled_chan",
  "hilbert_space",
+ "incremental_graph",
  "schemars",
  "serde",
  "smallvec",
