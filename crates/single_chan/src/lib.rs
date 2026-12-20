@@ -1,3 +1,4 @@
+pub mod bound;
 pub mod interaction;
 pub mod s_matrix;
 
