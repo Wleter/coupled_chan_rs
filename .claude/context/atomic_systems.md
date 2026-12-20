@@ -1,4 +1,4 @@
-<!-- synced: 4d32037 -->
+<!-- synced: cae597c -->
 # atomic_systems
 
 Physics building blocks for concrete systems: serde/schema *recipes* that insert atom, diatom and
@@ -49,7 +49,8 @@ elements), `unit_systems` (`Scalar`, converter, `CODATA_2022`), `cc_qol_utils` (
 ### `src/tram.rs` — TRAM states (no `cc_system` use)
 - `AngularCoupled` = `SpinPair<u32, u32>` (`|(n l) N M_N⟩`).
 - `TRAMRecipe { n_max, l_max, n_tot, parity }` (`PartialEq`), `basis()` — states ordered by `l`,
-  `n`, then `N`, `M_N`; `TotalRotationRecipe` (`Single`, `SingleWithProjection`, `UpTo`,
+  `n`, then `N`, `M_N`; `TotalRotationRecipe` (`Single`, `SingleWithProjection`,
+  `SingleWithProjections` (one `N`, all `M_N`), `UpTo`,
   `UpToAllProjections`), `max_value()`. Tests: each variant.
 
 ### `src/rotor_atom.rs` — RM-1 rotor + atom on `FactorSpace`
