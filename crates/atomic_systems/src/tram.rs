@@ -39,6 +39,8 @@ pub enum TotalRotationRecipe {
     Single(u32),
     /// Single rotational value |N M_N>
     SingleWithProjection(u32, i32),
+    /// Single rotational value |N M_N> with all projections
+    SingleWithProjections(u32),
     /// rotational basis from |0 0> up to |N 0>
     UpTo(u32),
     /// rotational basis from |0 0> up to |N M_N> with all projections
@@ -51,6 +53,7 @@ impl TotalRotationRecipe {
         match *self {
             TotalRotationRecipe::Single(n) => n,
             TotalRotationRecipe::SingleWithProjection(n, _) => n,
+            TotalRotationRecipe::SingleWithProjections(n) => n,
             TotalRotationRecipe::UpTo(n) => n,
             TotalRotationRecipe::UpToAllProjections(n) => n,
         }
@@ -100,6 +103,11 @@ impl TRAMRecipe {
                             basis.extend([spin!((n, l), n_tot, m_n)])
                         }
                     }
+                    TotalRotationRecipe::SingleWithProjections(n_tot) => {
+                        if (n_tot_min..=n_tot_max).contains(&n_tot) {
+                            basis.extend(get_spin_pair_basis(vec![spin!((n, l), n_tot.into())]))
+                        }
+                    }
                     TotalRotationRecipe::UpTo(_) => {
                         basis.extend((n_tot_min..=n_tot_max).map(|n_tot| spin!((n, l), n_tot, 0)));
                     }
@@ -142,6 +150,17 @@ mod tests {
         let basis = recipe(TotalRotationRecipe::SingleWithProjection(1, -1), Parity::Odd).basis();
 
         assert_eq!(basis, vec![spin!((1, 0), 1, -1), spin!((0, 1), 1, -1), spin!((1, 2), 1, -1)]);
+    }
+
+    #[test]
+    fn test_single_with_projections() {
+        let basis = recipe(TotalRotationRecipe::SingleWithProjections(1), Parity::Odd).basis();
+
+        let expected: Vec<AngularCoupled> = [(1, 0), (0, 1), (1, 2)]
+            .into_iter()
+            .flat_map(|(n, l)| (-1..=1).map(move |m| spin!((n, l), 1, m)))
+            .collect();
+        assert_eq!(basis, expected);
     }
 
     #[test]

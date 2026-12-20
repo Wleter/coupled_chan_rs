@@ -168,6 +168,7 @@ where
                 |n_tot| NumberCalcMod::new(n_tot, |r: &mut P::BasisRecipe, n| match &mut r.tram.n_tot {
                     TotalRotationRecipe::Single(n_tot) => *n_tot = n,
                     TotalRotationRecipe::SingleWithProjection(n_tot, _) => *n_tot = n,
+                    TotalRotationRecipe::SingleWithProjections(n_tot) => *n_tot = n,
                     TotalRotationRecipe::UpTo(n_tot) => *n_tot = n,
                     TotalRotationRecipe::UpToAllProjections(n_tot) => *n_tot = n,
                 })
