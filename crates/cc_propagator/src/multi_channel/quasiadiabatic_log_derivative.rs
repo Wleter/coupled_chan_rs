@@ -1,4 +1,6 @@
 use crate::multi_channel::{
+    LogDerivMethod,
+    LogDerivativePropagator,
     Matrix,
     WMatrix,
     diag_mat_mul_inplace,
@@ -42,6 +44,23 @@ use faer::{
     unzip,
     zip,
 };
+
+/// The quasi-adiabatic log-derivative method with its step strategy, creating
+/// [`QuasiAdiabaticLogDerivative`] propagators.
+#[derive(Clone, Debug)]
+pub struct QuasiAdiabaticMethod {
+    pub step: ConstRefStepStrat,
+}
+
+impl LogDerivMethod for QuasiAdiabaticMethod {
+    fn propagator<'a, W: WMatrix<f64>>(
+        &self,
+        boundary: Boundary<Matrix>,
+        w: &'a W,
+    ) -> Box<dyn LogDerivativePropagator<'a> + 'a> {
+        Box::new(QuasiAdiabaticLogDerivative::new(w, self.step.clone(), boundary))
+    }
+}
 
 pub struct QuasiAdiabaticLogDerivative<'a, W>
 where

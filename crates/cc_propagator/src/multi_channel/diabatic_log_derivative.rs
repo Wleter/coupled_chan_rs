@@ -1,6 +1,8 @@
 use std::marker::PhantomData;
 
 use crate::multi_channel::{
+    LogDerivMethod,
+    LogDerivativePropagator,
     Matrix,
     WMatrix,
     diag_mat_mul_inplace,
@@ -59,6 +61,40 @@ pub trait LogDerivReference {
 
 pub type JohnsonLogDerivative<'a, W> = DiabaticLogDerivative<'a, Johnson, W>;
 pub type ManolopoulosLogDerivative<'a, W> = DiabaticLogDerivative<'a, DiabaticManolopoulos, W>;
+
+/// The Johnson log-derivative method with its step strategy, creating [`JohnsonLogDerivative`]
+/// propagators.
+#[derive(Clone, Debug)]
+pub struct JohnsonMethod {
+    pub step: ConstRefStepStrat,
+}
+
+impl LogDerivMethod for JohnsonMethod {
+    fn propagator<'a, W: WMatrix<f64>>(
+        &self,
+        boundary: Boundary<Matrix>,
+        w: &'a W,
+    ) -> Box<dyn LogDerivativePropagator<'a> + 'a> {
+        Box::new(JohnsonLogDerivative::new(w, self.step.clone(), boundary))
+    }
+}
+
+/// The diabatic Manolopoulos log-derivative method with its step strategy, creating
+/// [`ManolopoulosLogDerivative`] propagators.
+#[derive(Clone, Debug)]
+pub struct ManolopoulosMethod {
+    pub step: ConstRefStepStrat,
+}
+
+impl LogDerivMethod for ManolopoulosMethod {
+    fn propagator<'a, W: WMatrix<f64>>(
+        &self,
+        boundary: Boundary<Matrix>,
+        w: &'a W,
+    ) -> Box<dyn LogDerivativePropagator<'a> + 'a> {
+        Box::new(ManolopoulosLogDerivative::new(w, self.step.clone(), boundary))
+    }
+}
 
 pub struct Johnson;
 impl LogDerivReference for Johnson {

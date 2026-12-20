@@ -1,4 +1,6 @@
 use crate::multi_channel::{
+    LogDerivMethod,
+    LogDerivativePropagator,
     Matrix,
     WMatrix,
     diag_mat_mul_inplace,
@@ -48,6 +50,23 @@ use faer::{
     unzip,
     zip,
 };
+
+/// The Airy log-derivative method with its step strategy, creating [`AiryLogDerivative`]
+/// propagators.
+#[derive(Clone, Debug)]
+pub struct AiryMethod {
+    pub step: LinearRefStepStrat,
+}
+
+impl LogDerivMethod for AiryMethod {
+    fn propagator<'a, W: WMatrix<f64>>(
+        &self,
+        boundary: Boundary<Matrix>,
+        w: &'a W,
+    ) -> Box<dyn LogDerivativePropagator<'a> + 'a> {
+        Box::new(AiryLogDerivative::new(w, self.step.clone(), boundary))
+    }
+}
 
 pub struct AiryLogDerivative<'a, W: WMatrix<f64>> {
     w_matrix: &'a W,

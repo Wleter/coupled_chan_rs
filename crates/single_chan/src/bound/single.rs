@@ -124,15 +124,11 @@ mod tests {
     use std::f64::consts::PI;
 
     use cc_math_utils::assert_approx_eq;
-    use cc_propagator::single_channel::log_derivative::LogDerivative;
+    use cc_propagator::BoundaryCondition;
+    use cc_propagator::single_channel::log_derivative::LogDerivativeMethod;
     use cc_propagator::step_strategy::ConstRefStepStrat;
-    use cc_propagator::{
-        Boundary,
-        BoundaryCondition,
-    };
 
     use super::*;
-    use crate::SingleChanLogDerivPropagator;
     use crate::bound::{
         BoundSearch,
         BoundState,
@@ -171,25 +167,18 @@ mod tests {
         CollisionWFunction::new(FuncPotential::new_unknown(morse as fn(f64) -> f64), MASS, energy, 0)
     }
 
-    struct Johnson(ConstRefStepStrat);
-
-    impl SingleChanLogDerivMethod for Johnson {
-        fn propagator<'a, W: WFunction>(
-            &self,
-            boundary: Boundary<f64>,
-            w: &'a W,
-        ) -> Box<dyn SingleChanLogDerivPropagator<'a> + 'a> {
-            Box::new(LogDerivative::new(w, self.0.clone(), boundary))
+    fn method(dr: f64) -> LogDerivativeMethod {
+        LogDerivativeMethod {
+            step: ConstRefStepStrat::Fixed { dr },
         }
     }
 
-    fn setup(dr: f64) -> BoundSetup<Johnson> {
-        let step = || Johnson(ConstRefStepStrat::Fixed { dr });
-        BoundSetup::new(BoundRegion::new(1., R_E, 30.).unwrap(), step(), step())
+    fn setup(dr: f64) -> BoundSetup<LogDerivativeMethod> {
+        BoundSetup::new(BoundRegion::new(1., R_E, 30.).unwrap(), method(dr), method(dr))
     }
 
     /// Returns the states found in energy and the number of mismatch evaluations.
-    fn morse_states(setup: &BoundSetup<Johnson>, method: SearchMethod) -> (Vec<BoundState>, u32) {
+    fn morse_states(setup: &BoundSetup<LogDerivativeMethod>, method: SearchMethod) -> (Vec<BoundState>, u32) {
         let evaluations = Cell::new(0);
         let search = BoundSearch::new([-9.9, -0.1], 1e-12).unwrap().with_method(method);
         let states = search
@@ -296,8 +285,7 @@ mod tests {
                 derivative: 0.,
             },
         );
-        let step = || Johnson(ConstRefStepStrat::Fixed { dr: DR });
-        let setup = BoundSetup::new(region, step(), step());
+        let setup = BoundSetup::new(region, method(DR), method(DR));
         let w = |energy: f64| ConstW(2. * MASS * energy);
 
         let search = BoundSearch::new([0.01, 13.], 1e-12).unwrap();

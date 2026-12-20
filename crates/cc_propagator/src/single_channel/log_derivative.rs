@@ -1,5 +1,7 @@
 use crate::single_channel::imbedding::ReducedImbeddings;
 use crate::single_channel::{
+    SingleChanLogDerivMethod,
+    SingleChanLogDerivPropagator,
     WFunction,
     local_wavelength,
 };
@@ -15,6 +17,22 @@ use crate::{
     WithNodeCount,
     step_towards,
 };
+
+/// The log-derivative method with its step strategy, creating [`LogDerivative`] propagators.
+#[derive(Clone, Debug)]
+pub struct LogDerivativeMethod {
+    pub step: ConstRefStepStrat,
+}
+
+impl SingleChanLogDerivMethod for LogDerivativeMethod {
+    fn propagator<'a, W: WFunction>(
+        &self,
+        boundary: Boundary<f64>,
+        w: &'a W,
+    ) -> Box<dyn SingleChanLogDerivPropagator<'a> + 'a> {
+        Box::new(LogDerivative::new(w, self.step.clone(), boundary))
+    }
+}
 
 /// based on multi-channel log_derivative with manolopoulos imbedding
 pub struct LogDerivative<'a, W: WFunction> {

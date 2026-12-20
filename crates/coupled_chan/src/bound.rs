@@ -177,9 +177,7 @@ impl<P: LogDerivMethod> BoundSetup<P> {
 #[cfg(test)]
 mod tests {
     use cc_math_utils::assert_approx_eq;
-    use cc_propagator::Boundary;
-    use cc_propagator::multi_channel::LogDerivativePropagator;
-    use cc_propagator::multi_channel::diabatic_log_derivative::JohnsonLogDerivative;
+    use cc_propagator::multi_channel::diabatic_log_derivative::JohnsonMethod;
     use cc_propagator::step_strategy::ConstRefStepStrat;
 
     use super::*;
@@ -247,24 +245,14 @@ mod tests {
         }
     }
 
-    struct Johnson(ConstRefStepStrat);
-
-    impl LogDerivMethod for Johnson {
-        fn propagator<'a, W: WMatrix<f64>>(
-            &self,
-            boundary: Boundary<Matrix>,
-            w: &'a W,
-        ) -> Box<dyn LogDerivativePropagator<'a> + 'a> {
-            Box::new(JohnsonLogDerivative::new(w, self.0.clone(), boundary))
-        }
+    fn setup() -> BoundSetup<JohnsonMethod> {
+        let method = || JohnsonMethod {
+            step: ConstRefStepStrat::Fixed { dr: DR },
+        };
+        BoundSetup::new(BoundRegion::new(2.5, R_E, 20.).unwrap(), method(), method())
     }
 
-    fn setup() -> BoundSetup<Johnson> {
-        let step = || Johnson(ConstRefStepStrat::Fixed { dr: DR });
-        BoundSetup::new(BoundRegion::new(2.5, R_E, 20.).unwrap(), step(), step())
-    }
-
-    fn states(setup: &BoundSetup<Johnson>, angle: f64) -> Vec<BoundState> {
+    fn states(setup: &BoundSetup<JohnsonMethod>, angle: f64) -> Vec<BoundState> {
         BoundSearch::new(RANGE, 1e-12)
             .unwrap()
             .find(|energy| setup.mismatch(&TwoMorse { energy, angle }))

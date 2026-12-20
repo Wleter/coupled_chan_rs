@@ -1,7 +1,11 @@
-use crate::single_channel::WFunction;
 use crate::single_channel::imbedding::{
     ReducedImbeddings,
     reference_nodes,
+};
+use crate::single_channel::{
+    SingleChanLogDerivMethod,
+    SingleChanLogDerivPropagator,
+    WFunction,
 };
 use crate::step_strategy::{
     AiryStepErrors,
@@ -21,6 +25,23 @@ use crate::{
 
 pub(crate) const SQRT_3: f64 = 1.732050807568877293527446341505872367_f64;
 pub(crate) const FRAC_1_SQRT_3: f64 = 0.577350269189625764509148780501957456_f64;
+
+/// The Airy log-derivative method with its step strategy, creating [`AiryLogDerivative`]
+/// propagators.
+#[derive(Clone, Debug)]
+pub struct AiryMethod {
+    pub step: LinearRefStepStrat,
+}
+
+impl SingleChanLogDerivMethod for AiryMethod {
+    fn propagator<'a, W: WFunction>(
+        &self,
+        boundary: Boundary<f64>,
+        w: &'a W,
+    ) -> Box<dyn SingleChanLogDerivPropagator<'a> + 'a> {
+        Box::new(AiryLogDerivative::new(w, self.step.clone(), boundary))
+    }
+}
 
 /// based on multichannel-channel version of airy log-derivative
 pub struct AiryLogDerivative<'a, W: WFunction> {
