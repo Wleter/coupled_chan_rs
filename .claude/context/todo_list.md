@@ -60,6 +60,7 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - ATOM-5 **atomic_systems** — unused/duplicated operator code, naming
 - CALC-8 **cc_calculations** — resonances dependant only for `System` changes (by design), `energy` registered needlessly
 - CALC-9 **cc_calculations** — duplicated rebuild/search code, `println!`
+- CALC-10 **cc_calculations** — parameter changes leak between grid points of a thread (possible)
 - PRB-1 **cc_problems** — duplicates `cc_calculations` bound-state code
 - CLI-1 **coupled_chan_cli** — panicking `parse_input`, unused items
 

@@ -189,7 +189,18 @@ Status: `todo`, `in progress`, `done (<commit>)`.
      recompute counts — done (a4c94d7; channel layout `Channels` with
      `angular_blocks(Vec<Matrix>)` instead of a separate helper, maskings are plain
      `FactorOperator::assemble`)
-5. `cc_calculations`: modifications on `Graph`, `BasisChange` removed — todo
+5. `cc_calculations`: modifications on `Graph`, `BasisChange` removed (new code in
+   `cc_calculations::graph`; calc inputs stay outside the graph; each grid point copies the
+   built system)
+   - 5a. framework core: `Problem`, `Calc`/`DynCalc`, `GraphProblem`, `SingleCalc<I>`,
+     `Modify`/`GridValue`/`ModifierRecipe`/`ModifierRegistry` (modifiers see only
+     `SystemInputs`, so all are applied before recomputation), `DependenceCalc`; `GridParams`
+     generic over `ModifierLookup`; shared `DynProblem` helpers — done (90706fe)
+   - 5b. levels, adiabats, Hamiltonian terms (registration order), scattering on `graph` — todo
+   - 5c. bound states and resonances: search over a closure `p ↦ W` shared with the old
+     calculation, new wrappers — todo
+   - later: cache the block diagonalisation of the asymptotic Hamiltonian as a system output
+     (energy-independent part of `Asymptote::new_angular_blocks`)
 6. Port `diatom in B field` and `rotor + atom in B field`; compare outputs with the old code in
    `coupled_chan_rs_testing` — todo
 7. Example problem: field-dressed rotors with Van Vleck terms (test of generality) — todo
