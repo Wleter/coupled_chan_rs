@@ -7,6 +7,7 @@
 //! by named modifiers ([`ModifierRegistry`]). Modifiers only change inputs of the system or of
 //! the calculation, so a grid point applies all of them before anything is recomputed.
 
+mod bound_states;
 mod calculations;
 mod dependence;
 mod modifier;
@@ -14,6 +15,12 @@ mod problem;
 #[cfg(test)]
 mod toy;
 
+pub use bound_states::{
+    BoundStatesCalc,
+    ResonancesCalc,
+    bound_states_mods,
+    bound_states_search_mods,
+};
 pub use calculations::{
     AdiabatsCalc,
     EnergyLevelsCalc,

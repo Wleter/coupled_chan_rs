@@ -333,9 +333,7 @@ where
         modified: &mut Modified<P, BoundStateCalcInput>,
         _problem: &P,
     ) -> impl IntoIterator<Item = anyhow::Result<Self::Data>> {
-        let get_occupations = modified.calc_input.get_occupations;
-        let get_wave_function = modified.calc_input.get_wave_function;
-
+        let outputs = StateOutputs::of(modified.calc_input);
         let search = dependant_search(&self.registry, &modified.calc_input.dependant, &modified.calc_input.search);
         let prepared = modified.calc_input.setup().and_then(|setup| {
             let (search, p_mod) = search?;
@@ -357,36 +355,66 @@ where
                 evaluator.setup.mismatch(&w_matrix)
             },
             move |evaluator, state| {
-                let mut occupations = None;
-                let mut wave_function = None;
-
-                if get_occupations || get_wave_function {
+                outputs.data(state, || {
                     let w_matrix = evaluator.w_matrix(state.parameter);
-                    let wave = evaluator.setup.wave_function(&w_matrix, state.nodes).ok_or_else(|| {
-                        anyhow::anyhow!(
-                            "no matching eigenvalue for the state with {} nodes at {}",
-                            state.nodes,
-                            state.parameter
-                        )
-                    })?;
-
-                    if get_occupations {
-                        occupations = Some(wave.occupations())
-                    }
-                    if get_wave_function {
-                        wave_function = Some(wave.into())
-                    }
-                }
-
-                Ok(BoundStateData {
-                    nodes: state.nodes,
-                    parameter: state.parameter,
-
-                    occupations,
-                    wave_function,
+                    Ok(evaluator.setup.wave_function(&w_matrix, state.nodes))
                 })
             },
         )
+    }
+}
+
+/// The outputs of a located state that a bound-state input asks for besides its parameter.
+#[derive(Clone, Copy, Debug)]
+pub struct StateOutputs {
+    pub occupations: bool,
+    pub wave_function: bool,
+}
+
+impl StateOutputs {
+    /// Returns the outputs `input` asks for.
+    pub fn of(input: &BoundStateCalcInput) -> Self {
+        Self {
+            occupations: input.get_occupations,
+            wave_function: input.get_wave_function,
+        }
+    }
+
+    /// Returns the data of `state`, calling `wave_function` for its wave function (see
+    /// [`BoundSetup::wave_function`]) only if an output needs it; `None` from it (no matching
+    /// eigenvalue for the state) is an error.
+    pub fn data(
+        self,
+        state: BoundState,
+        wave_function: impl FnOnce() -> anyhow::Result<Option<bound::WaveFunction<Vec<f64>>>>,
+    ) -> anyhow::Result<BoundStateData> {
+        let mut occupations = None;
+        let mut wave = None;
+
+        if self.occupations || self.wave_function {
+            let function = wave_function()?.ok_or_else(|| {
+                anyhow::anyhow!(
+                    "no matching eigenvalue for the state with {} nodes at {}",
+                    state.nodes,
+                    state.parameter
+                )
+            })?;
+
+            if self.occupations {
+                occupations = Some(function.occupations())
+            }
+            if self.wave_function {
+                wave = Some(function.into())
+            }
+        }
+
+        Ok(BoundStateData {
+            nodes: state.nodes,
+            parameter: state.parameter,
+
+            occupations,
+            wave_function: wave,
+        })
     }
 }
 
