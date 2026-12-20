@@ -15,7 +15,6 @@ serde_json = { workspace = true }
 schemars = { workspace = true }
 
 unit_systems = {workspace = true}
-cc_math_utils = {path = "../cc_math_utils"}
 
 cc_calculations = {path = "../cc_calculations"}
 atomic_systems = {path = "../atomic_systems"}
