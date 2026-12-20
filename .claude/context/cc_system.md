@@ -1,4 +1,4 @@
-<!-- synced: c40286d -->
+<!-- synced: a4c94d7 -->
 # cc_system
 
 Turns a basis plus operator/potential *specifications* into a parametrised coupled-channel
@@ -28,8 +28,13 @@ External: `anyhow`, `serde`, `schemars`, `smallvec` (re-exported for `param_ids!
 - `extern crate self as cc_system` — lets `cc_derive` output use `::cc_system` inside the crate and its doctests.
 
 ### `src/graph.rs` (+ `src/graph/`)
-- Re-exports `GraphBuilder`, `Input`, `derived!` from `incremental_graph`, and `GraphParameters` (trait + derive).
+- Re-exports `Graph`, `GraphBuilder`, `Input`, `Node`, `derived!` from `incremental_graph`, `GraphParameters` (trait + derive), and the `system` items below.
 - `graph/parameters.rs`: `GraphParameters` (trait) — `Inputs: Copy + Send + Sync + 'static`, `add_inputs(self, &mut GraphBuilder)` moves values into graph inputs; implemented by the derive (`NameInputs` handle struct, nested via `#[parameter(nested)]`).
+- `graph/system.rs`:
+  - `Channels` (`PartialEq`) — channel layout: `l` and size per block; `of_basis(basis, l_of_key)`, `l()`, `sizes()`, `size()`, `angular_blocks(Vec<Matrix>)` (attaches `l`, checks shapes), `zero_blocks()`.
+  - `AsymptoticTerm { name, factor, blocks: Arc<AngularBlocks> }`, `RadialTerm { name, masking: Arc<Matrix>, curve: DynInteraction }`.
+  - `SystemBuilder<I>` — `new(GraphBuilder, inputs, channels node, red_mass node)`, `graph()`, `inputs()`, `channels()`, `asymptotic_term(name, factor node, blocks node)`, `asymptotic_terms(Node<Vec<_>>)`, `radial_term(name, masking node, curve node)`, `radial_terms(Node<Vec<_>>)`, `build()`.
+  - `System<I>` (`Clone`) — `inputs()`, `get`/`set`/`update` (forward to `Graph`), `channels()`, `red_mass()`, `asymptotic_terms()`, `asymptotic()` (zero blocks + Σ nonzero-factor terms), `radial_terms()`, `coupling()` (`Composite` of nonzero maskings, cloned into `Masked`).
 
 ### `src/parameters.rs`
 - `Parameters` (trait) — `Ids`, `PARAM_COUNT`, `ids()`, hidden `ids_at(offset)`, `registry()`; implemented by the derive.
@@ -61,3 +66,8 @@ External: `anyhow`, `serde`, `schemars`, `smallvec` (re-exported for `param_ids!
 - Parameter ids are registry positions; a `TypedParamId` is valid only for the registry built
   from the same `Parameters` struct.
 - Order of `operators`/`potentials` comes from `HashVec::from_hashmap` (QOL-2).
+- `graph::System`: terms keep registration order (lists flattened in place); names unique per
+  kind (asymptotic / radial) and every term checked against `Channels` when the term lists are
+  computed (panics). Maskings use the full-basis order of `FactorOperator::assemble`, which is
+  the block order of `AngularBlocks::as_matrix`. Single-term registration keeps factor and
+  matrix in separate nodes, so a factor change only recomputes the lists and the sum.

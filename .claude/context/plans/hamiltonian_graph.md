@@ -186,7 +186,9 @@ Status: `todo`, `in progress`, `done (<commit>)`.
    - 4b. `SystemBuilder`/`System<I>`: named asymptotic and radial terms (single nodes and
      input-dependent `Vec` nodes, registration order kept), reduced-mass output, helpers from
      `FactorOperator`/`Basis<K>` to `AngularBlocks` and full maskings; toy-problem test with
-     recompute counts — todo
+     recompute counts — done (a4c94d7; channel layout `Channels` with
+     `angular_blocks(Vec<Matrix>)` instead of a separate helper, maskings are plain
+     `FactorOperator::assemble`)
 5. `cc_calculations`: modifications on `Graph`, `BasisChange` removed — todo
 6. Port `diatom in B field` and `rotor + atom in B field`; compare outputs with the old code in
    `coupled_chan_rs_testing` — todo
