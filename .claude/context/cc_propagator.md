@@ -1,4 +1,4 @@
-<!-- synced: 1a3f0e7 -->
+<!-- synced: b45d4b3 -->
 # cc_propagator
 
 Radial propagators for the single- and multi-channel Schrödinger equation. Each propagator holds
@@ -21,6 +21,10 @@ Core types and traits shared by all propagators.
 - `Repr` (marker trait), `Ratio<T>`, `LogDeriv<T>` — representation of the propagated solution.
 - `Direction` (`Inwards`/`Outwards`; `signed_step(step)` (`pub(crate)`) gives the initial `dr`
   in every constructor), `Boundary<T>` — start radius, direction, value, derivative.
+- `BoundaryCondition` — `VanishingWkb` (default) / `Set { value, derivative }`: how a propagation
+  starts, independent of `W`; shared by bound-state and scattering calculations. Converted by
+  `single_channel_boundary` (in `single_channel.rs`); the matrix conversion is planned in
+  `multi_channel` (RM-1 5c-iii).
 - `Solution<R>` — current `r`, signed step `dr`, solution `sol`.
 - `Propagator<R>` (trait) — `step`, `propagate_to(r)`.
 - `step_towards(r, r_target, dr)` (`pub(crate)`) — length and end radius of a step, landing
@@ -51,13 +55,16 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 
 ### `src/single_channel.rs` (feature `single_channel`)
 - `WFunction` (trait) — `value(r)` of `W`.
+- `BoundaryCondition::single_channel_boundary(r, direction, w) -> Boundary<f64>` — `VanishingWkb`
+  gives value 1, derivative `±sqrt(max(-W, 0))` growing in the propagation direction.
 - `local_wavelength(w)` (`pub(crate)`) — `2π / sqrt(|W|)`; shared with the multi-channel steps.
 - `SingleChanLogDerivPropagator<'a>` — blanket trait alias for `Propagator<LogDeriv<f64>> +
   WithNodeCount + WithConnectionWatcher`.
 - `WaveStorage<f64>::reconstruct(wave_init, last_first)` — wavefunction at the stored radii (the
   start radius is not stored).
 - `tests` — Numerov, log-derivative, Airy vs analytic channels (linear, free waves, power laws),
-  both directions; node counts; reconstruction; Numerov step doubling; Airy imbedding branches.
+  both directions; node counts; reconstruction; Numerov step doubling; Airy imbedding branches;
+  `single_channel_boundary` branches.
   `accuracy_table` (ignored) prints typical/worst errors per step setting; run with
   `.claude/scripts/accuracy.sh`.
 

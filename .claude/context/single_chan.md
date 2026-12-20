@@ -19,7 +19,20 @@ External: `num-complex`, `spline-interpolation` (author's git repo, re-exported 
 - Modules `bound`, `interaction`, `s_matrix`; `pub use cc_propagator::single_channel::*` and `cc_propagator`.
 
 ### `src/bound.rs`
-- Bound-state search shared by single- and multi-channel problems (RM-1 5c); re-exports `search`.
+- Bound-state search shared by single- and multi-channel problems (RM-1 5c); module docs with a `no_run` energy-search example; re-exports `region`, `search`, `single`, `wave`.
+
+### `src/bound/region.rs` (shared with `coupled_chan`)
+- `BoundRegion` — radii plus `cc_propagator::BoundaryCondition` at `r_min` (`inner`) and `r_max` (`outer`); — `new(r_min, r_match, r_max) -> Result<_, InvalidRegion>` (finite, increasing), `with_boundaries(inner, outer)`, getters.
+- `InvalidRegion([f64; 3])` (`Error`).
+
+### `src/bound/wave.rs` (shared with `coupled_chan`)
+- `WaveFunction<T> { distances, values }` — `join_at_match(outward, inward)` (halves as `WaveStorage::reconstruct(_, true)` returns them, matching point kept once; panics on mismatched lengths or start radii), `integral(density)` (trapezoid); `WaveFunction<f64>::normalized`.
+
+### `src/bound/single.rs`
+- `PropagatorFactory` (trait) — `propagator<'a, W: WFunction>(boundary, &'a W) -> Box<dyn SingleChanLogDerivPropagator<'a>>`.
+- `SingleChanMismatch` — `value() = Y_out - Y_in` at `r_match`, `propagated_nodes()`; `Mismatch` with `nodes = propagated + (value < 0)`, root value when `propagated == target`.
+- `BoundSetup<P> { region, outwards, inwards }` — `new`, `region`; for `P: PropagatorFactory`: `mismatch(w)`, `wave_function(w)` (halves scaled to 1 at `r_match`, normalised; radii are step ends without `r_min`/`r_max`), private `propagate(w, watchers)`.
+- Tests: Morse levels (`dr = 0.01` Johnson, error ≤ 2.6e-9, `dr^4` convergence ratio 15–17); Brent vs bisection (37 vs 172 evaluations); Morse wave functions (sign changes = nodes, ground state vs analytic to 2.4e-9); box with `Set` conditions (exact, rounding only; zero value at `r_min` because of PROP-18).
 
 ### `src/bound/search.rs`
 - `Mismatch` (trait) — matching result at one parameter `p`: `nodes()` (states on the falling side of `p`) and `root_value(target)` (positive on the `N = target` side of the state, negative on `N = target + 1`, `None` if unavailable).

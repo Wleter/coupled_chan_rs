@@ -29,6 +29,7 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - PROP-8 **cc_propagator** — Airy curvature error: channel averages, no long-step forms
 - PROP-9 **cc_propagator** — Numerov has no guard for `f ≤ 0` (possible)
 - PROP-17 **cc_propagator** — Airy step from the previous step's derivatives overshoots local features
+- PROP-18 **cc_propagator** — inward propagation from `psi = 0` counts the start as a node
 - CC-2 **coupled_chan** — `asymptote_dep` is `todo!()` for `Composite`, `Diagonal`
 - ATOM-2 **atomic_systems** — `dipole_dipole_tram_mel` wrong 3j for `N' ≠ N`
 - CALC-4 **cc_calculations** — dependence `sort_by` comparator not a total order
