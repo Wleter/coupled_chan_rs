@@ -10,9 +10,10 @@
 //!
 //! The radial side is described by a [`BoundRegion`] (radii and
 //! [`BoundaryCondition`](crate::cc_propagator::BoundaryCondition)s at both ends) and, for
-//! one channel, a [`BoundSetup`] that adds the propagators and returns the [`SingleChanMismatch`]
-//! and the [`WaveFunction`] for a given `W`. All quantities are in the units of `W` (atomic units
-//! in practice).
+//! one channel, a [`BoundSetup`] that adds the propagation methods
+//! ([`SingleChanLogDerivMethod`](crate::SingleChanLogDerivMethod)) and returns the
+//! [`SingleChanMismatch`] and the [`WaveFunction`] for a given `W`. All quantities are in the units
+//! of `W` (atomic units in practice).
 //!
 //! # Examples
 //!
@@ -22,9 +23,9 @@
 //! # use single_chan::bound::*;
 //! # use single_chan::cc_propagator::Boundary;
 //! # use single_chan::interaction::{CollisionWFunction, func_potential::FuncPotential};
-//! # use single_chan::{SingleChanLogDerivPropagator, WFunction};
+//! # use single_chan::{SingleChanLogDerivMethod, SingleChanLogDerivPropagator, WFunction};
 //! # struct Johnson;
-//! # impl PropagatorFactory for Johnson {
+//! # impl SingleChanLogDerivMethod for Johnson {
 //! #     fn propagator<'a, W: WFunction>(&self, _: Boundary<f64>, _: &'a W)
 //! #         -> Box<dyn SingleChanLogDerivPropagator<'a> + 'a> { unimplemented!() }
 //! # }
@@ -71,7 +72,6 @@ pub use search::{
 };
 pub use single::{
     BoundSetup,
-    PropagatorFactory,
     SingleChanMismatch,
 };
 pub use wave::WaveFunction;

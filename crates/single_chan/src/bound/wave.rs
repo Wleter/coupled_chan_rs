@@ -72,6 +72,30 @@ impl WaveFunction<f64> {
     }
 }
 
+impl WaveFunction<Vec<f64>> {
+    /// Returns the wave function scaled to unit trapezoid-rule norm `∫ |Psi|^2 dr = 1`, summed over
+    /// the channels.
+    pub fn normalized(mut self) -> Self {
+        let norm = self.integral(|v| v.iter().map(|x| x * x).sum()).sqrt();
+        for v in self.values.iter_mut().flatten() {
+            *v /= norm;
+        }
+
+        self
+    }
+
+    /// Returns the trapezoid-rule weight `∫ psi_i^2 dr` of each channel `i`, which sum to the norm.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a value has fewer channels than the first.
+    pub fn occupations(&self) -> Vec<f64> {
+        let channels = self.values.first().map_or(0, Vec::len);
+
+        (0..channels).map(|i| self.integral(|v| v[i] * v[i])).collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use cc_math_utils::assert_approx_eq;
@@ -107,5 +131,23 @@ mod tests {
         let normalized = wave.clone().normalized();
         assert_approx_eq!(normalized.integral(|v| v * v), 1., 1e-15);
         assert_approx_eq!(normalized.values[3], wave.values[3] / 2f64.sqrt(), 1e-15);
+    }
+
+    /// Two channels with the piecewise linear densities `psi_1^2 = r` and `psi_2^2 = 2 - r` on
+    /// `0 < r < 2`: occupations 2 and 2, norm 4.
+    #[test]
+    fn test_occupations_normalized() {
+        let distances = vec![0., 0.5, 1.25, 2.];
+        let values: Vec<Vec<f64>> = distances.iter().map(|r: &f64| vec![r.sqrt(), (2. - r).sqrt()]).collect();
+        let wave = WaveFunction { distances, values };
+
+        let occupations = wave.occupations();
+        assert_approx_eq!(occupations[0], 2., 1e-15);
+        assert_approx_eq!(occupations[1], 2., 1e-15);
+
+        let normalized = wave.normalized();
+        let occupations = normalized.occupations();
+        assert_approx_eq!(occupations[0], 0.5, 1e-15);
+        assert_approx_eq!(occupations[1], 0.5, 1e-15);
     }
 }

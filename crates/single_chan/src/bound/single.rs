@@ -1,5 +1,4 @@
 use cc_propagator::{
-    Boundary,
     Direction,
     WaveStorage,
 };
@@ -10,20 +9,9 @@ use super::{
     WaveFunction,
 };
 use crate::{
-    SingleChanLogDerivPropagator,
+    SingleChanLogDerivMethod,
     WFunction,
 };
-
-/// A source of single-channel log-derivative propagators, such as a choice of method and step
-/// strategy.
-pub trait PropagatorFactory {
-    /// Returns a propagator through `w` that starts from `boundary`.
-    fn propagator<'a, W: WFunction>(
-        &self,
-        boundary: Boundary<f64>,
-        w: &'a W,
-    ) -> Box<dyn SingleChanLogDerivPropagator<'a> + 'a>;
-}
 
 /// The single-channel matching result at one value of the search parameter.
 ///
@@ -87,7 +75,7 @@ impl<P> BoundSetup<P> {
     }
 }
 
-impl<P: PropagatorFactory> BoundSetup<P> {
+impl<P: SingleChanLogDerivMethod> BoundSetup<P> {
     /// Returns the matching result for `w`, which depends on the search parameter.
     pub fn mismatch(&self, w: &impl WFunction) -> SingleChanMismatch {
         self.propagate(w, None)
@@ -136,11 +124,15 @@ mod tests {
     use std::f64::consts::PI;
 
     use cc_math_utils::assert_approx_eq;
-    use cc_propagator::BoundaryCondition;
     use cc_propagator::single_channel::log_derivative::LogDerivative;
     use cc_propagator::step_strategy::ConstRefStepStrat;
+    use cc_propagator::{
+        Boundary,
+        BoundaryCondition,
+    };
 
     use super::*;
+    use crate::SingleChanLogDerivPropagator;
     use crate::bound::{
         BoundSearch,
         BoundState,
@@ -181,7 +173,7 @@ mod tests {
 
     struct Johnson(ConstRefStepStrat);
 
-    impl PropagatorFactory for Johnson {
+    impl SingleChanLogDerivMethod for Johnson {
         fn propagator<'a, W: WFunction>(
             &self,
             boundary: Boundary<f64>,
