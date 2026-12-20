@@ -161,15 +161,6 @@ mod tests {
         Ordering,
     };
 
-    use cc_system::graph::{
-        Channels,
-        GraphBuilder,
-        GraphParameters,
-        SystemBuilder,
-        derived,
-    };
-    use hilbert_space::factor_diag_mel;
-    use hilbert_space::factor_space::FactorSpace;
     use serde::Deserialize;
     use serde_json::json;
 
@@ -180,45 +171,14 @@ mod tests {
         NamedValue,
     };
     use crate::graph::modifier::ModifierRecipe;
+    use crate::graph::toy::{
+        Params,
+        ParamsInputs,
+    };
 
-    #[derive(GraphParameters)]
-    struct Params {
-        l_max: u32,
-        m_max: i32,
-        b_field: f64,
-    }
-
-    /// A system of states `|l m⟩` with `l ≤ l_max` and `|m| ≤ m_max`, blocked by `l`, with the
-    /// asymptotic term `B (l + 1)`; `builds` counts the constructions of its basis.
+    /// The toy system ([`crate::graph::toy`]), whose asymptotic trace is `B Σ (l + 1)`.
     fn toy(builds: Arc<AtomicUsize>) -> System<ParamsInputs> {
-        let mut space = FactorSpace::new();
-        let l = space.push_factor(vec![0_u32, 1, 2]);
-        let m = space.push_factor(vec![-1_i32, 0, 1]);
-        let space = Arc::new(space);
-
-        let params = Params {
-            l_max: 1,
-            m_max: 1,
-            b_field: 2.0,
-        };
-        let mut graph = GraphBuilder::new();
-        let inputs = params.add_inputs(&mut graph);
-        let ParamsInputs { l_max, m_max, b_field } = inputs;
-
-        let basis = derived!(graph, no_eq, |l_max, m_max| {
-            builds.fetch_add(1, Ordering::Relaxed);
-            space.select(|s| s[l] <= *l_max && s[m].abs() <= *m_max, |s| s[l])
-        });
-        let channels = derived!(graph, |basis| Channels::of_basis(&basis, |&l| l));
-        let blocks = derived!(graph, no_eq, |channels, basis| {
-            channels.angular_blocks(factor_diag_mel!([l], |[l]| (l + 1) as f64).assemble_blocks(&basis))
-        });
-        let red_mass = graph.input(1.0);
-
-        let mut builder = SystemBuilder::new(graph, inputs, channels, red_mass);
-        builder.asymptotic_term("rotation", b_field, blocks);
-
-        builder.build()
+        crate::graph::toy::toy(Params::default(), builds).system
     }
 
     #[derive(Clone, Default, Deserialize, schemars::JsonSchema)]

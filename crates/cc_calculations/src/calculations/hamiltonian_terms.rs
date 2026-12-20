@@ -47,8 +47,8 @@ pub struct HamiltonianTermsInput {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct OperatorData {
-    matrix: Vec<Vec<f64>>,
-    coupling: f64,
+    pub matrix: Vec<Vec<f64>>,
+    pub coupling: f64,
 }
 
 impl<P: Problem> SingleCalc for HamiltonianTermsCalc<P> {

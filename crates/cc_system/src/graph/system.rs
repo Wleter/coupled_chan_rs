@@ -118,7 +118,8 @@ pub struct SystemBuilder<I> {
 
 impl<I> SystemBuilder<I> {
     /// Creates a builder of a system on `graph` with the input handles `inputs`, the channel
-    /// layout `channels` and the reduced mass `red_mass`.
+    /// layout `channels` and the reduced mass `red_mass` (in atomic units, like all values of
+    /// the system).
     pub fn new(graph: GraphBuilder, inputs: I, channels: Node<Channels>, red_mass: impl Into<Node<f64>>) -> Self {
         Self {
             graph,
@@ -338,7 +339,7 @@ impl<I> System<I> {
         self.graph.get(self.outputs.channels)
     }
 
-    /// Returns the reduced mass.
+    /// Returns the reduced mass in atomic units.
     pub fn red_mass(&mut self) -> f64 {
         *self.graph.get(self.outputs.red_mass)
     }

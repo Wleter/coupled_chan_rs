@@ -7,10 +7,24 @@
 //! by named modifiers ([`ModifierRegistry`]). Modifiers only change inputs of the system or of
 //! the calculation, so a grid point applies all of them before anything is recomputed.
 
+mod calculations;
 mod dependence;
 mod modifier;
 mod problem;
+#[cfg(test)]
+mod toy;
 
+pub use calculations::{
+    AdiabatsCalc,
+    EnergyLevelsCalc,
+    HamiltonianTermsCalc,
+    ScatteringCalc,
+    TermsData,
+    adiabats_mods,
+    collision_w_matrix,
+    hamiltonian_terms_mods,
+    scattering_mods,
+};
 pub use dependence::{
     DependenceCalc,
     SingleCalc,
