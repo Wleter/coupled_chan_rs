@@ -237,7 +237,17 @@ Status: `todo`, `in progress`, `done (<commit>)`.
          differs by ≤ 6.1e-12 relative in `s_length` and ≤ 4.3e-13 in `S`, at the noise floor of
          both versions (`Im s_length` 3.1e-13); the resonance input found no states in either.
        Fixes CALC-9 (search part), CALC-11, CALC-12, PRB-1 (bound part).
-     - 5c-v. graph `BoundStatesCalc` and `ResonancesCalc` — todo
+     - 5c-v. graph `BoundStatesCalc` and `ResonancesCalc` — done (faff7d9..df8c34a):
+       - a: `graph::BoundStatesCalc` (reuses `BoundStateCalcInput`, `locate_states`, shared
+         `StateOutputs`), registries `bound_states_mods`/`bound_states_search_mods`; tested on
+         the toy in a box against analytic levels (energy 5.4e-11 relative, occupations 7e-14,
+         depth search 4e-15);
+       - b: `refine_resonance`/`ResonanceFit` extracted from the old `ResonancesCalc` (search
+         window now `|p_err|`) and shared with `graph::ResonancesCalc`; unit-tested on a model
+         scattering length (p_res 7e-15, a_bg 5.6e-5, width 6.2e-5 relative); graph
+         `ResonancesCalc` untested (CALC-14).
+       Old CLI after the refactor vs `21883f0`: diatom bound states over energy identical, over
+       field ≈ 1e-13 (same as run-to-run spread of one binary, CALC-10).
    - later: cache the block diagonalisation of the asymptotic Hamiltonian as a system output
      (energy-independent part of `Asymptote::new_angular_blocks`)
 6. Port `diatom in B field` and `rotor + atom in B field`; compare outputs with the old code in

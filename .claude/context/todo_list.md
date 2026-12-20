@@ -35,6 +35,8 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - CALC-4 **cc_calculations** — dependence `sort_by` comparator not a total order
 - CALC-5 **cc_calculations** — integer `num_linspace` runs past `end` when `|end - start| < n - 1`
 - PRB-2 **cc_problems** — missing PES spin configuration panics on map indexing
+- CALC-13 **cc_calculations** — `refine_resonance` samples at the fitted pole; a NaN fit counts as converged
+- MATH-4 **cc_math_utils** — `brent_root_method` needs > 30 iterations on a kinked root function (possible)
 
 ## Style / structure
 
@@ -70,3 +72,4 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 
 - SCH-1 **single_chan** — MLR higher `betas` / damping untested
 - PROP-15 **cc_propagator** — no independent reference for `r`-dependent coupling in multi-channel tests
+- CALC-14 **cc_calculations** — graph `ResonancesCalc` untested (toy has no `r`-dependent potential)

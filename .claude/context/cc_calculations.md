@@ -1,4 +1,4 @@
-<!-- synced: 09b6608 -->
+<!-- synced: df8c34a -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -115,7 +115,10 @@ Serde front end of `coupled_chan::bound`; the search and matching live there.
 - `dependant_search(registry, dependant, settings)` — search over the dependant range to within
   `|err|`, plus the dependant modifier; `locate_states(prepared, mismatch, data)` — lazy iterator
   over the states, both closures sharing one context (`Rc<RefCell>`); an error in `prepared` is
-  the only item. Both reused by `cc_problems` single channel.
+  the only item. Both reused by `cc_problems` single channel and `graph`.
+- `StateOutputs { occupations, wave_function }` — `of(input)`, `data(state, wave_function)` →
+  `BoundStateData` (calls the wave-function closure only if an output is requested; `None` →
+  error). Shared with `graph::BoundStatesCalc`.
 - `BoundStateCalc<P> { mass, registry }` (`SingleCalc`) — the setup is built once per
   `calculate` (a dependant changing radii/propagators does not affect it); private `Evaluator`
   sets the dependant and builds `W`. Optional wave function and occupations.
@@ -126,6 +129,10 @@ Serde front end of `coupled_chan::bound`; the search and matching live there.
 - `ResonancesCalc<P> { scattering, bound }`, `ResonancesInput` — locates resonances from bound
   states in the dependant parameter, refined by fitting `a(p) = a_bg (1 − Δ/(p − p_res))` to
   scattering lengths; `ResonancesData { parameter_res, a_bg, width, decay_width }`.
+- `ResonanceFit { t_min, t_max, eps, max_iter }` (`ResonancesInput::fit()`);
+  `refine_resonance(fit, p_bound, p_err, s_length)` — the fit loop, searching within `|p_err|`
+  of the bound-state parameter; shared with `graph::ResonancesCalc` (CALC-13). Unit-tested on a
+  model scattering length.
 
 ### `src/graph.rs` (+ `src/graph/`) — framework on `cc_system::graph::System`
 - `graph/problem.rs`: `Inputs<B, P> { basis, params }` (Copy), `ProblemInputs<P>`;
@@ -154,6 +161,15 @@ Serde front end of `coupled_chan::bound`; the search and matching live there.
   (ordered, serialized as a JSON object in term order); registries `adiabats_mods`
   (`distance`), `hamiltonian_terms_mods` (`distance`), `scattering_mods` (`energy`, `r_min`,
   `r_max`, `step_scaling`). Reuses the old input/data types.
+- `graph/bound_states.rs`: `BoundStatesCalc<I> { registry }` (`SingleCalc`, reuses
+  `BoundStateCalcInput`/`BoundStateData`, `dependant_search`-like private `DependantSearch`
+  (search, dependant modifier, `|err|`; probes the modifier at the range midpoint), private
+  `Evaluator` setting the dependant and building `W` via `collision_w_matrix`, then
+  `locate_states`/`StateOutputs`); `ResonancesCalc<I> { bound }` (`SingleCalc`, `ResonancesInput`,
+  `refine_resonance` with `ScatteringCalc` for `s_length`; untested, CALC-14);
+  `set_parameter(modifier, f64)`; registries `bound_states_mods` (search settings, radii,
+  `step_scaling`), `bound_states_search_mods` (`energy`). Tests on the toy with `l_max = 0` in a
+  box (`ψ' = 0` at both ends) against analytic levels.
 - `graph/toy.rs` (`cfg(test)`): toy system (`|l m⟩`, blocked by `l`; asymptotic `rotation`,
   `mixing`; radial `well` with a constant curve; basis build counter) shared by the graph tests.
 
