@@ -43,7 +43,10 @@ pub use modifier::{
     ModifierRegistry,
     Modify,
 };
-pub use potential_scalings::pec_scaling_recipe;
+pub use potential_scalings::{
+    pec_scaling_recipe,
+    pes_scaling_recipe,
+};
 pub use problem::{
     Calc,
     Calculations,

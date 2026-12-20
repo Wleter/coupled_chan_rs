@@ -6,6 +6,11 @@ use atomic_systems::interactions::pec::{
     PecPolarizationScalings,
     PecPolarizations,
 };
+use atomic_systems::interactions::pes::{
+    PesPolarizationScaling,
+    PesPolarizationScalings,
+    PesPolarizations,
+};
 use cc_system::graph::Input;
 use serde_json::Number;
 
@@ -37,12 +42,41 @@ pub fn pec_scaling_recipe<I: 'static, C: 'static>(
     })
 }
 
+/// The number is the scaling value; setting it keeps the type, configuration and components.
+impl GridValue for PesPolarizationScaling {
+    fn to_number(&self) -> Result<Number> {
+        self.scaling.to_number()
+    }
+
+    fn set_number(&mut self, number: Number) -> Result<()> {
+        self.scaling.set_number(number)
+    }
+}
+
+/// Creates a recipe of modifiers that apply their [`PesPolarizationScaling`] to the scalings of the
+/// surfaces `(surfaces, scalings)` selected by `select` (see [`PesPolarizationScalings::apply`]).
+pub fn pes_scaling_recipe<I: 'static, C: 'static>(
+    select: impl Fn(&I) -> (Input<PesPolarizations>, Input<PesPolarizationScalings>) + Send + Sync + 'static,
+) -> ModifierRecipe<I, C> {
+    ModifierRecipe::new(move |scaling: &PesPolarizationScaling, inputs, _| {
+        let (surfaces, scalings) = select(inputs.handles());
+        let surfaces = inputs.get(surfaces);
+        inputs.update(scalings, |scalings| scalings.apply(scaling, &surfaces));
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use atomic_systems::interactions::pec::{
         PecScaling,
         PecScalingType,
         ScalingValue,
+    };
+    use atomic_systems::interactions::pes::{
+        LegendreComponents,
+        PesInteractions,
+        PesScaling,
+        PesScalings,
     };
     use atomic_systems::interactions::{
         Interactions,
@@ -68,14 +102,23 @@ mod tests {
     struct Params {
         curves: PecPolarizations,
         scalings: PecPolarizationScalings,
+        surfaces: PesPolarizations,
+        surface_scalings: PesPolarizationScalings,
     }
 
     fn system() -> System<ParamsInputs> {
         let singlet = SpinConfiguration::Singlet;
         let triplet = SpinConfiguration::Triplet;
+        let surface = || PesInteractions::LegendreComponents([(0, Interactions::Null)].into());
+        let isotropic = PesScaling {
+            scaling: PecScaling::new(3.0, PecScalingType::Full),
+            legendre_components: LegendreComponents::Isotropic,
+        };
         let params = Params {
             curves: PecPolarizations([(singlet, Interactions::Null), (triplet, Interactions::Null)].into()),
             scalings: PecPolarizationScalings([(triplet, PecScaling::new(2.0, PecScalingType::LongRange))].into()),
+            surfaces: PesPolarizations([(singlet, surface()), (triplet, surface())].into()),
+            surface_scalings: PesPolarizationScalings([(triplet, PesScalings(vec![isotropic]))].into()),
         };
 
         let mut graph = GraphBuilder::new();
@@ -93,7 +136,12 @@ mod tests {
     }
 
     fn registry() -> ModifierRegistry<ParamsInputs, ()> {
-        ModifierRegistry::new().with("pec_scaling", pec_scaling_recipe(|i: &ParamsInputs| (i.curves, i.scalings)))
+        ModifierRegistry::new()
+            .with("pec_scaling", pec_scaling_recipe(|i: &ParamsInputs| (i.curves, i.scalings)))
+            .with(
+                "pes_scaling",
+                pes_scaling_recipe(|i: &ParamsInputs| (i.surfaces, i.surface_scalings)),
+            )
     }
 
     fn scaling(scalings: &PecPolarizationScalings, configuration: SpinConfiguration) -> PecScaling {
@@ -136,6 +184,36 @@ mod tests {
         assert_eq!(
             scaling(&scalings, SpinConfiguration::Triplet),
             PecScaling::new(2.0, PecScalingType::LongRange)
+        );
+    }
+
+    /// A scaling of other components is added; one of the same components replaces it.
+    #[test]
+    fn test_surface_scalings() {
+        let mut system = system();
+        let registry = registry();
+        for value in [
+            json!({"scaling": 0.5, "legendre_components": "Anisotropic"}),
+            json!({"scaling": 0.25, "configuration": "triplet", "legendre_components": "Isotropic"}),
+        ] {
+            let modifier = registry.create("pes_scaling", value).unwrap();
+            modifier.apply(&mut system.inputs_mut(), &mut ());
+        }
+
+        let scalings = system.get(system.inputs().surface_scalings);
+        let component = |configuration, lambda| scalings.0[&configuration].legendre_component(lambda);
+        assert_eq!(component(SpinConfiguration::Singlet, 0), PecScaling::default());
+        assert_eq!(
+            component(SpinConfiguration::Singlet, 2),
+            PecScaling::new(0.5, PecScalingType::Full)
+        );
+        assert_eq!(
+            component(SpinConfiguration::Triplet, 0),
+            PecScaling::new(0.25, PecScalingType::Full)
+        );
+        assert_eq!(
+            component(SpinConfiguration::Triplet, 2),
+            PecScaling::new(0.5, PecScalingType::Full)
         );
     }
 }

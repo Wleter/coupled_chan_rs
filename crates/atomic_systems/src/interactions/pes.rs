@@ -1,8 +1,7 @@
 use std::collections::{
+    BTreeSet,
     HashMap,
-    HashSet,
 };
-use std::hash::RandomState;
 
 use cc_system::hamiltonian_spec::PotentialSpec;
 use cc_system::parameters::{
@@ -59,26 +58,14 @@ where
     }
 
     fn curve(&self, params: &ParameterRegistry) -> DynInteraction {
-        let interaction = params
+        params
             .get(self.pes)
-            .0
-            .get(&SpinConfiguration::Spin(self.s_tot))
+            .scaled_component(self.s_tot, self.lambda, params.get(self.scalings))
             .unwrap_or_else(|| panic!("input does not have PES for S_tot = {}", self.s_tot))
-            .legendre_component(self.lambda);
-
-        let scaling = params
-            .get(self.scalings)
-            .0
-            .get(&SpinConfiguration::Spin(self.s_tot))
-            .cloned()
-            .unwrap_or_default()
-            .legendre_component(self.lambda);
-
-        interaction.scaled_interactions(scaling)
     }
 }
 
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
 pub enum PesInteractions {
@@ -93,22 +80,19 @@ pub enum PesInteractions {
 }
 
 impl PesInteractions {
+    /// Returns the Legendre components `λ` of the surface, ascending.
     pub fn components(&self) -> Vec<u32> {
+        self.component_set().into_iter().collect()
+    }
+
+    fn component_set(&self) -> BTreeSet<u32> {
         match self {
             PesInteractions::LegendreComponents(hash_map) => hash_map.keys().copied().collect(),
-            PesInteractions::Transition {
-                near,
-                far,
-                r_start_switch: _,
-                r_end_switch: _,
-                switching: _,
-            } => {
-                let near = near.components();
-                let far = far.components();
+            PesInteractions::Transition { near, far, .. } => {
+                let mut components = near.component_set();
+                components.extend(far.component_set());
 
-                HashSet::<u32, RandomState>::from_iter(near.into_iter().chain(far))
-                    .into_iter()
-                    .collect()
+                components
             }
         }
     }
@@ -178,13 +162,66 @@ impl PesScalings {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct PesPolarizations(pub HashMap<SpinConfiguration, PesInteractions>);
 
-#[derive(Clone, Debug, Deserialize, Default, schemars::JsonSchema)]
+impl PesPolarizations {
+    /// Returns the Legendre components of the surface of total spin `s_tot`, ascending, or `None`
+    /// if there is no surface of `s_tot`.
+    pub fn components(&self, s_tot: HalfU32) -> Option<Vec<u32>> {
+        self.0.get(&SpinConfiguration::Spin(s_tot)).map(PesInteractions::components)
+    }
+
+    /// Returns the Legendre component `lambda` of the surface of total spin `s_tot`, scaled by its
+    /// scalings in `scalings` (none if it has none), or `None` if there is no surface of `s_tot`.
+    /// A component the surface does not have is the null curve.
+    pub fn scaled_component(
+        &self,
+        s_tot: HalfU32,
+        lambda: u32,
+        scalings: &PesPolarizationScalings,
+    ) -> Option<DynInteraction> {
+        let configuration = SpinConfiguration::Spin(s_tot);
+        let interaction = self.0.get(&configuration)?.legendre_component(lambda);
+        let scaling = scalings
+            .0
+            .get(&configuration)
+            .map(|s| s.legendre_component(lambda))
+            .unwrap_or_default();
+
+        Some(interaction.scaled_interactions(scaling))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Default, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct PesPolarizationScalings(pub HashMap<SpinConfiguration, PesScalings>);
+
+impl PesPolarizationScalings {
+    /// Sets the scaling of the Legendre components of `scaling`, for its configuration if it has
+    /// one and for every configuration of `pes` otherwise: it replaces a scaling of the same
+    /// components, or is added to the others.
+    pub fn apply(&mut self, scaling: &PesPolarizationScaling, pes: &PesPolarizations) {
+        let configurations: Vec<SpinConfiguration> = match scaling.configuration {
+            Some(configuration) => vec![configuration],
+            None => pes.0.keys().copied().collect(),
+        };
+
+        for configuration in configurations {
+            let scalings = &mut self.0.entry(configuration).or_default().0;
+            let new = scaling.into_pes_scaling();
+
+            match scalings
+                .iter_mut()
+                .find(|s| s.legendre_components == scaling.legendre_components)
+            {
+                Some(s) => *s = new,
+                None => scalings.push(new),
+            }
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]

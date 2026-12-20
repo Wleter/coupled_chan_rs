@@ -1,6 +1,5 @@
 use std::marker::PhantomData;
 
-use atomic_systems::interactions::SpinConfiguration;
 use atomic_systems::interactions::pec::{
     PecPolarizationScaling,
     PecPolarizationScalings,
@@ -10,7 +9,6 @@ use atomic_systems::interactions::pes::{
     PesPolarizationScaling,
     PesPolarizationScalings,
     PesPolarizations,
-    PesScalings,
 };
 use cc_system::param_ids;
 use cc_system::param_modifications::ParamModifications;
@@ -107,43 +105,8 @@ impl<P: Problem, C: Send + Sync> ModifyParam for PesPolarizationScalingMod<P, C>
 
         ModificationAction::ParamModify(
             ParamModifications::new(move |r| {
-                if let Some(c) = scaling.configuration {
-                    let scalings = r.get_mut(id_scalings).0.get_mut(&c);
-                    if let Some(scalings) = scalings {
-                        if let Some(s) = scalings
-                            .0
-                            .iter_mut()
-                            .find(|x| x.legendre_components == scaling.legendre_components)
-                        {
-                            *s = scaling.into_pes_scaling();
-                        } else {
-                            scalings.0.push(scaling.into_pes_scaling())
-                        }
-                    } else {
-                        r.get_mut(id_scalings)
-                            .0
-                            .insert(c, PesScalings(vec![scaling.into_pes_scaling()]));
-                    }
-                } else {
-                    for c in r.get(id_pec).0.keys().copied().collect::<Vec<SpinConfiguration>>() {
-                        let scalings = r.get_mut(id_scalings).0.get_mut(&c);
-                        if let Some(scalings) = scalings {
-                            if let Some(s) = scalings
-                                .0
-                                .iter_mut()
-                                .find(|x| x.legendre_components == scaling.legendre_components)
-                            {
-                                *s = scaling.into_pes_scaling();
-                            } else {
-                                scalings.0.push(scaling.into_pes_scaling())
-                            }
-                        } else {
-                            r.get_mut(id_scalings)
-                                .0
-                                .insert(c, PesScalings(vec![scaling.into_pes_scaling()]));
-                        }
-                    }
-                }
+                let pes = r.get(id_pec).clone();
+                r.get_mut(id_scalings).apply(&scaling, &pes);
 
                 param_ids![id_scalings.vanish()]
             })
