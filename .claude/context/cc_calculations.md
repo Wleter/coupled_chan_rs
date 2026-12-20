@@ -1,4 +1,4 @@
-<!-- synced: 21883f0 -->
+<!-- synced: 09b6608 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -10,9 +10,9 @@ grid points. Problems themselves are defined in `cc_problems`. The framework on
 subtask 6.
 
 **Depends on (internal):** `cc_system` (`System`, registry, `ParamModifications`), `coupled_chan`
-(`CollisionWMatrix`, `Asymptote`, `SMatrix`, propagators via `cc_propagator` re-export),
-`atomic_systems` (PEC/PES scaling types), `hilbert_space[faer]`, `cc_math_utils`
-(`brent_root_method`), `cc_qol_utils` (`DataSaver`, `JsonFormat`, `FileAccess`),
+(`CollisionWMatrix`, `Asymptote`, `SMatrix`, `bound`, propagators via `cc_propagator` re-export),
+`atomic_systems` (PEC/PES scaling types), `hilbert_space[faer]`, `cc_math_utils` (only tests use
+it, though it is a normal dependency), `cc_qol_utils` (`DataSaver`, `JsonFormat`, `FileAccess`),
 `unit_systems`, `spin_algebra` (declared) · **Used by:** `cc_problems`, `coupled_chan_cli`.
 
 External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), `smallvec`,
@@ -50,7 +50,8 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 - `ModifyRegistry<P, C>` (name → `ModifyParamRecipe`); `modify_recipe!(|v| …)` (exported macro).
 - Modifiers: `ScalarParamMod`, `ScalarCalcMod`, `OrbitalRecipeMod`, `NumberCalcMod`,
   `FloatCalcMod`.
-- `scalar_from_f64_inplace(&mut Scalar, au_value)` — keeps the scalar's unit (CALC-1).
+- `scalar_from_f64_inplace(&mut Scalar, au_value)` — keeps the scalar's unit, also for zero
+  (CALC-1).
 
 ### `src/potential_scalings.rs`
 - `PecPolarizationScalingMod`, `PesPolarizationScalingMod` (`ModifyParam`) — set a PEC/PES
@@ -91,24 +92,35 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   closed) and returns `SMatrixData`; `scattering_calc_mods()`.
 - `SMatrixData { s_matrix_vec, momenta, entrance_nr, s_length }`.
 - `CoupledChanPropagator` (serde) — `JohnsonLogDeriv`, `ManolopoulosLogDeriv`,
-  `QuasiAdiabaticLogDeriv`, `AiryLogDeriv`; `get_propagator`, `transfer_propagator`,
-  `scale_step`.
+  `QuasiAdiabaticLogDeriv`, `AiryLogDeriv`; implements `LogDerivMethod` (delegating to the
+  `cc_propagator` `…Method` structs); `transfer_propagator`, `scale_step`.
 - `TwoSegmentPropagator` — switches propagator at `segment_change` in either direction.
 - `ConstRefStep`/`LinearRefStep` (serde) → `cc_propagator` step strategies; `scale_step`.
   `damp_towards_origin` of `ErrorEstimated` defaults to `true` (scattering on atomic potentials);
   its `scale_step` scales `tolerance` by `scaling³`.
-- `Boundary` — `VanishingWkb` or `Set { value, derivative }`; `get_boundary(r, direction, w)`.
+- `Boundary` (serde, with units) — `VanishingWkb` or `Set { value, derivative }`; `condition()`
+  → `cc_propagator::BoundaryCondition` in atomic units. Also used by `cc_problems` single channel.
 - `ScatteringCalc<P> { mass }` (`SingleCalc`).
 
 ### `src/calculations/bound_states.rs`
-- `BoundStateCalcInput` — energy, `dependant: RegionParams`, radii, propagators, search and
-  output options.
+Serde front end of `coupled_chan::bound`; the search and matching live there.
+- `BoundStateCalcInput` — energy, `dependant: RegionParams`, radii, `boundaries`, propagators,
+  output options, flattened `search: BoundSearchSettings`; `setup()` →
+  `BoundSetup<CoupledChanPropagator>`.
+- `bound_region([r_min, r_match, r_max], boundaries)` → `BoundRegion` (atomic units).
 - `bound_states_calc_mods()`, `bound_states_calc_search_mods()`.
-- `NodeMonotony`, `BoundSearchMethod` (`Brent(max_iter)`, `Bisection`), `NodeRangeTarget`.
-- `BoundStateCalc<P> { mass, registry }` (`SingleCalc`) — brackets states by node count over the
-  dependant range and refines the matching root; optional wave function and occupations.
-- `BoundMismatch`, `bound_mismatch(w, input, p)`, `BoundStateData`, `WaveFunction`
-  (`normalize`, `occupations`); `modify_from_f64`, `modify_to_f64`.
+- `BoundSearchSettings { node_monotony, node_range, search_method }` — `search(range, tolerance)`
+  → `BoundSearch`; `NodeMonotony`, `BoundSearchMethod` (`Brent(max_iter)`, `Bisection`),
+  `NodeRangeTarget` convert (`From`) to `StateOrder`, `SearchMethod`, `NodeRange`.
+- `dependant_search(registry, dependant, settings)` — search over the dependant range to within
+  `|err|`, plus the dependant modifier; `locate_states(prepared, mismatch, data)` — lazy iterator
+  over the states, both closures sharing one context (`Rc<RefCell>`); an error in `prepared` is
+  the only item. Both reused by `cc_problems` single channel.
+- `BoundStateCalc<P> { mass, registry }` (`SingleCalc`) — the setup is built once per
+  `calculate` (a dependant changing radii/propagators does not affect it); private `Evaluator`
+  sets the dependant and builds `W`. Optional wave function and occupations.
+- `BoundStateData`, `WaveFunctionData<T>` (serde form of `bound::WaveFunction<T>`, `From`);
+  `modify_from_f64`, `modify_to_f64`.
 
 ### `src/calculations/resonances.rs`
 - `ResonancesCalc<P> { scattering, bound }`, `ResonancesInput` — locates resonances from bound

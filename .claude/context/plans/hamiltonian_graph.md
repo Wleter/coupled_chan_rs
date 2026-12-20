@@ -219,16 +219,25 @@ Status: `todo`, `in progress`, `done (<commit>)`.
        `single_channel::SingleChanLogDerivMethod` and `multi_channel::LogDerivMethod` (not
        bound-specific); dev profile at `opt-level = 3` (fixes PROP-16); rotated two-channel Morse tests — done (dffeb7e..0e75baa)
      - 5c-iv. old `cc_calculations` bound states and resonances and the `cc_problems`
-       single_chan problem on the core (serde propagator enums implement the `*LogDerivMethod`
-       traits, `to_setup`); compare
-       example outputs with `21883f0` in the testing worktree; fixes CALC-9 (search), CALC-11,
-       CALC-12, PRB-1 (bound part) — todo
+       single_chan problem on the core — done (66aaecd..09f326e):
+       - `cc_propagator`: a `…Method` struct implementing the trait in each propagator file;
+       - a: `CoupledChanPropagator: LogDerivMethod`, serde `Boundary::condition()` (scattering,
+         old and graph, uses `multi_channel_boundary`); `BoundStateCalc` on
+         `coupled_chan::bound` via shared `dependant_search`, `locate_states`, `bound_region`,
+         `BoundSearchSettings` (flattened, same JSON), `WaveFunctionData<T>`;
+         `scalar_from_f64_inplace` keeps the unit for zero (the search now sets the range ends
+         through the dependant modifier, so `[0, "Gauss"]` lost its unit);
+       - b: `cc_problems` single_chan: `SingleChanPropagator: SingleChanLogDerivMethod`,
+         `SingleBoundary` replaced by `scattering::Boundary`, bound states on
+         `single_chan::bound` with the shared helpers;
+       - c: comparison with `21883f0` (release CLI, inputs in the testing worktree `cmp/`):
+         single-channel bound states (Brent with wave functions, bisection with `Set` boundary,
+         node range, descending), diatom bound states over energy (occupations, wave functions)
+         and over field, single-channel scattering — identical; diatom scattering (`VanishingWkb`)
+         differs by ≤ 6.1e-12 relative in `s_length` and ≤ 4.3e-13 in `S`, at the noise floor of
+         both versions (`Im s_length` 3.1e-13); the resonance input found no states in either.
+       Fixes CALC-9 (search part), CALC-11, CALC-12, PRB-1 (bound part).
      - 5c-v. graph `BoundStatesCalc` and `ResonancesCalc` — todo
-   - also reuse `cc_propagator::BoundaryCondition` (and its `*_boundary` conversions) and the
-     `*LogDerivMethod` traits in the scattering calculations: the serde `Boundary` enums of
-     `cc_calculations` (scattering) and `cc_problems` single_chan (`SingleBoundary`) become thin
-     wrappers converting to it, and `CoupledChanPropagator`/`SingleChanPropagator` implement the
-     traits, old and graph `ScatteringCalc` alike (with 5c-iv, or a separate step after it) — todo
    - later: cache the block diagonalisation of the asymptotic Hamiltonian as a system output
      (energy-independent part of `Asymptote::new_angular_blocks`)
 6. Port `diatom in B field` and `rotor + atom in B field`; compare outputs with the old code in

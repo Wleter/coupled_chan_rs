@@ -18,7 +18,7 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 
 ## Logic / numerical / soundness
 
-- CALC-1 **cc_calculations** — `scalar_from_f64_inplace` zero branch is a no-op
+- CALC-1 **cc_calculations** — `scalar_from_f64_inplace` panics for a nonzero value in a scalar with unit `""`
 - MATU-1 **cc_matrix_utils** — unpivoted LDLᵀ on indefinite matrices (possible)
 - QOL-1 **cc_qol_utils** — `HashVec::extend_sep` wrong start index
 - QOL-2 **cc_qol_utils** — `HashVec::from_hashmap` order is random per run (possible)
@@ -34,8 +34,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - ATOM-2 **atomic_systems** — `dipole_dipole_tram_mel` wrong 3j for `N' ≠ N`
 - CALC-4 **cc_calculations** — dependence `sort_by` comparator not a total order
 - CALC-5 **cc_calculations** — integer `num_linspace` runs past `end` when `|end - start| < n - 1`
-- CALC-11 **cc_calculations** — Brent mismatch closure indexes eigenvalues with unchecked `u64` subtraction (possible)
-- CALC-12 **cc_calculations** — bound-state `node_range` above the found states underflows; bracket insert can index out of bounds
 - PRB-2 **cc_problems** — missing PES spin configuration panics on map indexing
 
 ## Style / structure
@@ -63,9 +61,9 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - ATOM-4 **atomic_systems** — `Spline` scaling assert messages swapped
 - ATOM-5 **atomic_systems** — unused/duplicated operator code, naming
 - CALC-8 **cc_calculations** — resonances dependant only for `System` changes (by design), `energy` registered needlessly
-- CALC-9 **cc_calculations** — duplicated rebuild/search code, `println!`
+- CALC-9 **cc_calculations** — duplicated rebuild code, `println!`
 - CALC-10 **cc_calculations** — parameter changes leak between grid points of a thread (possible)
-- PRB-1 **cc_problems** — duplicates `cc_calculations` bound-state code
+- PRB-1 **cc_problems** — duplicated search registries and calc constructors in the B-field problems
 - CLI-1 **coupled_chan_cli** — panicking `parse_input`, unused items
 
 ## Test coverage

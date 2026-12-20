@@ -1,4 +1,4 @@
-<!-- synced: 356da96 -->
+<!-- synced: 66aaecd -->
 # cc_propagator
 
 Radial propagators for the single- and multi-channel Schrödinger equation. Each propagator holds
@@ -57,6 +57,7 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 - `WFunction` (trait) — `value(r)` of `W`.
 - `SingleChanLogDerivMethod` (trait) — a method with its step strategy: `propagator<'a, W>(boundary,
   &'a W) -> Box<dyn SingleChanLogDerivPropagator<'a>>`; used by `single_chan::bound::BoundSetup`.
+  Each propagator file has a `…Method` struct implementing it (or `LogDerivMethod`).
 - `BoundaryCondition::single_channel_boundary(r, direction, w) -> Boundary<f64>` — `VanishingWkb`
   gives value 1, derivative `±sqrt(max(-W, 0))` growing in the propagation direction.
 - `local_wavelength(w)` (`pub(crate)`) — `2π / sqrt(|W|)`; shared with the multi-channel steps.
@@ -94,10 +95,12 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 ### `src/single_channel/log_derivative.rs`
 - `LogDerivative` — Manolopoulos-style log-derivative, constant reference at the half step;
   counts nodes.
+- `LogDerivativeMethod { step: ConstRefStepStrat }` — its `SingleChanLogDerivMethod`.
 
 ### `src/single_channel/airy.rs`
 - `AiryLogDerivative` — Airy (linear-reference) log-derivative with `LinearRefStepStrat`; counts
   nodes; `step_errors()` of the last step.
+- `AiryMethod { step: LinearRefStepStrat }` — its `SingleChanLogDerivMethod`.
 
 ### `src/multi_channel.rs` (feature `multi_channel`)
 - `Matrix = Mat<f64>` — matrix type of all multi-channel propagators.
@@ -136,14 +139,17 @@ Step-size rules; returned steps carry the sign of `dr_prev`.
 - `new(w, step, boundary)`, `from_log_derivative(w, step, solution, nodes)` — the latter is how
   `cc_calculations` switches propagators mid-run; in all three multi-channel log-derivative
   propagators `new` builds the solution from the boundary and delegates to it.
+- `JohnsonMethod`, `ManolopoulosMethod` (`{ step: ConstRefStepStrat }`) — their `LogDerivMethod`s.
 
 ### `src/multi_channel/quasiadiabatic_log_derivative.rs`
 - `QuasiAdiabaticLogDerivative` — Manolopoulos log-derivative in the local adiabatic basis
   (`solution_local`; `solution` is diabatic). `new`, `from_log_derivative`.
+- `QuasiAdiabaticMethod { step: ConstRefStepStrat }` — its `LogDerivMethod`.
 
 ### `src/multi_channel/airy.rs`
 - `AiryLogDerivative` — Airy log-derivative in the local adiabatic basis of the step-averaged
   `W`. `new`, `from_log_derivative`, `step_errors()` of the last step.
+- `AiryMethod { step: LinearRefStepStrat }` — its `LogDerivMethod`.
 - `AiryLogDerivativeStep` (private) — keeps the previous `w_ref` in `w_ref_prev` for the `W''`
   estimate; fills `AiryStepErrors` (private `coupling_errors`, `local_wave_number`
   `max(sqrt|W|, |W'|^(1/3))`).
