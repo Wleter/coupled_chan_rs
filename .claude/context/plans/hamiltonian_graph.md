@@ -196,7 +196,8 @@ Status: `todo`, `in progress`, `done (<commit>)`.
      `Modify`/`GridValue`/`ModifierRecipe`/`ModifierRegistry` (modifiers see only
      `SystemInputs`, so all are applied before recomputation), `DependenceCalc`; `GridParams`
      generic over `ModifierLookup`; shared `DynProblem` helpers — done (90706fe)
-   - 5b. levels, adiabats, Hamiltonian terms (registration order), scattering on `graph` — todo
+   - 5b. levels, adiabats, Hamiltonian terms (registration order), scattering on `graph`, shared
+     `collision_w_matrix` — done (21883f0)
    - 5c. bound states and resonances: search over a closure `p ↦ W` shared with the old
      calculation, new wrappers — todo
    - later: cache the block diagonalisation of the asymptotic Hamiltonian as a system output

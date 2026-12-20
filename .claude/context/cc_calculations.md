@@ -1,4 +1,4 @@
-<!-- synced: 90706fe -->
+<!-- synced: 21883f0 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -83,7 +83,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 
 ### `src/calculations/hamiltonian_terms.rs`
 - `HamiltonianTermsCalc<P>`, `HamiltonianTermsInput { term_name, distance }` — operator
-  matrices + factors, or potential maskings + curve values; `OperatorData`.
+  matrices + factors, or potential maskings + curve values; `OperatorData { pub matrix, pub coupling }` (also used by `graph`).
 - `hamiltonian_terms_calc()` — boxed `DependenceCalc` with a `distance` modifier.
 
 ### `src/calculations/scattering.rs`
@@ -134,6 +134,16 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   `Calc<P>` for `I = ProblemInputs<P>`; reuses `DependenceCalcInput`/`DependenceData`/
   `ParallelExecutor`); private `evaluate` copies the system and calc input per point, applies
   all modifiers, then calculates.
+- `graph/calculations.rs`: `collision_w_matrix(system, energy_au, entrance)` (asymptote from
+  `system.asymptotic()`, mass `system.red_mass()`, coupling cloned); `SingleCalc<I>` impls for
+  any `I`: `EnergyLevelsCalc` (input `()`), `AdiabatsCalc` (`AdiabatsInput`; entrance `None` →
+  measured from zero), `HamiltonianTermsCalc` (`HamiltonianTermsInput`; registration order,
+  unknown term name → error), `ScatteringCalc` (`ScatteringCalcInput::scattering`); `TermsData`
+  (ordered, serialized as a JSON object in term order); registries `adiabats_mods`
+  (`distance`), `hamiltonian_terms_mods` (`distance`), `scattering_mods` (`energy`, `r_min`,
+  `r_max`, `step_scaling`). Reuses the old input/data types.
+- `graph/toy.rs` (`cfg(test)`): toy system (`|l m⟩`, blocked by `l`; asymptotic `rotation`,
+  `mixing`; radial `well` with a constant curve; basis build counter) shared by the graph tests.
 
 ## Conventions and invariants
 

@@ -1,4 +1,4 @@
-<!-- synced: 90706fe -->
+<!-- synced: 21883f0 -->
 # cc_system
 
 Turns a basis plus operator/potential *specifications* into a parametrised coupled-channel
