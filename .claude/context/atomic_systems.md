@@ -1,4 +1,4 @@
-<!-- synced: 3f14099 -->
+<!-- synced: 7cd7507 -->
 # atomic_systems
 
 Physics building blocks for concrete systems: serde/schema *recipes* that insert atom, diatom and
@@ -42,6 +42,8 @@ elements), `unit_systems` (`Scalar`, converter, `CODATA_2022`), `cc_qol_utils` (
 - Tests: states, identical-atom counts, equal spectra of all five (8.7e-15 relative), and
   `previous_operators` — matrices equal to `diatom_operators` ones (≤ 1e-15; goes with the old
   API in RM-1 6f).
+- `spin_spin_curve(second_order_so: Option<&Interactions>)` — `−α²/r³` plus the optional curve
+  (radial part of `second_order_so`); also used by the old `SpinRotationSpec`.
 
 ### `src/atom_basis.rs`
 - Re-exports `AtomRecipe`, `TwiceSpin` from `atom`.
@@ -52,7 +54,8 @@ elements), `unit_systems` (`Scalar`, converter, `CODATA_2022`), `cc_qol_utils` (
 ### `src/atom_operators.rs`
 - Param-id aliases (crate-private): `CouplingId` (energy), `BFieldId`, `GFactorId`.
 - `ELECTRON_G_FACTOR`, `electron_g_e()`.
-- `AtomParams { a_hifi, g_e, g_n }` (`Parameters`, serde).
+- `AtomParams { a_hifi, g_e, g_n }` (`Parameters`, `GraphParameters` → `AtomParamsInputs`,
+  `PartialEq`, serde).
 - `CouplingSpec<F>` (`OperatorSpec`) — fixed matrix closure, factor = one energy parameter.
 - `ZeemanSpec<F>` (`OperatorSpec`) — fixed matrix closure, factor = `B · g`.
 - `UncoupledAtomBasis`/`CoupledAtomBasis` methods `hifi(a)`, `zeeman_e`, `zeeman_n`.
@@ -107,8 +110,10 @@ elements), `unit_systems` (`Scalar`, converter, `CODATA_2022`), `cc_qol_utils` (
   `get_configurations(max)`.
 
 ### `src/interactions/pec.rs`
-- `PecPolarizations` (`S → Interactions`), `PecPolarizationScalings` (`S → PecScaling`).
-- `PecPolarizationSpec<Mask>` (`PotentialSpec`) — scaled curve for one `S`.
+- `PecPolarizations` (`S → Interactions`; `scaled_curve(S, scalings) -> Option`),
+  `PecPolarizationScalings` (`S → PecScaling`; `apply(scaling, curves)` — one or all
+  configurations of `curves`); both `PartialEq`, like all `Interactions` types (graph inputs).
+- `PecPolarizationSpec<Mask>` (`PotentialSpec`) — scaled curve for one `S` via `scaled_curve`.
 - `PecScaling { short_range, long_range, full }`, `PecScalingType`; `PecPolarizationScaling`
   (input record).
 

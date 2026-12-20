@@ -1,4 +1,4 @@
-<!-- synced: 21883f0 -->
+<!-- synced: 7cd7507 -->
 # cc_system
 
 Turns a basis plus operator/potential *specifications* into a parametrised coupled-channel
@@ -53,7 +53,8 @@ External: `anyhow`, `serde`, `schemars`, `smallvec` (re-exported for `param_ids!
 - `OrbitalBasisElements` — full basis stably sorted by `l` plus per-`l` index groups; `from_orbital`, `new`, `new_implicit` (`l` not in basis).
 - `OrbitalBasis { l: BasisId<Angular> }` — orbital subspace built from an `OrbitalRecipe`.
 - `OrbitalRecipe` (serde enum) — `Single`, `LMax`, `LMaxProjections`.
-- `OrbitalParity` (serde enum) — `All`/`Even`/`Odd`; used by problem inputs.
+- `OrbitalParity` (serde enum, `PartialEq`) — `All`/`Even`/`Odd`, `allows(l)`; used by problem
+  inputs. `OrbitalRecipe` is `PartialEq` too (graph inputs).
 
 ### `src/param_modifications.rs`
 - `ParamModifications<F>` — closure applying changes and returning changed ids; chainable `modify`, `into_dyn`.

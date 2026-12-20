@@ -1,4 +1,4 @@
-<!-- synced: df8c34a -->
+<!-- synced: 7cd7507 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -55,7 +55,8 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 
 ### `src/potential_scalings.rs`
 - `PecPolarizationScalingMod`, `PesPolarizationScalingMod` (`ModifyParam`) — set a PEC/PES
-  scaling for one or all spin configurations.
+  scaling for one or all spin configurations (PEC via `PecPolarizationScalings::apply`; no
+  problem uses the PEC one since RM-1 6b).
 
 ### `src/calculations/dependence.rs`
 - `DependenceCalc<C: SingleCalc>` (`Calc`) — runs a `SingleCalc` once or over a `grid`,
@@ -137,8 +138,10 @@ Serde front end of `coupled_chan::bound`; the search and matching live there.
 ### `src/graph.rs` (+ `src/graph/`) — framework on `cc_system::graph::System`
 - `graph/problem.rs`: `Inputs<B, P> { basis, params }` (Copy), `ProblemInputs<P>`;
   `Problem` (trait) — `BasisRecipe`/`Params: InputData + GraphParameters`, `NAME`,
-  `DESCRIPTION`, `build(GraphBuilder, ProblemInputs) -> System`, `calculations() ->
-  &Calculations<Self>` (`BTreeMap` name → `Box<dyn DynCalc>`), provided `system(basis, params)`;
+  `DESCRIPTION`, provided `validate(basis, params) -> Result` (called by `GraphProblem::run`
+  before the calculation, "invalid problem input"), `build(GraphBuilder, ProblemInputs) ->
+  System`, `calculations() -> &Calculations<Self>` (`BTreeMap` name → `Box<dyn DynCalc>`),
+  provided `system(basis, params)`;
   `Calc<P>` (trait: `Input`, `subschema`, `schema`, `validate_input`, `run(TypedProblemInput)`),
   `DynCalc<P>` (blanket, JSON calc parameters); `GraphProblem<P>(pub P)` — `DynProblem` impl.
 - `graph/modifier.rs`: `Modify<I, C>` (trait: `GridModifier` + `apply(&mut SystemInputs<I>, &mut C)`);
@@ -170,6 +173,9 @@ Serde front end of `coupled_chan::bound`; the search and matching live there.
   `set_parameter(modifier, f64)`; registries `bound_states_mods` (search settings, radii,
   `step_scaling`), `bound_states_search_mods` (`energy`). Tests on the toy with `l_max = 0` in a
   box (`ψ' = 0` at both ends) against analytic levels.
+- `graph/potential_scalings.rs`: `GridValue` for `PecPolarizationScaling` (number = scaling);
+  `pec_scaling_recipe(select (curves, scalings) inputs)` — applies
+  `PecPolarizationScalings::apply`. Tested on a minimal system.
 - `graph/toy.rs` (`cfg(test)`): toy system (`|l m⟩`, blocked by `l`; asymptotic `rotation`,
   `mixing`; radial `well` with a constant curve; basis build counter) shared by the graph tests.
 

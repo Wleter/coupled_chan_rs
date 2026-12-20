@@ -262,8 +262,17 @@ Status: `todo`, `in progress`, `done (<commit>)`.
      representations (`AtomPair<A>` for the uncoupled and F-coupled ones), SI projector and
      second-order SO; matrices equal to the old ones (≤ 1e-15), spectra of all representations
      equal (8.7e-15 relative) — done (3f14099)
-   - 6b. `diatom in B field` on the graph (curves: PEC with scalings, spin–rotation; graph
-     `pec_scaling` modifier; `PartialEq`/`GraphParameters` on inputs), CLI comparison — todo
+   - 6b. `diatom in B field` on the graph — done (7cd7507..5b08706): `PartialEq` on inputs,
+     `GraphParameters` on `AtomParams`; `atomic_systems` `PecPolarizations::scaled_curve`,
+     `PecPolarizationScalings::apply`, `spin_spin_curve` (old specs reuse them); graph
+     `pec_scaling_recipe`; `Problem::validate` (missing PEC is an input error); one params
+     registry also for searches (PRB-1 diatom part). CLI vs `21883f0` (`cmp/diatom_*`, new
+     `diatom_l_*` with identical atoms, `l ≤ 2` even, spin–orbit curve, `l`/`pec_scaling` grid,
+     levels, adiabats, terms): bound energies identical / ≤ 3e-12 rel (field search 3e-13),
+     occupations ≤ 1.6e-12 abs, wave functions ≤ 1.6e-13 abs, scattering lengths ≤ 4.1e-12 rel
+     (`l` grid ≤ 8e-14), levels/adiabats ≤ 4e-15, term matrices to 1 ulp; no old bug found. 6Li₂ resonances 0–1000 G
+     (`inputs/2li6/resonances.json5`): narrow 621.0 G fitted, broad ≈ 891.3 G found but not
+     fitted (CALC-15), same in `21883f0`
    - 6c. `atomic_systems` TRAM / rotor + atom on `FactorSpace`, PES maskings — todo
    - 6d. `rotor + atom in B field` on the graph, CLI comparison (new `cmp/rotor_*` inputs) —
      todo
