@@ -1,4 +1,4 @@
-<!-- synced: ee97779 -->
+<!-- synced: 3f14099 -->
 # atomic_systems
 
 Physics building blocks for concrete systems: serde/schema *recipes* that insert atom, diatom and
@@ -21,9 +21,30 @@ elements), `unit_systems` (`Scalar`, converter, `CODATA_2022`), `cc_qol_utils` (
 - `HalfU32Scheme`, `HalfI32Scheme` — schema-only stand-ins for `HalfU32`/`HalfI32` fields
   (ATOM-1).
 
-### `src/atom_basis.rs`
+### `src/atom.rs` — RM-1 atoms on `FactorSpace` (no `cc_system` use)
 - `AtomRecipe { name, s, i }` — equal recipes mean identical atoms
-  (`DiatomRecipe::is_homonuclear`).
+  (`DiatomRecipe::is_homonuclear`); `TwiceSpin` = `SpinPair<HalfU32, HalfU32>`.
+- `AtomStructure` (trait) — `push(space, recipe)`, `projection(ProductLabels)`, coefficient-free
+  `FactorOperator`s `hifi` (`s·i`), `zeeman_e` (`−s_z`), `zeeman_n` (`−i_z`).
+- `UncoupledAtom { s, i }`, `CoupledAtom { f }` implement it. Tests: states, equal spectra.
+
+### `src/diatom.rs` — RM-1 diatoms on `FactorSpace`
+- `DiatomRecipe { atom_a, atom_b, l: OrbitalRecipe }` (still `cc_system`'s `OrbitalRecipe`),
+  `is_homonuclear`; aliases `SpinSTot`, `SpinITot`, `SpinFTot`; `homo_nuclear_symmetry(S, I, l)`.
+- `Atom { A, B }` with private reduced elements of one atom's spin in a coupled pair / in `F`
+  (`red_spin_in_pair`, `red_s_in_f`, `red_i_in_f`), shared by all coupled representations.
+- `DiatomStructure` (trait) — `push`, `projection`, `l` (block key), `hifi(Atom)`,
+  `zeeman_e(Atom)`, `zeeman_n(Atom)`.
+- `AtomPair<A: AtomStructure> { atom_a, atom_b, l }` (delegates; `atom(Atom)`), aliases
+  `UncoupledDiatom`, `CoupledFDiatom`; `CoupledSIDiatom { s_tot, i_tot, l }` (+
+  `spin_projector(S)`, `second_order_so()`), `CoupledFTotDiatom { f_tot, l }`, `CoupledDiatom
+  { fl_tot }` (all `m_l` always); the last three have `allowed_for_identical_atoms(labels)`.
+- Tests: states, identical-atom counts, equal spectra of all five (8.7e-15 relative), and
+  `previous_operators` — matrices equal to `diatom_operators` ones (≤ 1e-15; goes with the old
+  API in RM-1 6f).
+
+### `src/atom_basis.rs`
+- Re-exports `AtomRecipe`, `TwiceSpin` from `atom`.
 - `UncoupledAtomBasis { s, i }` — `|s m_s>|i m_i>`; `filter(f)`.
 - `CoupledAtomBasis { f }` — `|(s i) f m_f>`; `filter(f)`.
 - `TwiceSpin` = `SpinPair<HalfU32, HalfU32>`.
@@ -37,7 +58,7 @@ elements), `unit_systems` (`Scalar`, converter, `CODATA_2022`), `cc_qol_utils` (
 - `UncoupledAtomBasis`/`CoupledAtomBasis` methods `hifi(a)`, `zeeman_e`, `zeeman_n`.
 
 ### `src/diatom_basis.rs`
-- `DiatomRecipe { atom_a, atom_b, l: OrbitalRecipe }`, `is_homonuclear`.
+- Re-exports `DiatomRecipe`, `homo_nuclear_symmetry`, spin aliases from `diatom`.
 - Bases (each pushes subspaces, has `filter`):
   - `UncoupledDiatomBasis` — `|s1 m>|i1 m>|s2 m>|i2 m>|l m_l>`.
   - `CoupledFDiatomBasis` — `|f1 m>|f2 m>|l m_l>`.
@@ -45,8 +66,7 @@ elements), `unit_systems` (`Scalar`, converter, `CODATA_2022`), `cc_qol_utils` (
   - `CoupledFTotDiatomBasis` — `|((s1 s2) S, (i1 i2) I) F M>|l m_l>`.
   - `CoupledDiatomBasis` — `|(F, l) F_l M>`; always all `m_l`; no `OrbitalBasis`, so callers
     use `OrbitalBasisElements::new`/`new_implicit`.
-- `filter_homo_nuclear_symmetry()` on the last three; `homo_nuclear_symmetry(S, I, l)`.
-- Aliases `SpinSTot`, `SpinITot`, `SpinFTot`.
+- `filter_homo_nuclear_symmetry()` on the last three.
 
 ### `src/diatom_operators.rs`
 - `SpinRotationSpec<Mask>` (`PotentialSpec`) — `−α²/r³` plus optional second-order SO curve.

@@ -251,5 +251,26 @@ Status: `todo`, `in progress`, `done (<commit>)`.
    - later: cache the block diagonalisation of the asymptotic Hamiltonian as a system output
      (energy-independent part of `Asymptote::new_angular_blocks`)
 6. Port `diatom in B field` and `rotor + atom in B field`; compare outputs with the old code in
-   `coupled_chan_rs_testing` — todo
+   `coupled_chan_rs_testing`. Decisions: each ported problem replaces the old one under its
+   name, checked against the `21883f0` CLI (a difference is either explained as an old bug,
+   recorded and fixed, or a regression); new `atomic_systems` code in new modules next to the
+   old ones, which 6f deletes; not a 1:1 port: `atomic_systems` gives bases (factor handles)
+   and coefficient-free `FactorOperator`s, testable without `cc_system`, and the problem wires
+   coefficients and curves into the graph; all diatom representations ported (as a
+   demonstration).
+   - 6a. `atomic_systems` `atom`/`diatom`: `AtomStructure`/`DiatomStructure` traits, five diatom
+     representations (`AtomPair<A>` for the uncoupled and F-coupled ones), SI projector and
+     second-order SO; matrices equal to the old ones (≤ 1e-15), spectra of all representations
+     equal (8.7e-15 relative) — done (3f14099)
+   - 6b. `diatom in B field` on the graph (curves: PEC with scalings, spin–rotation; graph
+     `pec_scaling` modifier; `PartialEq`/`GraphParameters` on inputs), CLI comparison — todo
+   - 6c. `atomic_systems` TRAM / rotor + atom on `FactorSpace`, PES maskings — todo
+   - 6d. `rotor + atom in B field` on the graph, CLI comparison (new `cmp/rotor_*` inputs) —
+     todo
+   - 6e. `single channel` on the graph `Problem` — todo
+   - 6f. remove the old API (old `cc_calculations` framework, `cc_system` `HamiltonianSpec`/
+     `System`/registry/`Parameters`, old `atomic_systems` specs and bases, unused old
+     `hilbert_space` items); move `OrbitalRecipe`/`OrbitalParity` out of `cc_system` (into
+     `atomic_systems`, so it no longer depends on `cc_system`); rename `GraphParameters` →
+     `Parameters`, `graph` modules up a level — todo
 7. Example problem: field-dressed rotors with Van Vleck terms (test of generality) — todo
