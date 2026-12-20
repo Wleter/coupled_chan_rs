@@ -4,33 +4,17 @@ use hilbert_space::space::{
     SpaceElement,
     SubspaceBasisOf,
 };
-use serde::Deserialize;
-use spin_algebra::half_integer::HalfU32;
 use spin_algebra::{
     Spin,
-    SpinPair,
     get_spin_basis,
     get_spin_pair_basis,
     get_spin_pair_magnitudes,
 };
 
-pub type TwiceSpin = SpinPair<HalfU32, HalfU32>;
-
-/// Recipe for defining atom
-/// atoms with exactly the same AtomRecipe are treated as undistinguishable.
-#[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
-#[schemars(deny_unknown_fields)]
-pub struct AtomRecipe {
-    /// atom name
-    #[schemars(length(min = 1))]
-    pub name: Box<str>,
-    /// atom electronic spin
-    #[schemars(with = "crate::HalfU32Scheme")]
-    pub s: HalfU32,
-    /// atom nuclear spin
-    #[schemars(with = "crate::HalfU32Scheme")]
-    pub i: HalfU32,
-}
+pub use crate::atom::{
+    AtomRecipe,
+    TwiceSpin,
+};
 
 #[derive(Debug, Clone, Copy)]
 /// Atom basis in uncoupled spin representation, containing identifiers to |s m_s>|i m_i> state

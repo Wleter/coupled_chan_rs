@@ -8,47 +8,26 @@ use hilbert_space::space::{
     SpaceElement,
     SubspaceBasisOf,
 };
-use serde::Deserialize;
 use spin_algebra::angular::Angular;
-use spin_algebra::half_integer::HalfU32;
 use spin_algebra::{
     Spin,
-    SpinMagLike,
     SpinPair,
-    SpinPairMag,
     get_spin_pair_basis,
     get_spin_pair_magnitudes,
 };
 
 use crate::atom_basis::{
-    AtomRecipe,
     CoupledAtomBasis,
     TwiceSpin,
     UncoupledAtomBasis,
 };
-
-pub type SpinSTot = SpinPairMag<HalfU32, HalfU32>;
-pub type SpinITot = SpinPairMag<HalfU32, HalfU32>;
-pub type SpinFTot = SpinPairMag<SpinSTot, SpinITot>;
-
-/// Diatom parameters data struct
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
-#[schemars(deny_unknown_fields)]
-pub struct DiatomRecipe {
-    /// internal structure of atom_a
-    pub atom_a: AtomRecipe,
-    /// internal structure of atom_b
-    pub atom_b: AtomRecipe,
-    /// angular momentum between atoms
-    #[serde(default)]
-    pub l: OrbitalRecipe,
-}
-
-impl DiatomRecipe {
-    pub fn is_homonuclear(&self) -> bool {
-        self.atom_a == self.atom_b
-    }
-}
+pub use crate::diatom::{
+    DiatomRecipe,
+    SpinFTot,
+    SpinITot,
+    SpinSTot,
+    homo_nuclear_symmetry,
+};
 
 /// Struct for storing id of
 /// |s1 m_s1>|i1 m_i1>|s2 m_s2>|i2 m_i2>|l m_l> state
@@ -249,31 +228,6 @@ impl CoupledDiatomBasis {
     }
 }
 
-pub fn homo_nuclear_symmetry<S, I>(s_tot: SpinPairMag<S, S>, i_tot: SpinPairMag<I, I>, l: u32) -> bool
-where
-    S: SpinMagLike,
-    I: SpinMagLike,
-{
-    assert_eq!(s_tot.pair.0, s_tot.pair.1, "Different spins in a homo nuclear system");
-    assert_eq!(i_tot.pair.0, i_tot.pair.1, "Different spins in a homo nuclear system");
-
-    let f = s_tot.pair.0.s() + i_tot.pair.0.s();
-    let s_max = s_tot.pair.0.s() + s_tot.pair.1.s();
-    let i_max = i_tot.pair.0.s() + i_tot.pair.1.s();
-
-    let s_tot = s_tot.s();
-    let i_tot = i_tot.s();
-    assert!(s_max >= s_tot, "combined S is larger than s1 + s2");
-    assert!(i_max >= i_tot, "combined I is larger than i1 + i2");
-
-    let symmetry = (-1i32).pow(l + (s_max + i_max - s_tot - i_tot).double_value() / 2);
-
-    match f.spin_type() {
-        spin_algebra::SpinType::Fermionic => symmetry == -1,
-        spin_algebra::SpinType::Bosonic => symmetry == 1,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use spin_algebra::{
@@ -284,6 +238,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::atom_basis::AtomRecipe;
 
     fn recipe() -> DiatomRecipe {
         DiatomRecipe {

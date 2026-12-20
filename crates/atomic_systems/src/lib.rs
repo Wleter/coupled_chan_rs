@@ -3,8 +3,10 @@ use serde::{
     Serialize,
 };
 
+pub mod atom;
 pub mod atom_basis;
 pub mod atom_operators;
+pub mod diatom;
 pub mod diatom_basis;
 pub mod diatom_operators;
 pub mod interactions;
