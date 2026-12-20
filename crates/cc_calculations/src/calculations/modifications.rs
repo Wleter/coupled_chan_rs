@@ -321,15 +321,15 @@ where
 }
 
 pub fn scalar_from_f64_inplace<Q: PhysQuantity>(out: &mut Scalar<Q>, value: f64) {
+    let unit = out.unit_name();
+    // zero needs no conversion, so it is kept in any unit (also `""`), and the unit stays for the
+    // nonzero values set later
     if value == 0.0 {
-        *out = Scalar::new(0.0, Q::default(), "");
+        *out = Scalar::new(0.0, Q::default(), unit);
         return;
     }
 
     let converter = atomic_units::units_converter();
-    // first unit encountered
-
-    let unit = out.unit_name();
     let conversion = Q::to_unit_system_logic(unit, &converter.registry, &converter.target_unit_system)
         .unwrap_or_else(|err| panic!("{err}"));
     let value_in_unit = value / conversion;

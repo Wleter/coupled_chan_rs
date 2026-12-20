@@ -7,6 +7,7 @@ use coupled_chan::cc_propagator::step_strategy::{
 };
 use coupled_chan::cc_propagator::{
     self,
+    BoundaryCondition,
     Direction,
     LogDeriv,
     Nodes,
@@ -18,19 +19,27 @@ use coupled_chan::coupling::{
     CollisionWMatrix,
     RCoupling,
 };
-use coupled_chan::multi_channel::airy::AiryLogDerivative;
+use coupled_chan::multi_channel::airy::{
+    AiryLogDerivative,
+    AiryMethod,
+};
 use coupled_chan::multi_channel::diabatic_log_derivative::{
     JohnsonLogDerivative,
+    JohnsonMethod,
     ManolopoulosLogDerivative,
+    ManolopoulosMethod,
 };
-use coupled_chan::multi_channel::quasiadiabatic_log_derivative::QuasiAdiabaticLogDerivative;
+use coupled_chan::multi_channel::quasiadiabatic_log_derivative::{
+    QuasiAdiabaticLogDerivative,
+    QuasiAdiabaticMethod,
+};
 use coupled_chan::multi_channel::{
+    LogDerivMethod,
     LogDerivativePropagator,
     Matrix,
     WMatrix,
 };
 use coupled_chan::s_matrix::SMatrix;
-use hilbert_space::faer::Col;
 use hilbert_space::faer::complex::Complex64;
 use serde::{
     Deserialize,
@@ -120,7 +129,10 @@ impl ScatteringCalcInput {
             );
         }
 
-        let boundary = self.boundary.get_boundary(&self.r_min, Direction::Outwards, w_matrix);
+        let boundary = self
+            .boundary
+            .condition()
+            .multi_channel_boundary(r_min, Direction::Outwards, w_matrix);
         let sol = self.propagator.propagate_to(&self.r_max, boundary, w_matrix);
 
         SMatrixData::new(&SMatrix::from_log_deriv(&sol, w_matrix))
@@ -160,28 +172,28 @@ pub enum CoupledChanPropagator {
     AiryLogDeriv { step: LinearRefStep },
 }
 
-impl CoupledChanPropagator {
-    pub fn get_propagator<'a, W: WMatrix<f64>>(
+impl LogDerivMethod for CoupledChanPropagator {
+    fn propagator<'a, W: WMatrix<f64>>(
         &self,
         boundary: cc_propagator::Boundary<Matrix>,
-        w_matrix: &'a W,
+        w: &'a W,
     ) -> Box<dyn LogDerivativePropagator<'a> + 'a> {
         match self {
             CoupledChanPropagator::JohnsonLogDeriv { step } => {
-                Box::new(JohnsonLogDerivative::new(w_matrix, step.get_step(), boundary))
+                JohnsonMethod { step: step.get_step() }.propagator(boundary, w)
             }
             CoupledChanPropagator::ManolopoulosLogDeriv { step } => {
-                Box::new(ManolopoulosLogDerivative::new(w_matrix, step.get_step(), boundary))
+                ManolopoulosMethod { step: step.get_step() }.propagator(boundary, w)
             }
-            CoupledChanPropagator::AiryLogDeriv { step } => {
-                Box::new(AiryLogDerivative::new(w_matrix, step.get_step(), boundary))
-            }
+            CoupledChanPropagator::AiryLogDeriv { step } => AiryMethod { step: step.get_step() }.propagator(boundary, w),
             CoupledChanPropagator::QuasiAdiabaticLogDeriv { step } => {
-                Box::new(QuasiAdiabaticLogDerivative::new(w_matrix, step.get_step(), boundary))
+                QuasiAdiabaticMethod { step: step.get_step() }.propagator(boundary, w)
             }
         }
     }
+}
 
+impl CoupledChanPropagator {
     pub fn transfer_propagator<'a, W: WMatrix<f64>>(
         &self,
         solution: Solution<LogDeriv<Matrix>>,
@@ -249,13 +261,13 @@ impl TwoSegmentPropagator {
                 if (boundary.r_start >= r_change && matches!(boundary.direction, Direction::Outwards))
                     || (r >= r_change && matches!(boundary.direction, Direction::Inwards))
                 {
-                    return lr_propagator.get_propagator(boundary, w_matrix).propagate_to(r).to_owned();
+                    return lr_propagator.propagator(boundary, w_matrix).propagate_to(r).to_owned();
                 } else if (boundary.r_start <= r_change && matches!(boundary.direction, Direction::Inwards))
                     || (r <= r_change && matches!(boundary.direction, Direction::Outwards))
                 {
-                    return self.propagator.get_propagator(boundary, w_matrix).propagate_to(r).to_owned();
+                    return self.propagator.propagator(boundary, w_matrix).propagate_to(r).to_owned();
                 } else if matches!(boundary.direction, Direction::Inwards) {
-                    let mut propagator = lr_propagator.get_propagator(boundary, w_matrix);
+                    let mut propagator = lr_propagator.propagator(boundary, w_matrix);
                     let solution = propagator.propagate_to(r_change).to_owned();
                     let nodes = propagator.nodes();
 
@@ -264,7 +276,7 @@ impl TwoSegmentPropagator {
                         .propagate_to(r)
                         .to_owned()
                 } else {
-                    let mut propagator = self.propagator.get_propagator(boundary, w_matrix);
+                    let mut propagator = self.propagator.propagator(boundary, w_matrix);
                     let solution = propagator.propagate_to(r_change).to_owned();
                     let nodes = propagator.nodes();
 
@@ -274,7 +286,7 @@ impl TwoSegmentPropagator {
                         .to_owned()
                 }
             }
-            _ => self.propagator.get_propagator(boundary, w_matrix).propagate_to(r).to_owned(),
+            _ => self.propagator.propagator(boundary, w_matrix).propagate_to(r).to_owned(),
         }
     }
 
@@ -491,53 +503,18 @@ pub enum Boundary {
 }
 
 impl Boundary {
-    pub fn get_boundary(
-        &self,
-        r_start: &Scalar<Length>,
-        direction: Direction,
-        w_matrix: &CollisionWMatrix<impl RCoupling>,
-    ) -> coupled_chan::cc_propagator::Boundary<Matrix> {
-        let converter = atomic_units::units_converter();
-        let r = converter.scalar_value(r_start);
-
-        let (value, derivative) = match &self {
-            Boundary::VanishingWkb => {
-                let mut mat = Matrix::zeros(w_matrix.size(), w_matrix.size());
-                w_matrix.value_inplace(r, &mut mat);
-                let eigen = mat
-                    .self_adjoint_eigen(hilbert_space::faer::Side::Lower)
-                    .expect("Could not diagonalize w_matrix at r_start");
-
-                let derivative = match direction {
-                    Direction::Inwards => {
-                        let diag = Col::from_iter(eigen.S().column_vector().iter().map(|x| -(-x).max(0.0).sqrt()));
-                        let diag = diag.as_diagonal();
-
-                        eigen.U() * diag * eigen.U().transpose()
-                    }
-                    Direction::Outwards => {
-                        let diag = Col::from_iter(eigen.S().column_vector().iter().map(|x| (-x).max(0.0).sqrt()));
-                        let diag = diag.as_diagonal();
-
-                        eigen.U() * diag * eigen.U().transpose()
-                    }
-                };
-
-                (w_matrix.id().to_owned(), derivative)
-            }
+    /// Returns the condition in atomic units.
+    pub fn condition(&self) -> BoundaryCondition {
+        match self {
+            Boundary::VanishingWkb => BoundaryCondition::VanishingWkb,
             Boundary::Set { value, derivative } => {
-                let value = converter.scalar_value(value);
-                let derivative = converter.scalar_value(derivative);
+                let converter = atomic_units::units_converter();
 
-                (value * w_matrix.id(), derivative * w_matrix.id())
+                BoundaryCondition::Set {
+                    value: converter.scalar_value(value),
+                    derivative: converter.scalar_value(derivative),
+                }
             }
-        };
-
-        coupled_chan::cc_propagator::Boundary {
-            r_start: r,
-            direction,
-            value,
-            derivative,
         }
     }
 }

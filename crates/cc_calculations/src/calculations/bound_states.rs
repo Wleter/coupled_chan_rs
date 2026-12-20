@@ -1,15 +1,22 @@
-use cc_math_utils::brent_root_method;
-use coupled_chan::cc_propagator::{
-    Direction,
-    WaveStorage,
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use coupled_chan::bound::{
+    self,
+    BoundRegion,
+    BoundSearch,
+    BoundSetup,
+    BoundState,
+    Mismatch,
+    NodeRange,
+    SearchMethod,
+    StateOrder,
 };
 use coupled_chan::coupling::{
     Asymptote,
     CollisionParams,
     CollisionWMatrix,
-    RCoupling,
 };
-use hilbert_space::faer;
 use serde::{
     Deserialize,
     Serialize,
@@ -60,6 +67,7 @@ impl RegionParams {
     }
 }
 
+/// The input of a bound-state calculation.
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct BoundStateCalcInput {
@@ -89,12 +97,36 @@ pub struct BoundStateCalcInput {
     #[serde(default)]
     pub get_wave_function: bool,
 
-    #[serde(default)]
-    node_monotony: NodeMonotony,
-    node_range: Option<NodeRangeTarget>,
+    #[serde(flatten)]
+    pub search: BoundSearchSettings,
+}
 
-    #[serde(default)]
-    search_method: BoundSearchMethod,
+impl BoundStateCalcInput {
+    /// Returns the matching setup: the region in atomic units, `propagator` outwards and
+    /// `propagator_in` (or `propagator`) inwards.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the radii are not finite and increasing.
+    pub fn setup(&self) -> anyhow::Result<BoundSetup<CoupledChanPropagator>> {
+        let region = bound_region([&self.r_min, &self.r_match, &self.r_max], &self.boundaries)?;
+        let inwards = self.propagator_in.as_ref().unwrap_or(&self.propagator).clone();
+
+        Ok(BoundSetup::new(region, self.propagator.clone(), inwards))
+    }
+}
+
+/// Returns the bound-state region with the radii `r_min`, `r_match`, `r_max` in atomic units and
+/// the inner and outer `boundaries`.
+///
+/// # Errors
+///
+/// Returns an error if the radii are not finite and increasing.
+pub fn bound_region(radii: [&Scalar<Length>; 3], boundaries: &(Boundary, Boundary)) -> anyhow::Result<BoundRegion> {
+    let converter = atomic_units::units_converter();
+    let [r_min, r_match, r_max] = radii.map(|r| converter.scalar_value(r));
+
+    Ok(BoundRegion::new(r_min, r_match, r_max)?.with_boundaries(boundaries.0.condition(), boundaries.1.condition()))
 }
 
 pub fn bound_states_calc_mods<P: Problem + 'static>() -> ModifyRegistry<P, BoundStateCalcInput> {
@@ -134,6 +166,36 @@ pub fn bound_states_calc_search_mods<P: Problem + 'static>() -> ModifyRegistry<P
     )])
 }
 
+/// The input settings of a bound-state search, see [`BoundSearch`].
+#[derive(Clone, Debug, Default, Deserialize, schemars::JsonSchema)]
+pub struct BoundSearchSettings {
+    #[serde(default)]
+    pub node_monotony: NodeMonotony,
+    #[serde(default)]
+    pub node_range: Option<NodeRangeTarget>,
+    #[serde(default)]
+    pub search_method: BoundSearchMethod,
+}
+
+impl BoundSearchSettings {
+    /// Returns the search for the states between the parameters `range` with these settings.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `range` is not finite or `tolerance` is not finite and positive.
+    pub fn search(&self, range: [f64; 2], tolerance: f64) -> anyhow::Result<BoundSearch> {
+        let mut search = BoundSearch::new(range, tolerance)?
+            .with_method(self.search_method.into())
+            .with_order(self.node_monotony.into());
+        if let Some(node_range) = self.node_range {
+            search = search.with_node_range(node_range.into());
+        }
+
+        Ok(search)
+    }
+}
+
+/// The order of the located states, see [`StateOrder`].
 #[derive(Debug, Default, Clone, Copy, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub enum NodeMonotony {
@@ -142,6 +204,16 @@ pub enum NodeMonotony {
     Increasing,
 }
 
+impl From<NodeMonotony> for StateOrder {
+    fn from(value: NodeMonotony) -> Self {
+        match value {
+            NodeMonotony::Decreasing => StateOrder::Descending,
+            NodeMonotony::Increasing => StateOrder::Ascending,
+        }
+    }
+}
+
+/// The search method, see [`SearchMethod`]; `Brent` holds the iteration limit.
 #[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub enum BoundSearchMethod {
@@ -155,12 +227,32 @@ impl Default for BoundSearchMethod {
     }
 }
 
+impl From<BoundSearchMethod> for SearchMethod {
+    fn from(value: BoundSearchMethod) -> Self {
+        match value {
+            BoundSearchMethod::Brent(max_iter) => SearchMethod::Brent { max_iter },
+            BoundSearchMethod::Bisection => SearchMethod::Bisection,
+        }
+    }
+}
+
+/// The node counts searched for, see [`NodeRange`].
 #[derive(Clone, Debug, Copy, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub enum NodeRangeTarget {
     Range(u64, u64),
     BottomRange(u64),
     TopRange(u64),
+}
+
+impl From<NodeRangeTarget> for NodeRange {
+    fn from(value: NodeRangeTarget) -> Self {
+        match value {
+            NodeRangeTarget::Range(min, max) => NodeRange::Between(min, max),
+            NodeRangeTarget::BottomRange(count) => NodeRange::Lowest(count),
+            NodeRangeTarget::TopRange(count) => NodeRange::Highest(count),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -171,56 +263,22 @@ pub struct BoundStateData {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub occupations: Option<Vec<f64>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub wave_function: Option<WaveFunction>,
+    pub wave_function: Option<WaveFunctionData<Vec<f64>>>,
 }
 
+/// The serialised form of a [`bound::WaveFunction`].
 #[derive(Debug, Clone, Serialize)]
-pub struct WaveFunction {
+pub struct WaveFunctionData<T> {
     pub distances: Vec<f64>,
-    pub values: Vec<Vec<f64>>,
+    pub values: Vec<T>,
 }
 
-impl WaveFunction {
-    pub fn reverse(&mut self) {
-        self.distances.reverse();
-        self.values.reverse();
-    }
-
-    pub fn normalize(mut self) -> Self {
-        let normalization: f64 = self
-            .distances
-            .windows(2)
-            .zip(self.values.windows(2))
-            .map(|(x, f)| unsafe {
-                let f1 = f.get_unchecked(1);
-                let f0 = f.get_unchecked(0);
-                let f1_norm = f1.iter().fold(0., |acc, x| acc + x * x);
-                let f0_norm = f0.iter().fold(0., |acc, x| acc + x * x);
-
-                0.5 * (x.get_unchecked(1) - x.get_unchecked(0)) * (f1_norm + f0_norm)
-            })
-            .sum();
-
-        for v in &mut self.values {
-            for p in v {
-                *p /= normalization.sqrt()
-            }
+impl<T> From<bound::WaveFunction<T>> for WaveFunctionData<T> {
+    fn from(value: bound::WaveFunction<T>) -> Self {
+        Self {
+            distances: value.distances,
+            values: value.values,
         }
-
-        self
-    }
-
-    pub fn occupations(&self) -> Vec<f64> {
-        self.distances
-            .windows(2)
-            .zip(self.values.windows(2))
-            .fold(vec![0.; self.values[0].len()], |mut acc, (d, v)| {
-                for (i, acc) in acc.iter_mut().enumerate() {
-                    *acc += 0.5 * (d[1] - d[0]) * (v[1][i].powi(2) + v[0][i].powi(2))
-                }
-
-                acc
-            })
     }
 }
 
@@ -265,112 +323,125 @@ where
         Ok(())
     }
 
+    /// Locates the bound states lazily, one per item. If the input is invalid, the only item is the
+    /// error.
+    ///
+    /// The setup is built once from the input before the search, so a dependant that changes the
+    /// radii or the propagators (`r_min`, `r_match`, `r_max`, `step_scaling`) does not affect it.
     fn calculate(
         &self,
         modified: &mut Modified<P, BoundStateCalcInput>,
         _problem: &P,
     ) -> impl IntoIterator<Item = anyhow::Result<Self::Data>> {
-        let converter = atomic_units::units_converter();
-        let r_start = converter.scalar_value(&modified.calc_input.r_min);
-        let r_match = converter.scalar_value(&modified.calc_input.r_match);
-        let r_stop = converter.scalar_value(&modified.calc_input.r_max);
-        assert!(r_start < r_match && r_match < r_stop, "expected r_start < r_match < r_stop");
+        let get_occupations = modified.calc_input.get_occupations;
+        let get_wave_function = modified.calc_input.get_wave_function;
 
-        assert!(
-            modified.calc_input.dependant.is_compatible(),
-            "incompatible dependant fields in calc input"
-        );
-        let modifier = &self.registry.0[&modified.calc_input.dependant.min.name];
-        let p_start = (modifier.recipe)(modified.calc_input.dependant.min.value.clone());
-        let p_end = (modifier.recipe)(modified.calc_input.dependant.max.value.clone());
-        let p_start_f64 = modify_to_f64(&*p_start);
-        let p_end_f64 = modify_to_f64(&*p_end);
-
-        p_start.modify(modified);
-        let w_matrix = self.get_w_matrix(modified.system, modified.calc_input);
-        let mut lower_mismatch = bound_mismatch(&w_matrix, modified.calc_input, p_start_f64);
-
-        p_end.modify(modified);
-        let w_matrix = self.get_w_matrix(modified.system, modified.calc_input);
-        let mut upper_mismatch = bound_mismatch(&w_matrix, modified.calc_input, p_end_f64);
-
-        if lower_mismatch.nodes > upper_mismatch.nodes {
-            std::mem::swap(&mut lower_mismatch, &mut upper_mismatch)
-        }
-
-        let mut upper_node = upper_mismatch.nodes;
-        let mut lower_node = lower_mismatch.nodes;
-
-        if let Some(nodes_range) = modified.calc_input.node_range {
-            match nodes_range {
-                NodeRangeTarget::Range(a, b) => {
-                    lower_node = lower_node.max(a);
-                    upper_node = upper_node.min(b + 1);
-                }
-                NodeRangeTarget::BottomRange(a) => upper_node = upper_node.min(lower_node + a),
-                NodeRangeTarget::TopRange(a) => lower_node = lower_node.max(upper_node.saturating_sub(a)),
-            }
-        }
-        let states_no = (upper_node - lower_node) as usize;
-
-        let mut lower_bounds = vec![None; states_no];
-        let mut upper_bounds = vec![None; states_no];
-        // if no nodes found skip this part
-        if !lower_bounds.is_empty() {
-            lower_bounds[0] = Some(lower_mismatch);
-            upper_bounds[states_no - 1] = Some(upper_mismatch);
-        }
-
-        let nodes: Vec<u64> = match modified.calc_input.node_monotony {
-            NodeMonotony::Increasing => (lower_node..upper_node).collect(),
-            NodeMonotony::Decreasing => (lower_node..upper_node).rev().collect(),
-        };
-
-        let mut p_mod = p_start;
-        nodes.into_iter().map(move |target_node| {
-            let p = match modified.calc_input.search_method {
-                BoundSearchMethod::Brent(max_iter) => self.brent_search(
+        let search = dependant_search(&self.registry, &modified.calc_input.dependant, &modified.calc_input.search);
+        let prepared = modified.calc_input.setup().and_then(|setup| {
+            let (search, p_mod) = search?;
+            Ok((
+                search,
+                Evaluator {
+                    calc: self,
                     modified,
-                    &mut lower_bounds,
-                    &mut upper_bounds,
-                    lower_node,
-                    target_node,
-                    max_iter,
-                ),
-                BoundSearchMethod::Bisection => {
-                    Ok(self.bisection_search(modified, &mut lower_bounds, &mut upper_bounds, lower_node, target_node))
-                }
-            };
+                    p_mod,
+                    setup,
+                },
+            ))
+        });
 
-            p.map(|p| {
+        locate_states(
+            prepared,
+            |evaluator, p| {
+                let w_matrix = evaluator.w_matrix(p);
+                evaluator.setup.mismatch(&w_matrix)
+            },
+            move |evaluator, state| {
                 let mut occupations = None;
                 let mut wave_function = None;
 
-                if modified.calc_input.get_occupations || modified.calc_input.get_wave_function {
-                    modify_from_f64(&mut *p_mod, p);
-                    p_mod.modify(modified);
-                    let w_matrix = self.get_w_matrix(modified.system, modified.calc_input);
+                if get_occupations || get_wave_function {
+                    let w_matrix = evaluator.w_matrix(state.parameter);
+                    let wave = evaluator.setup.wave_function(&w_matrix, state.nodes).ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "no matching eigenvalue for the state with {} nodes at {}",
+                            state.nodes,
+                            state.parameter
+                        )
+                    })?;
 
-                    let wave = bound_wave(&w_matrix, modified.calc_input, target_node);
-
-                    if modified.calc_input.get_occupations {
+                    if get_occupations {
                         occupations = Some(wave.occupations())
                     }
-                    if modified.calc_input.get_wave_function {
-                        wave_function = Some(wave)
+                    if get_wave_function {
+                        wave_function = Some(wave.into())
                     }
                 }
 
-                BoundStateData {
-                    nodes: target_node,
-                    parameter: p,
+                Ok(BoundStateData {
+                    nodes: state.nodes,
+                    parameter: state.parameter,
 
                     occupations,
                     wave_function,
-                }
-            })
-        })
+                })
+            },
+        )
     }
+}
+
+/// Returns the search over the range of the `dependant` parameter, to within its `|err|`, and the
+/// modification setting it.
+///
+/// # Errors
+///
+/// Returns an error if the dependant fields name different parameters, the parameter is not in
+/// `registry`, or the search settings are invalid (see [`BoundSearchSettings::search`]).
+pub fn dependant_search<P: Problem, C>(
+    registry: &ModifyRegistry<P, C>,
+    dependant: &RegionParams,
+    settings: &BoundSearchSettings,
+) -> anyhow::Result<(BoundSearch, Box<dyn ModifyParam<P = P, C = C>>)> {
+    anyhow::ensure!(dependant.is_compatible(), "incompatible dependant fields in calc input");
+    let modifier = registry
+        .0
+        .get(&dependant.err.name)
+        .ok_or_else(|| anyhow::anyhow!("unknown dependant {}", dependant.err.name))?;
+
+    let range = [&dependant.min, &dependant.max].map(|bound| modify_to_f64(&*(modifier.recipe)(bound.value.clone())));
+    let p_mod = (modifier.recipe)(dependant.err.value.clone());
+    let tolerance = modify_to_f64(&*p_mod).abs();
+
+    Ok((settings.search(range, tolerance)?, p_mod))
+}
+
+/// Returns the iterator locating the states of a search, with `mismatch(context, p)` the matching
+/// result at the parameter `p` and `data(context, state)` the output for a located state.
+///
+/// Both closures share `context` (typically the modified problem, which they set to the
+/// parameter), one at a time. If `prepared` is an error, it is the only item.
+pub fn locate_states<S, M, D>(
+    prepared: anyhow::Result<(BoundSearch, S)>,
+    mut mismatch: impl FnMut(&mut S, f64) -> M,
+    mut data: impl FnMut(&mut S, BoundState) -> anyhow::Result<D>,
+) -> impl Iterator<Item = anyhow::Result<D>>
+where
+    M: Mismatch,
+{
+    let (error, states) = match prepared {
+        Ok((search, context)) => {
+            let context = Rc::new(RefCell::new(context));
+            let states = {
+                let context = Rc::clone(&context);
+                search.find(move |p| mismatch(&mut context.borrow_mut(), p))
+            };
+
+            (None, Some(states.map(move |state| data(&mut context.borrow_mut(), state?))))
+        }
+        Err(error) => (Some(error), None),
+    };
+
+    error.map(Err).into_iter().chain(states.into_iter().flatten())
 }
 
 impl<P> BoundStateCalc<P>
@@ -390,332 +461,24 @@ where
 
         CollisionWMatrix::new(system.coupling(), asymptote)
     }
-
-    fn brent_search(
-        &self,
-        modified: &mut Modified<P, BoundStateCalcInput>,
-        lower_bounds: &mut [Option<BoundMismatch>],
-        upper_bounds: &mut [Option<BoundMismatch>],
-        min_nodes: u64,
-        target_nodes: u64,
-        max_iter: u32,
-    ) -> anyhow::Result<f64> {
-        let n = lower_bounds.len();
-        let node_index = (target_nodes - min_nodes) as usize;
-        let modifier = &self.registry.0[&modified.calc_input.dependant.err.name];
-        let mut p_mod = (modifier.recipe)(modified.calc_input.dependant.err.value.clone());
-        let p_err = modify_to_f64(&*p_mod);
-
-        let mut lower_bound = lower_bounds
-            .iter()
-            .take(node_index + 1)
-            .rfind(|&x| x.is_some())
-            .unwrap()
-            .as_ref()
-            .unwrap()
-            .clone();
-
-        let mut upper_bound = upper_bounds
-            .iter()
-            .skip(node_index)
-            .find(|&x| x.is_some())
-            .unwrap()
-            .as_ref()
-            .unwrap()
-            .clone();
-
-        let index = lower_bound.nodes_match as i64 + target_nodes as i64 - lower_bound.nodes as i64;
-        let mut lower_eigenvalue = if index >= 0 {
-            lower_bound
-                .matching_eigenvalues
-                .get(index as usize)
-                .copied()
-                .filter(|x| *x > 0.0)
-        } else {
-            None
-        };
-
-        let index = upper_bound.nodes_match as i64 + target_nodes as i64 - upper_bound.nodes as i64;
-        let mut upper_eigenvalue = if index >= 0 {
-            upper_bound
-                .matching_eigenvalues
-                .get(index as usize)
-                .copied()
-                .filter(|x| *x < 0.0)
-        } else {
-            None
-        };
-
-        let monotony = upper_bound.parameter > lower_bound.parameter;
-
-        while upper_bound.nodes != target_nodes + 1
-            || lower_bound.nodes != target_nodes
-            || lower_eigenvalue.is_none()
-            || upper_eigenvalue.is_none()
-        {
-            let p_mid = (upper_bound.parameter + lower_bound.parameter) / 2.;
-
-            if (upper_bound.parameter - lower_bound.parameter).abs() < p_err.abs() {
-                return Ok(p_mid);
-            }
-
-            modify_from_f64(&mut *p_mod, p_mid);
-            p_mod.modify(modified);
-            let w_matrix = self.get_w_matrix(modified.system, modified.calc_input);
-            let mid_mismatch = bound_mismatch(&w_matrix, modified.calc_input, p_mid);
-
-            if mid_mismatch.nodes <= min_nodes
-                && ((lower_bounds[0].as_ref().unwrap().parameter < mid_mismatch.parameter) ^ !monotony)
-            {
-                lower_bounds[0] = Some(mid_mismatch.clone())
-            } else if mid_mismatch.nodes >= min_nodes + n as u64
-                && ((upper_bounds[n - 1].as_ref().unwrap().parameter > mid_mismatch.parameter) ^ !monotony)
-            {
-                upper_bounds[n - 1] = Some(mid_mismatch.clone())
-            } else {
-                let index = (mid_mismatch.nodes - min_nodes) as usize;
-                if let Some(lower) = &mut lower_bounds[index]
-                    && ((lower.parameter < mid_mismatch.parameter) ^ !monotony)
-                {
-                    *lower = mid_mismatch.clone()
-                } else if lower_bounds[index].is_none() {
-                    lower_bounds[index] = Some(mid_mismatch.clone())
-                }
-
-                if let Some(upper) = &mut upper_bounds[index - 1]
-                    && ((upper.parameter > mid_mismatch.parameter) ^ !monotony)
-                {
-                    *upper = mid_mismatch.clone()
-                } else if upper_bounds[index - 1].is_none() {
-                    upper_bounds[index - 1] = Some(mid_mismatch.clone())
-                }
-            }
-
-            if mid_mismatch.nodes <= target_nodes {
-                lower_bound = mid_mismatch;
-
-                let index = lower_bound.nodes_match as i64 + target_nodes as i64 - lower_bound.nodes as i64;
-                lower_eigenvalue = if index >= 0 {
-                    lower_bound
-                        .matching_eigenvalues
-                        .get(index as usize)
-                        .copied()
-                        .filter(|x| *x > 0.0)
-                } else {
-                    None
-                };
-            } else {
-                upper_bound = mid_mismatch;
-
-                let index = upper_bound.nodes_match as i64 + target_nodes as i64 - upper_bound.nodes as i64;
-                upper_eigenvalue = if index >= 0 {
-                    upper_bound
-                        .matching_eigenvalues
-                        .get(index as usize)
-                        .copied()
-                        .filter(|x| *x < 0.0)
-                } else {
-                    None
-                };
-            }
-        }
-
-        Ok(brent_root_method(
-            [lower_bound.parameter, lower_eigenvalue.unwrap()],
-            [upper_bound.parameter, upper_eigenvalue.unwrap()],
-            |x| {
-                modify_from_f64(&mut *p_mod, x);
-                p_mod.modify(modified);
-                let w_matrix = self.get_w_matrix(modified.system, modified.calc_input);
-                let mismatch = bound_mismatch(&w_matrix, modified.calc_input, x);
-
-                let index = (mismatch.nodes_match + target_nodes - mismatch.nodes) as usize;
-                mismatch.matching_eigenvalues[index]
-            },
-            p_err,
-            max_iter,
-        )?)
-    }
-
-    fn bisection_search(
-        &self,
-        modified: &mut Modified<P, BoundStateCalcInput>,
-        lower_bounds: &mut [Option<BoundMismatch>],
-        upper_bounds: &mut [Option<BoundMismatch>],
-        min_nodes: u64,
-        target_nodes: u64,
-    ) -> f64 {
-        let n = lower_bounds.len();
-        let node_index = (target_nodes - min_nodes) as usize;
-        let modifier = &self.registry.0[&modified.calc_input.dependant.err.name];
-        let mut p_mod = (modifier.recipe)(modified.calc_input.dependant.err.value.clone());
-        let p_err = modify_to_f64(&*p_mod);
-
-        let mut lower_bound = lower_bounds
-            .iter()
-            .take(node_index + 1)
-            .rfind(|&x| x.is_some())
-            .unwrap()
-            .as_ref()
-            .unwrap()
-            .clone();
-
-        let mut upper_bound = upper_bounds
-            .iter()
-            .skip(node_index)
-            .find(|&x| x.is_some())
-            .unwrap()
-            .as_ref()
-            .unwrap()
-            .clone();
-
-        let monotony = upper_bound.parameter > lower_bound.parameter;
-        while (upper_bound.parameter - lower_bound.parameter).abs() > p_err {
-            let field_mid = (upper_bound.parameter + lower_bound.parameter) / 2.;
-
-            modify_from_f64(&mut *p_mod, field_mid);
-            p_mod.modify(modified);
-            let w_matrix = self.get_w_matrix(modified.system, modified.calc_input);
-            let mid_mismatch = bound_mismatch(&w_matrix, modified.calc_input, field_mid);
-
-            if mid_mismatch.nodes <= min_nodes
-                && ((lower_bounds[0].as_ref().unwrap().parameter < mid_mismatch.parameter) ^ !monotony)
-            {
-                lower_bounds[0] = Some(mid_mismatch.clone())
-            } else if mid_mismatch.nodes >= min_nodes + n as u64
-                && ((upper_bounds[n - 1].as_ref().unwrap().parameter > mid_mismatch.parameter) ^ !monotony)
-            {
-                upper_bounds[n - 1] = Some(mid_mismatch.clone())
-            } else {
-                let index = (mid_mismatch.nodes - min_nodes) as usize;
-                if let Some(lower) = &mut lower_bounds[index]
-                    && ((lower.parameter < mid_mismatch.parameter) ^ !monotony)
-                {
-                    *lower = mid_mismatch.clone()
-                } else if lower_bounds[index].is_none() {
-                    lower_bounds[index] = Some(mid_mismatch.clone())
-                }
-
-                if let Some(upper) = &mut upper_bounds[index - 1]
-                    && ((upper.parameter > mid_mismatch.parameter) ^ !monotony)
-                {
-                    *upper = mid_mismatch.clone()
-                } else if upper_bounds[index - 1].is_none() {
-                    upper_bounds[index - 1] = Some(mid_mismatch.clone())
-                }
-            }
-
-            if mid_mismatch.nodes > target_nodes {
-                upper_bound = mid_mismatch;
-            } else {
-                lower_bound = mid_mismatch;
-            }
-        }
-
-        (upper_bound.parameter + lower_bound.parameter) / 2.
-    }
 }
 
-#[derive(Clone, Debug)]
-pub struct BoundMismatch {
-    parameter: f64,
-    nodes: u64,
-    nodes_match: u64,
-    matching_eigenvalues: Vec<f64>,
+/// The context of [`BoundStateCalc::calculate`]: sets the dependant and builds `W` for it.
+struct Evaluator<'c, 'm, 'a, P: Problem> {
+    calc: &'c BoundStateCalc<P>,
+    modified: &'m mut Modified<'a, P, BoundStateCalcInput>,
+    p_mod: Box<dyn ModifyParam<P = P, C = BoundStateCalcInput>>,
+    setup: BoundSetup<CoupledChanPropagator>,
 }
 
-pub fn bound_mismatch(
-    w_matrix: &CollisionWMatrix<impl RCoupling>,
-    input: &BoundStateCalcInput,
-    parameter: f64,
-) -> BoundMismatch {
-    let boundary_out = input.boundaries.0.get_boundary(&input.r_min, Direction::Outwards, w_matrix);
-    let boundary_in = input.boundaries.1.get_boundary(&input.r_max, Direction::Inwards, w_matrix);
+impl<P: Problem> Evaluator<'_, '_, '_, P> {
+    /// Returns `W` with the dependant set to `parameter`.
+    fn w_matrix(&mut self, parameter: f64) -> CollisionWMatrix<Coupling> {
+        modify_from_f64(&mut *self.p_mod, parameter);
+        self.p_mod.modify(self.modified);
 
-    let converter = atomic_units::units_converter();
-    let r_match = converter.scalar_value(&input.r_match);
-
-    let mut propagator_in = if let Some(prop_in) = &input.propagator_in {
-        prop_in.get_propagator(boundary_in, w_matrix)
-    } else {
-        input.propagator.get_propagator(boundary_in, w_matrix)
-    };
-
-    let sol_in = propagator_in.propagate_to(r_match);
-
-    let mut propagator_out = input.propagator.get_propagator(boundary_out, w_matrix);
-    let sol_out = propagator_out.propagate_to(r_match);
-
-    let matching_matrix = &sol_out.sol.0 - &sol_in.sol.0;
-    let nodes = propagator_in.nodes().0 + propagator_out.nodes().0;
-
-    let eigenvalues = matching_matrix
-        .self_adjoint_eigenvalues(faer::Side::Lower)
-        .expect("could not diagonalize matching matrix");
-
-    let nodes_match = eigenvalues.iter().fold(0, |acc, &x| if x < 0. { acc + 1 } else { acc });
-    let nodes = nodes + nodes_match;
-
-    BoundMismatch {
-        parameter,
-        nodes,
-        nodes_match,
-        matching_eigenvalues: eigenvalues,
+        self.calc.get_w_matrix(self.modified.system, self.modified.calc_input)
     }
-}
-
-fn bound_wave(w_matrix: &CollisionWMatrix<impl RCoupling>, input: &BoundStateCalcInput, target_nodes: u64) -> WaveFunction {
-    let boundary_out = input.boundaries.0.get_boundary(&input.r_min, Direction::Outwards, w_matrix);
-    let boundary_in = input.boundaries.1.get_boundary(&input.r_max, Direction::Inwards, w_matrix);
-
-    let converter = atomic_units::units_converter();
-    let r_match = converter.scalar_value(&input.r_match);
-
-    let mut storage_in = WaveStorage::default();
-    let mut propagator_in = if let Some(prop_in) = &input.propagator_in {
-        prop_in.get_propagator(boundary_in, w_matrix)
-    } else {
-        input.propagator.get_propagator(boundary_in, w_matrix)
-    };
-
-    propagator_in.insert_watcher(&mut storage_in);
-    let sol_in = propagator_in.propagate_to(r_match);
-
-    let mut storage_out = WaveStorage::default();
-    let mut propagator_out = input.propagator.get_propagator(boundary_out, w_matrix);
-    propagator_out.insert_watcher(&mut storage_out);
-    let sol_out = propagator_out.propagate_to(r_match);
-
-    let matching_matrix = &sol_out.sol.0 - &sol_in.sol.0;
-    let nodes = propagator_in.nodes().0 + propagator_out.nodes().0;
-
-    let eigen = matching_matrix
-        .self_adjoint_eigen(faer::Side::Lower)
-        .expect("could not diagonalize matching matrix");
-
-    let init_wave = eigen.U().col((target_nodes - nodes) as usize).to_owned();
-
-    drop(propagator_in);
-    drop(propagator_out);
-
-    let wave_in = storage_in.reconstruct(init_wave.as_ref(), true);
-    let wave_in = WaveFunction {
-        distances: wave_in.0,
-        values: wave_in.1,
-    };
-
-    let wave_out = storage_out.reconstruct(init_wave.as_ref(), true);
-    let mut wave_out = WaveFunction {
-        distances: wave_out.0,
-        values: wave_out.1,
-    };
-
-    // both halves start at r_match with the same value, keep it once
-    wave_out.reverse();
-    wave_out.distances.extend(wave_in.distances.into_iter().skip(1));
-    wave_out.values.extend(wave_in.values.into_iter().skip(1));
-
-    wave_out.normalize()
 }
 
 pub fn modify_from_f64<P: Problem, C>(modify: &mut dyn ModifyParam<P = P, C = C>, value: f64) {
