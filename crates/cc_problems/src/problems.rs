@@ -1,3 +1,4 @@
+pub mod common;
 pub mod diatom_in_b_field;
 pub mod rotor_atom_in_b_field;
 pub mod single_chan;
@@ -20,7 +21,7 @@ use crate::problems::single_chan::SingleChanProblem;
 pub fn available_problems() -> AvailableProblems {
     let mut problems = AvailableProblems::default();
     problems.insert(GraphProblem(DiatomInBFieldProblem::new()));
-    problems.insert(RotorAtomInBFieldProblem::new());
+    problems.insert(GraphProblem(RotorAtomInBFieldProblem::new()));
     problems.insert(SingleChanProblem::new());
 
     problems

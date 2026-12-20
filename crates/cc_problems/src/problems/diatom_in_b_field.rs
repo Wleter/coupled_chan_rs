@@ -5,7 +5,6 @@
 //! a fixed total projection and parity of `l`, and of the exchange symmetry of identical atoms
 //! for a homonuclear recipe; blocked by `l`.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use anyhow::{
@@ -31,27 +30,14 @@ use atomic_systems::interactions::{
     Interactions,
     SpinConfiguration,
 };
-use cc_calculations::calculations::bound_states::BoundStateCalcInput;
 use cc_calculations::graph::{
-    AdiabatsCalc,
-    BoundStatesCalc,
     Calculations,
-    DependenceCalc,
-    EnergyLevelsCalc,
-    HamiltonianTermsCalc,
     Inputs,
     ModifierRecipe,
     ModifierRegistry,
     Problem,
     ProblemInputs,
-    ResonancesCalc,
-    ScatteringCalc,
-    adiabats_mods,
-    bound_states_mods,
-    bound_states_search_mods,
-    hamiltonian_terms_mods,
     pec_scaling_recipe,
-    scattering_mods,
 };
 use cc_system::graph::{
     Channels,
@@ -68,8 +54,6 @@ use cc_system::orbital_basis::{
     OrbitalParity,
     OrbitalRecipe,
 };
-use coupled_chan::coupling::AngularBlocks;
-use hilbert_space::factor_operator::FactorOperator;
 use hilbert_space::factor_space::{
     Basis,
     FactorSpace,
@@ -83,14 +67,18 @@ use spin_algebra::{
     SpinMagLike,
     get_spin_pair_magnitudes,
 };
-use unit_systems::atomic_units;
+use unit_systems::quantities::Scalar;
 use unit_systems::quantities::phys_quantities::{
     MagneticField,
     Mass,
 };
-use unit_systems::quantities::{
-    PhysQuantity,
-    Scalar,
+
+use crate::problems::common::{
+    FieldProblem,
+    Structure,
+    au_node,
+    field_calculations,
+    register_atom,
 };
 
 /// The basis recipe: the atoms, the orbital angular momenta and the selected states.
@@ -135,30 +123,32 @@ pub struct DiatomInBFieldParams {
 
 type DiatomInputs = ProblemInputs<DiatomInBFieldProblem>;
 
-/// The modifier of the orbital recipe, `l`.
-pub fn diatom_in_b_field_basis_mods<C: 'static>() -> ModifierRegistry<DiatomInputs, C> {
-    ModifierRegistry::new().with(
-        "l",
-        ModifierRecipe::update_input(
-            |i: &DiatomInputs| i.basis.recipe,
-            |recipe: &mut DiatomRecipe, l: &OrbitalRecipe| recipe.l = *l,
-        ),
-    )
-}
-
-/// The modifiers of the parameters: `magnetic_field`, `red_mass` and `pec_scaling`.
-pub fn diatom_in_b_field_params_mods<C: 'static>() -> ModifierRegistry<DiatomInputs, C> {
-    ModifierRegistry::new()
-        .with("magnetic_field", magnetic_field())
-        .with("red_mass", ModifierRecipe::set_input(|i: &DiatomInputs| i.params.red_mass))
-        .with(
-            "pec_scaling",
-            pec_scaling_recipe(|i: &DiatomInputs| (i.params.pecs, i.params.scalings)),
+/// Basis modifier `l` (the orbital recipe); parameter modifiers `magnetic_field`, `red_mass` and
+/// `pec_scaling`.
+impl FieldProblem for DiatomInBFieldProblem {
+    fn basis_mods<C: 'static>() -> ModifierRegistry<DiatomInputs, C> {
+        ModifierRegistry::new().with(
+            "l",
+            ModifierRecipe::update_input(
+                |i: &DiatomInputs| i.basis.recipe,
+                |recipe: &mut DiatomRecipe, l: &OrbitalRecipe| recipe.l = *l,
+            ),
         )
-}
+    }
 
-fn magnetic_field<C: 'static>() -> ModifierRecipe<DiatomInputs, C> {
-    ModifierRecipe::set_input(|i: &DiatomInputs| i.params.b_field)
+    fn params_mods<C: 'static>() -> ModifierRegistry<DiatomInputs, C> {
+        ModifierRegistry::new()
+            .with("magnetic_field", Self::magnetic_field())
+            .with("red_mass", ModifierRecipe::set_input(|i: &DiatomInputs| i.params.red_mass))
+            .with(
+                "pec_scaling",
+                pec_scaling_recipe(|i: &DiatomInputs| (i.params.pecs, i.params.scalings)),
+            )
+    }
+
+    fn magnetic_field<C: 'static>() -> ModifierRecipe<DiatomInputs, C> {
+        ModifierRecipe::set_input(|i: &DiatomInputs| i.params.b_field)
+    }
 }
 
 pub struct DiatomInBFieldProblem {
@@ -173,54 +163,9 @@ impl Default for DiatomInBFieldProblem {
 
 impl DiatomInBFieldProblem {
     pub fn new() -> Self {
-        let search = || diatom_in_b_field_params_mods().extend(bound_states_search_mods());
-        let bound_states = BoundStatesCalc::new(search());
-        let resonances = ResonancesCalc::new(BoundStatesCalc::new(search()));
-
-        let calculations: Calculations<Self> = BTreeMap::from([
-            (
-                "hamiltonian terms".into(),
-                Box::new(DependenceCalc::new(HamiltonianTermsCalc, hamiltonian_terms_mods())) as _,
-            ),
-            (
-                "levels scan".into(),
-                Box::new(DependenceCalc::new(
-                    EnergyLevelsCalc,
-                    ModifierRegistry::new().with("magnetic_field", magnetic_field()),
-                )) as _,
-            ),
-            (
-                "adiabats scan".into(),
-                Box::new(DependenceCalc::new(AdiabatsCalc, adiabats_mods())) as _,
-            ),
-            (
-                "scattering scan".into(),
-                Box::new(DependenceCalc::new(
-                    ScatteringCalc,
-                    diatom_in_b_field_basis_mods()
-                        .extend(diatom_in_b_field_params_mods())
-                        .extend(scattering_mods()),
-                )) as _,
-            ),
-            (
-                "bound states scan".into(),
-                Box::new(DependenceCalc::new(
-                    bound_states,
-                    diatom_in_b_field_basis_mods::<BoundStateCalcInput>()
-                        .extend(diatom_in_b_field_params_mods())
-                        .extend(bound_states_mods()),
-                )) as _,
-            ),
-            (
-                "resonances scan".into(),
-                Box::new(DependenceCalc::new(
-                    resonances,
-                    diatom_in_b_field_basis_mods().extend(diatom_in_b_field_params_mods()),
-                )) as _,
-            ),
-        ]);
-
-        Self { calculations }
+        Self {
+            calculations: field_calculations(),
+        }
     }
 }
 
@@ -232,55 +177,22 @@ fn total_spins(recipe: &DiatomRecipe) -> Vec<HalfU32> {
         .collect()
 }
 
-/// Returns the value of `scalar` in atomic units.
-fn au<Q: PhysQuantity>(scalar: &Scalar<Q>) -> f64 {
-    atomic_units::units_converter().scalar_value(scalar)
-}
-
-/// The space of the diatom and the handles of its factors.
-type Structure = (Arc<FactorSpace>, CoupledSIDiatom);
-
-/// Returns the node of the angular blocks of the operator `operator` of the diatom in `basis`.
-fn blocks(
-    graph: &mut GraphBuilder,
-    structure: Node<Structure>,
-    basis: Node<Basis<u32>>,
-    channels: Node<Channels>,
-    operator: impl Fn(&CoupledSIDiatom) -> FactorOperator + Send + Sync + 'static,
-) -> Node<AngularBlocks> {
-    graph.derived_no_eq(move |cx| {
-        let (_, diatom) = &*cx.get(structure);
-        let blocks = operator(diatom).assemble_blocks(&cx.get(basis));
-
-        cx.get(channels).angular_blocks(blocks)
-    })
-}
-
 /// Registers the hyperfine and Zeeman terms of `atom`, named `{prefix}.hifi`,
 /// `{prefix}.zeeman_e` and `{prefix}.zeeman_n`.
-fn register_atom(
+fn register_diatom_atom(
     builder: &mut SystemBuilder<DiatomInputs>,
-    (structure, basis): (Node<Structure>, Node<Basis<u32>>),
+    nodes: (Node<Structure<CoupledSIDiatom>>, Node<Basis<u32>>),
     atom: Atom,
     prefix: &str,
-    params: AtomParamsInputs,
-    b_field: Input<Scalar<MagneticField>>,
+    params: (AtomParamsInputs, Input<Scalar<MagneticField>>),
 ) {
-    let channels = builder.channels();
-    let graph = builder.graph();
+    let operators = (
+        move |d: &CoupledSIDiatom| d.hifi(atom),
+        move |d: &CoupledSIDiatom| d.zeeman_e(atom),
+        move |d: &CoupledSIDiatom| d.zeeman_n(atom),
+    );
 
-    let AtomParamsInputs { a_hifi, g_e, g_n } = params;
-    let hifi_factor = derived!(graph, |a_hifi| au(&a_hifi));
-    let zeeman_e_factor = derived!(graph, |b_field, g_e| au(&b_field) * au(&g_e));
-    let zeeman_n_factor = derived!(graph, |b_field, g_n| au(&b_field) * au(&g_n));
-
-    let hifi = blocks(graph, structure, basis, channels, move |d| d.hifi(atom));
-    let zeeman_e = blocks(graph, structure, basis, channels, move |d| d.zeeman_e(atom));
-    let zeeman_n = blocks(graph, structure, basis, channels, move |d| d.zeeman_n(atom));
-
-    builder.asymptotic_term(&format!("{prefix}.hifi"), hifi_factor, hifi);
-    builder.asymptotic_term(&format!("{prefix}.zeeman_e"), zeeman_e_factor, zeeman_e);
-    builder.asymptotic_term(&format!("{prefix}.zeeman_n"), zeeman_n_factor, zeeman_n);
+    register_atom(builder, nodes, prefix, params, operators);
 }
 
 impl Problem for DiatomInBFieldProblem {
@@ -323,7 +235,7 @@ impl Problem for DiatomInBFieldProblem {
                 },
         } = inputs;
 
-        let structure: Node<Structure> = derived!(graph, no_eq, |recipe| {
+        let structure: Node<Structure<CoupledSIDiatom>> = derived!(graph, no_eq, |recipe| {
             let mut space = FactorSpace::new();
             let diatom = CoupledSIDiatom::push(&mut space, &recipe);
 
@@ -343,7 +255,7 @@ impl Problem for DiatomInBFieldProblem {
             )
         });
         let channels = derived!(graph, |basis| Channels::of_basis(&basis, |&l| l));
-        let red_mass = derived!(graph, |red_mass| au(&red_mass));
+        let red_mass = au_node(&mut graph, red_mass);
 
         // potential curves of every total spin S, with the projectors on S
         let total_spins = derived!(graph, |recipe| total_spins(&recipe));
@@ -378,8 +290,8 @@ impl Problem for DiatomInBFieldProblem {
         let spin_spin = derived!(graph, no_eq, |spin_orbit| spin_spin_curve(Option::as_ref(&spin_orbit)));
 
         let mut builder = SystemBuilder::new(graph, inputs, channels, red_mass);
-        register_atom(&mut builder, (structure, basis), Atom::A, "atom_a", atom_a, b_field);
-        register_atom(&mut builder, (structure, basis), Atom::B, "atom_b", atom_b, b_field);
+        register_diatom_atom(&mut builder, (structure, basis), Atom::A, "atom_a", (atom_a, b_field));
+        register_diatom_atom(&mut builder, (structure, basis), Atom::B, "atom_b", (atom_b, b_field));
         builder.radial_terms(pec_terms);
         builder.radial_term("spin_rot_coupling", spin_spin_masking, spin_spin);
 
@@ -445,7 +357,7 @@ mod tests {
         assert_eq!(names, ["0".into(), "1".into(), "spin_rot_coupling".into()]);
         assert_eq!(system.asymptotic_terms().len(), 6);
 
-        let l_modifier = diatom_in_b_field_basis_mods::<()>()
+        let l_modifier = DiatomInBFieldProblem::basis_mods::<()>()
             .create("l", json!({ "l_max_projections": 0 }))
             .unwrap();
         l_modifier.apply(&mut system.inputs_mut(), &mut ());
