@@ -39,6 +39,27 @@ pub struct Boundary<T> {
     pub derivative: T,
 }
 
+/// The condition a propagation starts from, turned into a [`Boundary`] for a given `W` by
+/// `BoundaryCondition::single_channel_boundary`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum BoundaryCondition {
+    /// The WKB solution that decays away from the start: unit value and the derivative
+    /// `±sqrt(max(-W, 0))` (per channel, in the eigenbasis of `W`), with the sign that makes it
+    /// grow in the propagation direction. Suits starts deep in a classically forbidden region,
+    /// where errors of the start decay during propagation; in an allowed region the derivative
+    /// is zero.
+    #[default]
+    VanishingWkb,
+    /// The given value and derivative (times the unit matrix for several channels), in units of
+    /// `length^(-1/2)` and `length^(-3/2)`.
+    Set {
+        /// The value of the solution.
+        value: f64,
+        /// The radial derivative of the solution.
+        derivative: f64,
+    },
+}
+
 #[derive(Clone, Debug)]
 pub struct Solution<R> {
     pub r: f64,

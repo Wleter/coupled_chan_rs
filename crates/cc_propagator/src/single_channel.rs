@@ -1,4 +1,7 @@
 use crate::{
+    Boundary,
+    BoundaryCondition,
+    Direction,
     LogDeriv,
     Propagator,
     WaveStorage,
@@ -24,6 +27,31 @@ impl<'a, T: Propagator<LogDeriv<f64>> + WithNodeCount + WithConnectionWatcher<'a
 /// in an equation y''(x) + W(x) y(x) = 0
 pub trait WFunction {
     fn value(&self, r: f64) -> f64;
+}
+
+impl BoundaryCondition {
+    /// Returns the single-channel boundary at `r` for a propagation in `direction` through `w`.
+    pub fn single_channel_boundary(&self, r: f64, direction: Direction, w: &impl WFunction) -> Boundary<f64> {
+        let (value, derivative) = match *self {
+            BoundaryCondition::VanishingWkb => {
+                let kappa = (-w.value(r)).max(0.).sqrt();
+                let derivative = match direction {
+                    Direction::Outwards => kappa,
+                    Direction::Inwards => -kappa,
+                };
+
+                (1., derivative)
+            }
+            BoundaryCondition::Set { value, derivative } => (value, derivative),
+        };
+
+        Boundary {
+            r_start: r,
+            direction,
+            value,
+            derivative,
+        }
+    }
 }
 
 /// Returns the wavelength `2 pi / sqrt(|W|)` of a solution in a constant `W`.
@@ -682,6 +710,30 @@ mod tests {
         for (x, y, eta) in growing {
             let error = step_error(1., x, y, eta);
             assert_approx_eq!(error, 0., 1e-12, "x = {x}, y = {y}, eta = {eta}");
+        }
+    }
+
+    #[test]
+    fn test_single_channel_boundary() {
+        let vanishing = BoundaryCondition::VanishingWkb;
+        let set = BoundaryCondition::Set {
+            value: 2.,
+            derivative: 3.,
+        };
+        let cases = [
+            (vanishing, -4., Direction::Outwards, (1., 2.)),
+            (vanishing, -4., Direction::Inwards, (1., -2.)),
+            (vanishing, 4., Direction::Outwards, (1., 0.)),
+            (vanishing, 4., Direction::Inwards, (1., 0.)),
+            (set, -4., Direction::Inwards, (2., 3.)),
+        ];
+
+        for (condition, w, direction, (value, derivative)) in cases {
+            let boundary = condition.single_channel_boundary(1.5, direction, &FuncW(|_| w));
+            let case = format!("{condition:?}, w = {w}, {direction:?}");
+            assert_eq!(boundary.r_start, 1.5, "{case}");
+            assert_eq!(boundary.value, value, "{case}");
+            assert_eq!(boundary.derivative, derivative, "{case}");
         }
     }
 }
