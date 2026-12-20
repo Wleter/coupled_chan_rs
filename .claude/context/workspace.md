@@ -13,6 +13,14 @@ Edition 2024, resolver 3. Formatting requires nightly rustfmt (`cargo +nightly f
 
 Per-crate maps are `<crate>.md` in this directory.
 
+**Reusability goal.** A new problem that needs a new basis should be doable in a small separate
+project (by anyone, not only the author) that depends on the workspace crates. So everything a
+problem commonly needs — bases and operators, graph/system building helpers, calculations,
+modifier recipes — must be public and usable from outside the workspace, not hidden as
+crate-private helpers of `cc_problems`. For the same reason `coupled_chan_cli` has a library that
+exposes the CLI, so a CLI for an external problem is easy to make. Keep this in mind when deciding
+where a helper lives and what its visibility is.
+
 ## Crates
 
 | Crate | Path | Purpose |

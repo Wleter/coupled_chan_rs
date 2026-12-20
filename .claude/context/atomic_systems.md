@@ -1,4 +1,4 @@
-<!-- synced: cae597c -->
+<!-- synced: 27d8bab -->
 # atomic_systems
 
 Physics building blocks for concrete systems: serde/schema *recipes* that insert atom, diatom and
@@ -136,10 +136,13 @@ elements), `unit_systems` (`Scalar`, converter, `CODATA_2022`), `cc_qol_utils` (
 
 ### `src/interactions/pes.rs`
 - `PesInteractions` — `LegendreComponents(λ → Interactions)` or `Transition` of two PES;
-  `legendre_component(λ)` (missing λ → `Null`).
-- `PesPolarizations`, `PesPolarizationScalings` (`S → PesScalings`).
+  `components()` (ascending), `legendre_component(λ)` (missing λ → `Null`).
+- `PesPolarizations` (`components(S) -> Option`, `scaled_component(S, λ, scalings) -> Option`),
+  `PesPolarizationScalings` (`S → PesScalings`; `apply(scaling, pes)` — one or all
+  configurations; replaces a scaling of the same components or adds it); all `PartialEq`.
 - `PesScalings(Vec<PesScaling>)` — `legendre_component(λ)` multiplies all matching scalings.
-- `PesPolarizationSpec<Mask>` (`PotentialSpec`) — scaled curve for one `(S, λ)`.
+- `PesPolarizationSpec<Mask>` (`PotentialSpec`) — scaled curve for one `(S, λ)` via
+  `scaled_component`.
 - `PesPolarizationScaling` (input record) → `into_pes_scaling`.
 
 ## Conventions and invariants

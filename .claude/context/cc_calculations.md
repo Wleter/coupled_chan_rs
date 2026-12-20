@@ -1,4 +1,4 @@
-<!-- synced: 7cd7507 -->
+<!-- synced: 27d8bab -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -55,8 +55,8 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 
 ### `src/potential_scalings.rs`
 - `PecPolarizationScalingMod`, `PesPolarizationScalingMod` (`ModifyParam`) — set a PEC/PES
-  scaling for one or all spin configurations (PEC via `PecPolarizationScalings::apply`; no
-  problem uses the PEC one since RM-1 6b).
+  scaling for one or all spin configurations (via `PecPolarizationScalings::apply` /
+  `PesPolarizationScalings::apply`); unused since RM-1 6d.
 
 ### `src/calculations/dependence.rs`
 - `DependenceCalc<C: SingleCalc>` (`Calc`) — runs a `SingleCalc` once or over a `grid`,
@@ -173,9 +173,10 @@ Serde front end of `coupled_chan::bound`; the search and matching live there.
   `set_parameter(modifier, f64)`; registries `bound_states_mods` (search settings, radii,
   `step_scaling`), `bound_states_search_mods` (`energy`). Tests on the toy with `l_max = 0` in a
   box (`ψ' = 0` at both ends) against analytic levels.
-- `graph/potential_scalings.rs`: `GridValue` for `PecPolarizationScaling` (number = scaling);
-  `pec_scaling_recipe(select (curves, scalings) inputs)` — applies
-  `PecPolarizationScalings::apply`. Tested on a minimal system.
+- `graph/potential_scalings.rs`: `GridValue` for `PecPolarizationScaling` and
+  `PesPolarizationScaling` (number = scaling); `pec_scaling_recipe` / `pes_scaling_recipe`
+  (`select` gives the (curves, scalings) inputs) — apply `Pec…`/`PesPolarizationScalings::apply`.
+  Tested on a minimal system.
 - `graph/toy.rs` (`cfg(test)`): toy system (`|l m⟩`, blocked by `l`; asymptotic `rotation`,
   `mixing`; radial `well` with a constant curve; basis build counter) shared by the graph tests.
 

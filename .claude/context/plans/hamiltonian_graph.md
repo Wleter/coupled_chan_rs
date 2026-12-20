@@ -279,7 +279,20 @@ Status: `todo`, `in progress`, `done (<commit>)`.
      go to the problem's basis input as in 6b; `Rotor`, `RotorAtom`); one representation, as in
      the old code; all matrices equal to the old ones (≤ 1e-15), spectra checked analytically
    - 6d. `rotor + atom in B field` on the graph, CLI comparison (new `cmp/rotor_*` inputs) —
-     todo
+     done (27d8bab..74cd1b9):
+     - i: `atomic_systems` `PesPolarizations::{components, scaled_component}`,
+       `PesPolarizationScalings::apply` (old spec/modifier reuse them), `PesInteractions::components`
+       ascending, `PartialEq` on PES inputs; graph `pes_scaling_recipe`, tested;
+     - ii: `cc_problems::common` — `FieldProblem` trait + `field_calculations` (fixes PRB-1),
+       `operator_term`, `register_atom`, `au_node`, `zeeman_node`, `Structure`; diatom problem on
+       them (diatom CLI outputs unchanged); public for external problem crates (home: PRB-3);
+     - iii: rotor problem on the graph (`validate` fixes PRB-2), old term names and JSON.
+     CLI vs `21883f0` (`cmp/rotor_*`: both rotor nuclei, anisotropic hifi, distortion,
+     spin–rotation, λ = 0, 1, 2, isotropic triplet scaling, spin–orbit; ~120 channels): term
+     matrices identical, levels ≤ 1.2e-13 rel, adiabats ≤ 1.1e-14, scattering `Re s_length`
+     ≤ 8.2e-12 rel (Im at ~1e-13 noise), S ≤ 3.2e-14 abs; top 3 bound states: 300 G ≤ 5e-11
+     energy / 2.5e-11 occupations, 0 G ≤ 8.7e-10 / 4.8e-9 — within the old binary's own
+     run-to-run spread at 0 G (1.1e-9 / 1.6e-8, HashMap term order), so not a regression
    - 6e. `single channel` on the graph `Problem` — todo
    - 6f. remove the old API (old `cc_calculations` framework, `cc_system` `HamiltonianSpec`/
      `System`/registry/`Parameters`, old `atomic_systems` specs and bases, unused old

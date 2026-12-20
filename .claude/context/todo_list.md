@@ -34,7 +34,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - ATOM-2 **atomic_systems** — `dipole_dipole_tram_mel` wrong 3j for `N' ≠ N`
 - CALC-4 **cc_calculations** — dependence `sort_by` comparator not a total order
 - CALC-5 **cc_calculations** — integer `num_linspace` runs past `end` when `|end - start| < n - 1`
-- PRB-2 **cc_problems** — missing PES spin configuration panics on map indexing
 - CALC-13 **cc_calculations** — `refine_resonance` samples at the fitted pole; a NaN fit counts as converged
 - CALC-15 **cc_calculations** — `refine_resonance` rejects broad resonances: fixed ±50·`err` window around the bound-state crossing
 - MATH-4 **cc_math_utils** — `brent_root_method` needs > 30 iterations on a kinked root function (possible)
@@ -66,8 +65,8 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - CALC-8 **cc_calculations** — resonances dependant only for `System` changes (by design), `energy` registered needlessly
 - CALC-9 **cc_calculations** — duplicated rebuild code, `println!`
 - CALC-10 **cc_calculations** — parameter changes leak between grid points of a thread (possible)
-- PRB-1 **cc_problems** — duplicated search registries (rotor + atom) and calc constructors in the B-field problems
 - CLI-1 **coupled_chan_cli** — panicking `parse_input`, unused items
+- PRB-3 **cc_problems** — reusable graph-problem helpers live in the application crate `cc_problems::common`
 
 ## Test coverage
 
