@@ -104,150 +104,165 @@ where
         let results: Vec<anyhow::Result<BoundStateData>> =
             self.bound.calculate(&mut modified_bound, problem).into_iter().collect();
 
-        let t_max = modified.calc_input.t_max;
-        let t_min = modified.calc_input.t_min;
+        let fit = modified.calc_input.fit();
         let registry = &self.bound.registry.0[&modified.calc_input.bound_input.dependant.err.name];
         let mut p_mod = (registry.recipe)(modified.calc_input.bound_input.dependant.err.value.clone());
         let p_err = modify_to_f64(&*p_mod);
 
         results.into_iter().map(move |res| {
-            let res = res?;
-
-            let min_bound = res.parameter - 50.0 * p_err;
-            let max_bound = res.parameter + 50.0 * p_err;
-
-            let mut p1 = res.parameter;
-            let mut p2 = p1 - p_err;
-            let mut p3 = p1 + p_err;
-
-            modify_from_f64(&mut *p_mod, p1);
-            let mut modified_bound = Self::modified_bound(modified);
-            p_mod.modify(&mut modified_bound);
-            let mut modified_scattering = Self::modified_scattering(modified);
-            let mut s1 = self
-                .scattering
-                .calculate(&mut modified_scattering, problem)
-                .into_iter()
-                .next()
-                .unwrap()?
-                .s_length;
-
-            modify_from_f64(&mut *p_mod, p2);
-            let mut modified_bound = Self::modified_bound(modified);
-            p_mod.modify(&mut modified_bound);
-            let mut modified_scattering = Self::modified_scattering(modified);
-            let mut s2 = self
-                .scattering
-                .calculate(&mut modified_scattering, problem)
-                .into_iter()
-                .next()
-                .unwrap()?
-                .s_length;
-
-            modify_from_f64(&mut *p_mod, p3);
-            let mut modified_bound = Self::modified_bound(modified);
-            p_mod.modify(&mut modified_bound);
-            let mut modified_scattering = Self::modified_scattering(modified);
-            let mut s3 = self
-                .scattering
-                .calculate(&mut modified_scattering, problem)
-                .into_iter()
-                .next()
-                .unwrap()?
-                .s_length;
-
-            for _ in 0..modified.calc_input.max_iter {
-                let (a_bg, p_res, width) = get_resonance([(p1, s1), (p2, s2), (p3, s3)]);
-
-                let mut d1 = (p_res - p1) / width;
-                let mut d2 = (p_res - p2) / width;
-                let mut d3 = (p_res - p3) / width;
-
-                if d1.abs() > d2.abs() {
-                    swap(&mut d1, &mut d2);
-                    swap(&mut s1, &mut s2);
-                    swap(&mut p1, &mut p2);
-                }
-                if d2.abs() > d3.abs() {
-                    swap(&mut d2, &mut d3);
-                    swap(&mut s2, &mut s3);
-                    swap(&mut p2, &mut p3);
-                }
-                if d1.abs() > d2.abs() {
-                    swap(&mut d1, &mut d2);
-                    swap(&mut s1, &mut s2);
-                    swap(&mut p1, &mut p2);
-                }
-
-                let mut converged = true;
-                if t_max > d3.abs() || 2.0 * t_max < d3.abs() {
-                    swap(&mut d3, &mut d2);
-                    swap(&mut s3, &mut s2);
-                    swap(&mut p3, &mut p2);
-                    converged = false
-                } else if t_min > d2.abs() || 2.0 * t_min < d2.abs() || d2 * d3 > 0.0 {
-                    converged = false
-                } else if (d1 * width).abs() > modified.calc_input.eps * p_err {
-                    swap(&mut d1, &mut d2);
-                    swap(&mut s1, &mut s2);
-                    swap(&mut p1, &mut p2);
-                    converged = false
-                }
-
-                if converged {
-                    if !(min_bound..=max_bound).contains(&p_res) {
-                        eprintln!("Resonance outside of the searched region, returning threshold bound-state estimate");
-
-                        return Ok(ResonancesData::new_res(res.parameter));
-                    }
-                    if modified.calc_input.eps * p_err > width.abs() || !width.is_finite() {
-                        return Ok(ResonancesData::new_res(p_res));
-                    }
-
-                    return Ok(ResonancesData {
-                        parameter_res: p_res,
-                        a_bg: Some(a_bg),
-                        width: Some(width),
-                        decay_width: None,
-                    });
-                }
-
-                if d3.abs() < t_max {
-                    p2 = p_res + d3.signum() * 1.5 * t_max * width
-                } else if d1.abs() < t_min {
-                    p2 = p_res + d3.signum() * 1.5 * t_min * width
-                } else {
-                    p2 = p_res
-                }
-                modify_from_f64(&mut *p_mod, p2);
-                let mut modified_bound = Self::modified_bound(modified);
-                p_mod.modify(&mut modified_bound);
+            refine_resonance(fit, res?.parameter, p_err, |p| {
+                modify_from_f64(&mut *p_mod, p);
+                p_mod.modify(&mut Self::modified_bound(modified));
                 let mut modified_scattering = Self::modified_scattering(modified);
-                s2 = self
+
+                let data = (self
                     .scattering
                     .calculate(&mut modified_scattering, problem)
                     .into_iter()
-                    .next()
-                    .unwrap()?
-                    .s_length;
-            }
-            let (_, p_res, width) = get_resonance([(p1, s1), (p2, s2), (p3, s3)]);
+                    .next())
+                .expect("the scattering calculation has one result")?;
+                Ok(data.s_length)
+            })
+        })
+    }
+}
+
+/// The settings of [`refine_resonance`], from a [`ResonancesInput`].
+#[derive(Clone, Copy, Debug)]
+pub struct ResonanceFit {
+    pub t_min: f64,
+    pub t_max: f64,
+    pub eps: f64,
+    pub max_iter: usize,
+}
+
+impl ResonancesInput {
+    /// Returns the settings of the resonance refinement.
+    pub fn fit(&self) -> ResonanceFit {
+        ResonanceFit {
+            t_min: self.t_min,
+            t_max: self.t_max,
+            eps: self.eps,
+            max_iter: self.max_iter,
+        }
+    }
+}
+
+/// Returns the resonance near the bound state at the parameter `p_bound`, located to within
+/// `|p_err|`, from the scattering lengths `s_length(p)`.
+///
+/// Fits `a(p) = a_bg (1 - Δ / (p - p_res))` through the real parts at three parameters, starting
+/// at `p_bound` and `p_bound ± |p_err|`, and replaces one of them per iteration (at most
+/// `max_iter`). The fit has converged when, in units of `Δ`, the farthest point lies between
+/// `t_max` and `2 t_max` from `p_res`, the middle one between `t_min` and `2 t_min` on the other
+/// side, and the closest within `eps |p_err|` (in `p`).
+///
+/// Returns only the resonance position if the fit did not converge (with a message on standard
+/// error) or the width is below `eps |p_err|` or not finite, and `p_bound` alone if `p_res` lies
+/// more than `50 |p_err|` from it (with a message).
+pub fn refine_resonance(
+    fit: ResonanceFit,
+    p_bound: f64,
+    p_err: f64,
+    mut s_length: impl FnMut(f64) -> anyhow::Result<Complex64>,
+) -> anyhow::Result<ResonancesData> {
+    let p_err = p_err.abs();
+    let ResonanceFit {
+        t_min,
+        t_max,
+        eps,
+        max_iter,
+    } = fit;
+    let min_bound = p_bound - 50.0 * p_err;
+    let max_bound = p_bound + 50.0 * p_err;
+
+    let mut p1 = p_bound;
+    let mut p2 = p1 - p_err;
+    let mut p3 = p1 + p_err;
+    let mut s1 = s_length(p1)?;
+    let mut s2 = s_length(p2)?;
+    let mut s3 = s_length(p3)?;
+
+    for _ in 0..max_iter {
+        let (a_bg, p_res, width) = get_resonance([(p1, s1), (p2, s2), (p3, s3)]);
+
+        let mut d1 = (p_res - p1) / width;
+        let mut d2 = (p_res - p2) / width;
+        let mut d3 = (p_res - p3) / width;
+
+        if d1.abs() > d2.abs() {
+            swap(&mut d1, &mut d2);
+            swap(&mut s1, &mut s2);
+            swap(&mut p1, &mut p2);
+        }
+        if d2.abs() > d3.abs() {
+            swap(&mut d2, &mut d3);
+            swap(&mut s2, &mut s3);
+            swap(&mut p2, &mut p3);
+        }
+        if d1.abs() > d2.abs() {
+            swap(&mut d1, &mut d2);
+            swap(&mut s1, &mut s2);
+            swap(&mut p1, &mut p2);
+        }
+
+        let mut converged = true;
+        if t_max > d3.abs() || 2.0 * t_max < d3.abs() {
+            swap(&mut d3, &mut d2);
+            swap(&mut s3, &mut s2);
+            swap(&mut p3, &mut p2);
+            converged = false
+        } else if t_min > d2.abs() || 2.0 * t_min < d2.abs() || d2 * d3 > 0.0 {
+            converged = false
+        } else if (d1 * width).abs() > eps * p_err {
+            swap(&mut d1, &mut d2);
+            swap(&mut s1, &mut s2);
+            swap(&mut p1, &mut p2);
+            converged = false
+        }
+
+        if converged {
             if !(min_bound..=max_bound).contains(&p_res) {
                 eprintln!("Resonance outside of the searched region, returning threshold bound-state estimate");
 
-                return Ok(ResonancesData::new_res(res.parameter));
+                return Ok(ResonancesData::new_res(p_bound));
             }
-            if modified.calc_input.eps * p_err > width.abs() || !width.is_finite() {
+            if eps * p_err > width.abs() || !width.is_finite() {
                 return Ok(ResonancesData::new_res(p_res));
             }
 
-            eprintln!(
-                "Could not obtain resonance characterization in {} iterations, returning threshold bound-state estimate",
-                modified.calc_input.max_iter
-            );
-            Ok(ResonancesData::new_res(p_res))
-        })
+            return Ok(ResonancesData {
+                parameter_res: p_res,
+                a_bg: Some(a_bg),
+                width: Some(width),
+                decay_width: None,
+            });
+        }
+
+        if d3.abs() < t_max {
+            p2 = p_res + d3.signum() * 1.5 * t_max * width
+        } else if d1.abs() < t_min {
+            p2 = p_res + d3.signum() * 1.5 * t_min * width
+        } else {
+            p2 = p_res
+        }
+        s2 = s_length(p2)?;
     }
+
+    let (_, p_res, width) = get_resonance([(p1, s1), (p2, s2), (p3, s3)]);
+    if !(min_bound..=max_bound).contains(&p_res) {
+        eprintln!("Resonance outside of the searched region, returning threshold bound-state estimate");
+
+        return Ok(ResonancesData::new_res(p_bound));
+    }
+    if eps * p_err > width.abs() || !width.is_finite() {
+        return Ok(ResonancesData::new_res(p_res));
+    }
+
+    eprintln!(
+        "Could not obtain resonance characterization in {max_iter} iterations, returning threshold bound-state estimate"
+    );
+    Ok(ResonancesData::new_res(p_res))
 }
 
 impl<P: Problem> ResonancesCalc<P> {
@@ -285,4 +300,52 @@ fn get_resonance(s: [(f64, Complex64); 3]) -> (f64, f64, f64) {
     let width = a_bg_width / a_bg;
 
     (a_bg, p_res, width)
+}
+
+#[cfg(test)]
+mod tests {
+    use cc_math_utils::assert_approx_eq;
+
+    use super::*;
+
+    const FIT: ResonanceFit = ResonanceFit {
+        t_min: 0.1,
+        t_max: 1.0,
+        eps: 1e-4,
+        max_iter: 20,
+    };
+
+    /// The scattering length `a_bg (1 - Δ / (p - p_res)) + slope (p - p_res)`.
+    fn s_length(a_bg: f64, width: f64, p_res: f64, slope: f64) -> impl FnMut(f64) -> anyhow::Result<Complex64> {
+        move |p| Ok(Complex64::new(a_bg * (1.0 - width / (p - p_res)) + slope * (p - p_res), 0.0))
+    }
+
+    /// The refinement returns the parameters of the model scattering length, from either side and
+    /// for either sign of `p_err`.
+    ///
+    /// The model has a linear background, as without it the three-point fit is exact: the
+    /// refinement then evaluates exactly at the pole and fails (CALC-13). The relative errors are
+    /// up to `7e-15` in `p_res` and, as the fit neglects the background, `5.6e-5` in `a_bg` and
+    /// `6.2e-5` in the width.
+    #[test]
+    fn test_refine_resonance() {
+        let (a_bg, width, p_res, slope) = (50.0, 2e-3, 1.0, 1.0);
+
+        for (p_bound, p_err) in [(p_res + 1e-4, 1e-5), (p_res - 2e-4, -1e-5)] {
+            let data = refine_resonance(FIT, p_bound, p_err, s_length(a_bg, width, p_res, slope)).unwrap();
+
+            assert_approx_eq!(data.parameter_res, p_res, 1e-13);
+            assert_approx_eq!(data.a_bg.unwrap(), a_bg, 1e-4);
+            assert_approx_eq!(data.width.unwrap(), width, 1e-4);
+        }
+    }
+
+    /// A resonance farther than `50 |p_err|` from the bound state gives the bound-state parameter.
+    #[test]
+    fn test_refine_resonance_outside() {
+        let data = refine_resonance(FIT, 1.01, 1e-5, s_length(50.0, 2e-3, 1.0, 1.0)).unwrap();
+
+        assert_eq!(data.parameter_res, 1.01);
+        assert!(data.a_bg.is_none() && data.width.is_none());
+    }
 }
