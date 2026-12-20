@@ -26,7 +26,7 @@ Per-crate maps are `<crate>.md` in this directory.
 | hilbert_space | crates/hilbert_space | Typed product bases (`SpaceBasis`, `BasisId<T>`, filtering) and operator construction from matrix elements on acting subspaces (`operator_mel!`); generic over matrix backend, faer in practice. |
 | spin_algebra | crates/spin_algebra | Spin/angular-momentum state types, coupled-basis builders, spin operators, Wigner–Eckart and 6j/9j recoupling factors; re-exports `clebsch-gordan`. |
 | cc_propagator | crates/cc_propagator | Propagator traits (`Propagator`, `Repr`: `Ratio`/`LogDeriv`, `Boundary`, `Solution`), step strategies, node counting, watchers; single- and multi-channel (faer, allocation-free) Numerov, log-derivative and Airy propagators. |
-| single_chan | crates/single_chan | Single-channel interactions (dispersion, function-based, interpolated, Morse/long-range, scaled) and S-matrix; re-exports single-channel propagators. |
+| single_chan | crates/single_chan | Single-channel interactions (dispersion, function-based, interpolated, Morse/long-range, scaled), S-matrix and the bound-state search shared with `coupled_chan`; re-exports single-channel propagators. |
 | coupled_chan | crates/coupled_chan | Multi-channel couplings (composite, diagonal, masked, pair), S-matrix, basis transforms; re-exports `cc_propagator` and `single_chan` interactions. |
 | cc_system | crates/cc_system | `System`: parameter registry + Hamiltonian spec (operator/potential specs) producing the coupling and angular blocks; parameter modifications. |
 | atomic_systems | crates/atomic_systems | Atom, diatom, rotor–atom and TRAM bases, their operators and matrix elements, PEC/PES interactions. |

@@ -1,4 +1,4 @@
-<!-- synced: 6f2226d -->
+<!-- synced: 21883f0 -->
 # single_chan
 
 Single-channel collision physics on top of `cc_propagator::single_channel`: the `Interaction`
@@ -6,7 +6,7 @@ trait and potential implementations, the `CollisionWFunction` that turns an inte
 propagators' `W(r)`, and S-matrix extraction from a propagated solution. Re-exports
 `cc_propagator` and its `single_channel` module.
 
-**Depends on (internal):** `cc_propagator[single_channel]`, `cc_math_utils` (Riccati–Bessel),
+**Depends on (internal):** `cc_propagator[single_channel]`, `cc_math_utils` (Riccati–Bessel, Brent),
 `cc_qol_utils` (`Pair`, `Composite`) · **Used by:** `coupled_chan` (re-exports
 `single_chan::interaction::*`); other crates reach it only through `coupled_chan`.
 
@@ -16,7 +16,22 @@ External: `num-complex`, `spline-interpolation` (author's git repo, re-exported 
 ## Files
 
 ### `src/lib.rs`
-- Modules `interaction`, `s_matrix`; `pub use cc_propagator::single_channel::*` and `cc_propagator`.
+- Modules `bound`, `interaction`, `s_matrix`; `pub use cc_propagator::single_channel::*` and `cc_propagator`.
+
+### `src/bound.rs`
+- Bound-state search shared by single- and multi-channel problems (RM-1 5c); re-exports `search`.
+
+### `src/bound/search.rs`
+- `Mismatch` (trait) — matching result at one parameter `p`: `nodes()` (states on the falling side of `p`) and `root_value(target)` (positive on the `N = target` side of the state, negative on `N = target + 1`, `None` if unavailable).
+- `SearchMethod` — `Brent { max_iter }` (default 30: bisection on node count until the ends bracket with correct signs, then `brent_root_method`) / `Bisection`.
+- `NodeRange` — `Between(min, max)` inclusive, `Lowest(n)`, `Highest(n)`; private `restrict` (empty, not underflowing, when out of range).
+- `StateOrder` — `Ascending` (default) / `Descending`.
+- `BoundState { nodes, parameter }`.
+- `BoundSearch` — `new(range, tolerance) -> Result` (finite range, finite positive tolerance), `with_method`, `with_node_range`, `with_order`, `find(FnMut(f64) -> M) -> BoundStates` (evaluates the range ends eagerly).
+- `BoundStates<M, F>` — lazy `Iterator<Item = Result<BoundState, BoundSearchError>>`; private `bisect` (shared by both methods, stop condition as closure) and `brent` (a missing root value during Brent returns 0 so it stops, then `LostBracket`).
+- `Brackets<M>` (private) — arena of evaluated points with per-target `lower`/`upper` closest-point indices; `insert`, `bracket(target)`.
+- `BoundSearchError` — `InvalidRange`, `InvalidTolerance`, `Root { nodes, error: RootError }`, `LostBracket { nodes }`.
+- Tests: model mismatch `-tan(pi phase)` with states at integer phase; Brent/bisection accuracy (tolerance, tolerance/2), falling node count and both orders, node ranges, no states, lost bracket, Brent non-convergence, constructor errors.
 
 ### `src/interaction.rs`
 - `AsymptoteDep` (enum) — large-`r` behaviour (`Const`, `ExpVanishing`, `PowerLawVanishing(n)`, `Growing`, `Other`, `Unknown`); `PartialOrd` by vanishing speed.

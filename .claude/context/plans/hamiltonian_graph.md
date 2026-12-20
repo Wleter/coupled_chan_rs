@@ -198,8 +198,23 @@ Status: `todo`, `in progress`, `done (<commit>)`.
      generic over `ModifierLookup`; shared `DynProblem` helpers — done (90706fe)
    - 5b. levels, adiabats, Hamiltonian terms (registration order), scattering on `graph`, shared
      `collision_w_matrix` — done (21883f0)
-   - 5c. bound states and resonances: search over a closure `p ↦ W` shared with the old
-     calculation, new wrappers — todo
+   - 5c. bound states and resonances, with the physics decoupled from `cc_calculations` into
+     `single_chan`/`coupled_chan` (atomic units, no serde or modifiers) for testability and
+     sharing between old and new frameworks and with the `cc_problems` single_chan problem:
+     - 5c-i. `single_chan::bound` search: `Mismatch` trait, `BoundSearch` (node-count
+       bracketing, Brent/bisection, node range, order), tested on a model mismatch — done
+       (b45d4b3); Brent iterates are not reused as brackets: they lie inside a bracket whose
+       ends already have `t` and `t + 1` nodes, so they cannot tighten other states' brackets
+     - 5c-ii. single-channel matching: `BoundSetup` (radii, `BoundaryCondition`, a
+       `PropagatorFactory` trait for out/in propagators), mismatch and wave function; Morse
+       levels test — todo
+     - 5c-iii. `coupled_chan::bound` multi-channel matching (matching eigenvalues), wave function,
+       occupations; uncoupled and rotated two-channel Morse tests — todo
+     - 5c-iv. old `cc_calculations` bound states and resonances and the `cc_problems`
+       single_chan problem on the core (serde enums implement the factory, `to_setup`); compare
+       example outputs with `21883f0` in the testing worktree; fixes CALC-9 (search), CALC-11,
+       CALC-12, PRB-1 (bound part) — todo
+     - 5c-v. graph `BoundStatesCalc` and `ResonancesCalc` — todo
    - later: cache the block diagonalisation of the asymptotic Hamiltonian as a system output
      (energy-independent part of `Asymptote::new_angular_blocks`)
 6. Port `diatom in B field` and `rotor + atom in B field`; compare outputs with the old code in

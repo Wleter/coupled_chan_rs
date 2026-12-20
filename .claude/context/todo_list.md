@@ -33,6 +33,8 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - ATOM-2 **atomic_systems** — `dipole_dipole_tram_mel` wrong 3j for `N' ≠ N`
 - CALC-4 **cc_calculations** — dependence `sort_by` comparator not a total order
 - CALC-5 **cc_calculations** — integer `num_linspace` runs past `end` when `|end - start| < n - 1`
+- CALC-11 **cc_calculations** — Brent mismatch closure indexes eigenvalues with unchecked `u64` subtraction (possible)
+- CALC-12 **cc_calculations** — bound-state `node_range` above the found states underflows; bracket insert can index out of bounds
 - PRB-2 **cc_problems** — missing PES spin configuration panics on map indexing
 
 ## Style / structure
@@ -42,6 +44,7 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - WS-2 **atomic_systems, cc_calculations** — input units via panicking `scalar_value`
 - MATH-1 **cc_math_utils** — `interpolations` gated behind unused feature `faer`
 - MATH-2 **cc_math_utils** — `test_airy` clippy `excessive_precision`
+- MATH-3 **cc_math_utils** — `RootError` `Display` ends with a newline
 - UNIT-2 **unit_systems** — `UNITS_CONVERTER` `RwLock` never written (possible)
 - MATU-2 **cc_matrix_utils** — failed factorisations panic instead of `Result`
 - MATU-3 **cc_matrix_utils** — `nalgebra`/`ndarray` modules untested
