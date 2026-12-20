@@ -1,4 +1,4 @@
-<!-- synced: 7cd7507 -->
+<!-- synced: 4d32037 -->
 # atomic_systems
 
 Physics building blocks for concrete systems: serde/schema *recipes* that insert atom, diatom and
@@ -17,7 +17,8 @@ elements), `unit_systems` (`Scalar`, converter, `CODATA_2022`), `cc_qol_utils` (
 ## Files
 
 ### `src/lib.rs`
-- `Parity` (serde enum, default `Even`) — `All`/`Even`/`Odd`, used by `TRAMRecipe`.
+- `Parity` (serde enum, default `Even`, `PartialEq`) — `All`/`Even`/`Odd` of `n + l`, used by
+  `TRAMRecipe`.
 - `HalfU32Scheme`, `HalfI32Scheme` — schema-only stand-ins for `HalfU32`/`HalfI32` fields
   (ATOM-1).
 
@@ -44,6 +45,23 @@ elements), `unit_systems` (`Scalar`, converter, `CODATA_2022`), `cc_qol_utils` (
   API in RM-1 6f).
 - `spin_spin_curve(second_order_so: Option<&Interactions>)` — `−α²/r³` plus the optional curve
   (radial part of `second_order_so`); also used by the old `SpinRotationSpec`.
+
+### `src/tram.rs` — TRAM states (no `cc_system` use)
+- `AngularCoupled` = `SpinPair<u32, u32>` (`|(n l) N M_N⟩`).
+- `TRAMRecipe { n_max, l_max, n_tot, parity }` (`PartialEq`), `basis()` — states ordered by `l`,
+  `n`, then `N`, `M_N`; `TotalRotationRecipe` (`Single`, `SingleWithProjection`, `UpTo`,
+  `UpToAllProjections`), `max_value()`. Tests: each variant.
+
+### `src/rotor_atom.rs` — RM-1 rotor + atom on `FactorSpace`
+- `RotorRecipe { name, s, i_a, i_b }`, `RotorAtomRecipe { rotor, atom, tram }` (`PartialEq`).
+- `Rotor { s, i_a, i_b }` — nuclei selected by `diatom::Atom`; `i(atom)`, `projection`,
+  `hifi(atom)`, `zeeman_e`, `zeeman_n(atom)` (via an `UncoupledAtom` view of `s` and `i`).
+- `RotorAtom { rotor, atom: UncoupledAtom, tram }` — `push` (factor order `s_r, s, i, i_ra,
+  i_rb, tram`, as the old basis), `projection`, `l` (block key); operators `rot_energy` (`n²`),
+  `rot_energy_distortion` (`−n⁴`), `spin_e_rot`, `spin_n_rot(atom)`, `aniso_hifi(atom)`,
+  `pes_legendre_component(λ, S)` (spin projector × `P_λ`), `second_order_so`.
+- Tests: states, rotation and spin–rotation spectra, `λ = 0` projectors sum to 1, and
+  `previous_operators` — all matrices equal to `rotor_atom_basis` ones (≤ 1e-15; goes in 6f).
 
 ### `src/atom_basis.rs`
 - Re-exports `AtomRecipe`, `TwiceSpin` from `atom`.
@@ -78,13 +96,11 @@ elements), `unit_systems` (`Scalar`, converter, `CODATA_2022`), `cc_qol_utils` (
 - `tests` — all five diatom bases give the same asymptotic eigenvalues.
 
 ### `src/tram_basis.rs`
-- `TRAMRecipe { n_max, l_max, n_tot: TotalRotationRecipe, parity }`.
-- `TotalRotationRecipe` — `Single`, `SingleWithProjection`, `UpTo`, `UpToAllProjections`.
-- `TRAMBasis { tram: BasisId<AngularCoupled> }` — `|(n l) N M_N>`; `basis(recipe)`.
-  `AngularCoupled = SpinPair<u32, u32>`.
+- Re-exports `AngularCoupled`, `TRAMRecipe`, `TotalRotationRecipe` from `tram`.
+- `TRAMBasis { tram: BasisId<AngularCoupled> }` — `|(n l) N M_N>` from `TRAMRecipe::basis`.
 
 ### `src/rotor_atom_basis.rs`
-- `RotorRecipe { name, s, i_a, i_b }`, `TRAMRotorAtomBasisRecipe { rotor, atom, tram,
+- Re-exports `RotorRecipe` from `rotor_atom`; `TRAMRotorAtomBasisRecipe { rotor, atom, tram,
   projection, l_parity }` (`projection`/`l_parity` are read by `cc_problems`).
 - `TRAMRotorAtomBasis { tram, atom, s_r, rotor_a, rotor_b }`; `filter`.
 - Operator specs: `rot_energy`, `rot_energy_distortion`, `spin_e_rot`, `spin_n_a_rot`,

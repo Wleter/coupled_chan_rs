@@ -273,7 +273,11 @@ Status: `todo`, `in progress`, `done (<commit>)`.
      (`l` grid ≤ 8e-14), levels/adiabats ≤ 4e-15, term matrices to 1 ulp; no old bug found. 6Li₂ resonances 0–1000 G
      (`inputs/2li6/resonances.json5`): narrow 621.0 G fitted, broad ≈ 891.3 G found but not
      fitted (CALC-15), same in `21883f0`
-   - 6c. `atomic_systems` TRAM / rotor + atom on `FactorSpace`, PES maskings — todo
+   - 6c. `atomic_systems` TRAM / rotor + atom on `FactorSpace`, PES maskings — done
+     (4d32037): `tram` (recipes and `TRAMRecipe::basis` moved, old module re-exports),
+     `rotor_atom` (`RotorRecipe` moved, `RotorAtomRecipe` without `projection`/`l_parity`, which
+     go to the problem's basis input as in 6b; `Rotor`, `RotorAtom`); one representation, as in
+     the old code; all matrices equal to the old ones (≤ 1e-15), spectra checked analytically
    - 6d. `rotor + atom in B field` on the graph, CLI comparison (new `cmp/rotor_*` inputs) —
      todo
    - 6e. `single channel` on the graph `Problem` — todo
