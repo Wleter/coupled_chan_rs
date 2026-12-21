@@ -182,8 +182,9 @@ Format and templates are in `references/context-format.md` — read it before wr
   with `git -C <testing> checkout -- .`. Always address it with `git -C <path>`. Don't use `git stash` in the shared repo and don't create
   scratch crates or copies in `/tmp` or elsewhere on your own; if the testing worktree doesn't
   fit the need, ask.
-- **File changes** go through Edit/Write, including temporary diagnostics, so each change is
-  visible and reviewable; no `sed`/`perl`/script edits of files.
+- **File changes** that need judgement go through Edit/Write. Mechanical edits across files
+  (path renames, import updates) may use `sed` or a short script when that is cheaper in
+  tokens; show the result with `git diff` (see the token-economy rule in `CLAUDE.md`).
 - If something about permissions, tooling or the setup blocks a clean way to do a step, raise
   it as a question instead of working around it.
 

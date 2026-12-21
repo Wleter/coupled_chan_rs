@@ -40,7 +40,11 @@ descriptions live in `.claude/context/` — read `workspace.md` there before tou
   todo entries).
 - Report any loss of accuracy a change causes, with numbers; never loosen a test tolerance
   silently.
-- Change files only with Edit/Write (also temporary diagnostics), not `sed` or scripts.
+- Be economical with tokens. Where Read/Edit/Write would cost more, use cheaper tools:
+  targeted `grep`, partial reads, `git` (`git mv`, `git diff --stat`, `git show <rev>:<path>`),
+  and for mechanical edits across files (path renames, import updates) `sed` or a short
+  script, then show the result with `git diff`. Use Edit/Write for edits that need judgement.
+  Noisier tool output is acceptable if it saves tokens overall.
 - Do not commit, push, or switch branches unless asked. After the summary of finished work,
   ask whether to commit (with a proposed message); the author reviews first. If uncommitted
   work gets in the way of the next step, say that a commit would help instead of working
