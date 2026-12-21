@@ -344,7 +344,12 @@ Status: `todo`, `in progress`, `done (<commit>)`.
      `RotorRotor::dressed` → `DressedRotorRotor` with `operator` and `symmetrised_states`;
      dipole–dipole as separable single-factor parts; `ExchangeSymmetry` in `lib.rs` from
      `RotorRecipe::is_fermion`; identical rotors share rotor `a`'s dressing transform)
-   - 7d. generic Van Vleck helper (P/Q bases, energies, coupling → `r⁻⁶` masking) — todo
+   - 7d. generic Van Vleck helper — done (55b4614): `hilbert_space::perturbation::van_vleck(h_p,
+     h_q, v_pq)` (matrix-level; energies = eigenvalues of `H_PP`, `H_QQ`, formula in their
+     eigenbases; panics on degenerate P–Q energies) and
+     `FactorOperator::assemble_transformed_between`. Decided: P and Q are symmetrised selections
+     of one dressed space (dressing `ñ_max` large enough for Q), cuts chosen by the problem;
+     graph wiring in 7e
    - 7e. the problem: inputs, graph, calculations, tests, comparison with the paper — todo
-   - open (asked, unanswered): monomer terms and spins; spin-free dressing; P/Q definition;
-     energy denominators; short-range absorbing boundary; reference numbers
+   - open (asked, unanswered): monomer terms and spins; spin-free dressing; short-range
+     absorbing boundary; reference numbers

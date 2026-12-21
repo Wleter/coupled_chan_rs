@@ -1,4 +1,4 @@
-<!-- synced: 96a6f05 -->
+<!-- synced: 44c2cf0 -->
 # hilbert_space
 
 Foundation for writing Hamiltonian matrix elements on product spaces. A `FactorSpace` is an
@@ -53,7 +53,7 @@ Operators: basis-independent sums of terms, assembled into `faer::Mat<f64>`.
 - `tensor(&other)` — pairwise products of terms; panics "tensor product of operators acting on a common factor".
 - `transformed(old_space, &FactorTransform)` — parts on the transformed factor become `Dense(Tᵀ A T)` (`T = U` on that factor, identity on the part's others) under the transform's new key; other parts unchanged (needs orthonormal `U`). Multi-factor parts check the transform's dense limit.
 - `assemble(&Basis<K>)` (full), `assemble_blocks(&Basis<K>)` (diagonal blocks only), `assemble_between(&Basis<K>, &Basis<L>)` (rectangular, spaces with equal factor keys).
-- `assemble_transformed(&TransformedBasis)`, `assemble_transformed_blocks(..)` — `Uᵀ O U` via private `combined_elements`: assembles only the underlying states the rows/cols use, then `O V` and `Uᵀ(O V)` with the sparse terms (cost linear in terms).
+- `assemble_transformed(&TransformedBasis)`, `assemble_transformed_blocks(..)`, `assemble_transformed_between(&bra, &ket)` (rectangular, two transformed bases of spaces with equal factor keys, each with its own underlying basis) — `Uᵀ O V` via private `combined_elements` (+ fn `used_elements` → `UsedElements`): assembles only the underlying states the rows/cols use, then `O V` and `Uᵀ(O V)` with the sparse terms (cost linear in terms).
 - `factor_matrix(space, factor)` — matrix on one factor alone (all parts must act only on it).
 - `Add`, `AddAssign` (concatenate terms), `Mul<f64>` both ways (scale coefficients).
 - private `add_elements` — per term, groups ket states by `spectator_keys` excluding the factors of non-diagonal parts, evaluates each bra only within its group, value `coef × Π part` (stops at 0).
@@ -75,6 +75,9 @@ Product-level transforms (no product structure afterwards; operators assembled u
 - `Basis::transformed(states, key) -> TransformedBasis` — panics on empty terms or out-of-range indices. Block selection = which states are passed (one symmetry) vs. symmetry in the key (all).
 - `Basis::symmetrised_states(exchange) -> Vec<TransformedState<Symmetrised>>` — `exchange(x) = (partner indices, phase φ(x))`; pairs give `(|x⟩ ± φ(x)|x'⟩)/√2` (σ = +1 then −1, first partner = smaller basis index), self-partners `|x⟩` with σ = φ(x); panics if a partner is outside the basis or `exchange` is not an involution (`φ(x)φ(x') = 1` to 1e-12).
 - `Symmetrised` (pub `state` = first partner's basis index, `sign` = ±1).
+
+### `src/perturbation.rs`
+- `van_vleck(h_p, h_q, v_pq) -> Mat` — second-order Van Vleck correction `M_ij = ½ Σ_k V_ik V_kj [1/(ε_i − ε_k) + 1/(ε_j − ε_k)]` in the basis of `h_p`: both Hamiltonians diagonalised densely (`diagonalize`), formula in the eigenbases, back-transformed with `U_P`; panics on shape mismatch or a P–Q gap ≤ `DEGENERACY_TOLERANCE` (1e-10) × largest |ε|. Matrix-level: callers assemble `h_p`, `h_q`, `v_pq` (e.g. `assemble_transformed(_between)`). Tests: eigenvalues of `h_p + λ² M` vs exact diagonalisation (error ∝ λ⁴, 2e-6 at λ = 0.1), covariance under rotations of P and Q, panics.
 
 ## Conventions and invariants
 
