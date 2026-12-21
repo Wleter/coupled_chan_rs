@@ -1,7 +1,7 @@
-<!-- synced: ce775c9 -->
+<!-- synced: 2a226f0 -->
 # cc_problems
 
-Concrete problem definitions run by the CLI: each implements `cc_calculations::graph::Problem`
+Concrete problem definitions run by the CLI: each implements `cc_calculations::Problem`
 (input types, system construction from `atomic_systems` building blocks, and a name →
 calculation map with allowed grid modifiers). Re-exports the crates a problem user needs.
 
@@ -15,7 +15,8 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
 - `pub mod problems`; re-exports `atomic_systems`, `cc_calculations`, `cc_system`, `coupled_chan`, `hilbert_space`, `spin_algebra`, `unit_systems`.
 
 ### `src/problems.rs`
-- `available_problems()` — registers the three problems below, all as `GraphProblem`.
+- `available_problems()` — registers the three problems below (`DynProblem` via the blanket
+  impl).
 - `AvailableProblems` — name → `Box<dyn DynProblem>`; `insert(impl DynProblem)`, `run`,
   `problems`, `scheme_for`.
 
@@ -64,7 +65,7 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
   same JSON as before.
 - `build` — one channel `|l⟩` (one-factor space), reduced mass `mass`, radial term `pec`
   (masking `[[1]]`, `pec.scaled_interactions(pec_scaling)`).
-- Calculations from `cc_calculations::graph::single_channel`: `pec scan` (`distance`),
+- Calculations from `cc_calculations::calculations::single_channel`: `pec scan` (`distance`),
   `scattering scan`, `bound states scan` (grid: basis + params + calc mods; search: params +
   `energy`). Private `basis_mods` (`l`), `params_mods` (`mass`, `pec_scaling` as
   `PecScalingChange` via `update_input`).
@@ -74,5 +75,4 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
 
 - Calculation and modifier names are the user-facing strings in input JSON; `schema()`
   advertises them.
-- All problems are graph `Problem`s registered as `GraphProblem`: they build once; changes go
-  through inputs.
+- All problems are graph `Problem`s: they build once; changes go through inputs.

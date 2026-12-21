@@ -323,5 +323,8 @@ Status: `todo`, `in progress`, `done (<commit>)`.
        feature gone, `coupling` always built); benchmark ported to `factor_mel!`; old-API
        reference tests replaced by brute-force ones (fixes HS-1, HS-2; backend-agnostic matrix
        type as RM-3) — done (96a6f05);
-     - v: `cc_calculations` `graph` up a level, merged with the remaining shared modules — todo
+     - v: `cc_calculations` `graph` up a level, merged with the remaining shared modules: one
+       file per calculation under `calculations/`, framework at the root (`problem`,
+       `dependence`, `grid`, `modifier`), `GraphProblem` replaced by a blanket `DynProblem`
+       impl — done (831afdc, 2a226f0)
 7. Example problem: field-dressed rotors with Van Vleck terms (test of generality) — todo
