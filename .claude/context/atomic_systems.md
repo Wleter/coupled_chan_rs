@@ -1,4 +1,4 @@
-<!-- synced: 71c0278 -->
+<!-- synced: ce775c9 -->
 # atomic_systems
 
 Physics building blocks for concrete systems: serde/schema *recipes* that push atom, diatom and
@@ -8,12 +8,12 @@ spin-spin, PES projectors), and serde-configurable interaction curves (`Interact
 spin-resolved PEC/PES and scalings. Inputs are in physical units (`unit_systems::Scalar`) and
 converted to atomic units.
 
-**Depends on (internal):** `cc_system` (`graph::GraphParameters` derive on `AtomParams`,
-`orbital_basis::OrbitalRecipe`), `coupled_chan` (interactions, `DynInteraction`),
+**Depends on (internal):** `cc_system` (`Parameters` derive on `AtomParams`), `coupled_chan` (interactions, `DynInteraction`),
 `hilbert_space[faer]` (`FactorSpace`, `factor_mel!`, `Braket`), `spin_algebra` (spins, Wigner
 symbols, reduced matrix elements), `unit_systems` (`Scalar`, converter, `CODATA_2022`),
 `cc_qol_utils` (`Composite`, `Pair`); dev: `cc_math_utils` · **Used by:** `cc_problems` (problem
-definitions), `cc_calculations` (`graph/potential_scalings.rs` uses the PEC/PES scaling types).
+definitions), `cc_calculations` (`graph/potential_scalings.rs` uses the PEC/PES scaling types,
+`graph/modifier.rs` `OrbitalRecipe`).
 
 ## Files
 
@@ -23,6 +23,13 @@ definitions), `cc_calculations` (`graph/potential_scalings.rs` uses the PEC/PES 
 - `HalfU32Scheme`, `HalfI32Scheme` — schema-only stand-ins for `HalfU32`/`HalfI32` fields
   (ATOM-1).
 
+### `src/orbital.rs` (no `cc_system` use)
+- `OrbitalRecipe` (serde enum, `Copy`, `PartialEq`, default `Single(0)`) — `Single(l)`,
+  `LMax(l_max)`, `LMaxProjections(l_max)`; `basis()` (`Angular` states, `m = 0` except
+  `LMaxProjections`), `magnitudes()`.
+- `OrbitalParity` (serde enum, `PartialEq`) — `All`/`Even`/`Odd`, `allows(l)`; used by problem
+  inputs.
+
 ### `src/atom.rs` — RM-1 atoms on `FactorSpace` (no `cc_system` use)
 - `AtomRecipe { name, s, i }` — equal recipes mean identical atoms
   (`DiatomRecipe::is_homonuclear`); `TwiceSpin` = `SpinPair<HalfU32, HalfU32>`.
@@ -31,8 +38,7 @@ definitions), `cc_calculations` (`graph/potential_scalings.rs` uses the PEC/PES 
 - `UncoupledAtom { s, i }`, `CoupledAtom { f }` implement it. Tests: states, equal spectra.
 
 ### `src/diatom.rs` — RM-1 diatoms on `FactorSpace`
-- `DiatomRecipe { atom_a, atom_b, l: OrbitalRecipe }` (still `cc_system`'s `OrbitalRecipe`),
-  `is_homonuclear`; aliases `SpinSTot`, `SpinITot`, `SpinFTot`; `homo_nuclear_symmetry(S, I, l)`.
+- `DiatomRecipe { atom_a, atom_b, l: OrbitalRecipe }`, `is_homonuclear`; aliases `SpinSTot`, `SpinITot`, `SpinFTot`; `homo_nuclear_symmetry(S, I, l)`.
 - `Atom { A, B }` with private reduced elements of one atom's spin in a coupled pair / in `F`
   (`red_spin_in_pair`, `red_s_in_f`, `red_i_in_f`), shared by all coupled representations.
 - `DiatomStructure` (trait) — `push`, `projection`, `l` (block key), `hifi(Atom)`,
@@ -64,7 +70,7 @@ definitions), `cc_calculations` (`graph/potential_scalings.rs` uses the PEC/PES 
 
 ### `src/atom_operators.rs`
 - `ELECTRON_G_FACTOR`, `electron_g_e()`.
-- `AtomParams { a_hifi, g_e, g_n }` (`GraphParameters` → `AtomParamsInputs`, `PartialEq`,
+- `AtomParams { a_hifi, g_e, g_n }` (`Parameters` → `AtomParamsInputs`, `PartialEq`,
   serde; `g_e` defaults to the free-electron value).
 
 ### `src/operator_mel.rs`

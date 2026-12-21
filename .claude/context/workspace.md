@@ -29,15 +29,15 @@ where a helper lives and what its visibility is.
 | cc_matrix_utils | crates/cc_matrix_utils | Allocation-free faer routines (LDLᵀ/LBLᵀ/LU inverse with node counting, symmetric EVD, scratch buffers) plus minimal backend traits (`MatrixLike`, `MatrixCreation`) with faer/nalgebra/ndarray impls. |
 | cc_qol_utils | crates/cc_qol_utils | Generic helpers: `Composite`/`Pair` containers, insertion-indexed `HashVec`, `CloneAny` trait objects, threaded `DataSaver` (JSON Lines); plus legacy unused items. |
 | incremental_graph | crates/incremental_graph | Generic incremental computation: graph of input and derived nodes, recomputes only what changed (RM-1). |
-| cc_derive | crates/cc_derive | Proc-macros `#[derive(Parameters)]` (`<Name>Ids` + `cc_system::parameters::Parameters` impl) and `#[derive(GraphParameters)]` (`<Name>Inputs` graph handles, RM-1). |
+| cc_derive | crates/cc_derive | Proc-macro `#[derive(Parameters)]`: `<Name>Inputs` graph handles + `cc_system::Parameters` impl. |
 | unit_systems | crates/unit_systems | Dimensioned physical quantities and unit-system conversion tables; atomic units behind `au`. |
 | hilbert_space | crates/hilbert_space | Typed product bases (`SpaceBasis`, `BasisId<T>`, filtering) and operator construction from matrix elements on acting subspaces (`operator_mel!`); generic over matrix backend, faer in practice. |
 | spin_algebra | crates/spin_algebra | Spin/angular-momentum state types, coupled-basis builders, spin operators, Wigner–Eckart and 6j/9j recoupling factors; re-exports `clebsch-gordan`. |
 | cc_propagator | crates/cc_propagator | Propagator traits (`Propagator`, `Repr`: `Ratio`/`LogDeriv`, `Boundary`, `Solution`), step strategies, node counting, watchers; single- and multi-channel (faer, allocation-free) Numerov, log-derivative and Airy propagators. |
 | single_chan | crates/single_chan | Single-channel interactions (dispersion, function-based, interpolated, Morse/long-range, scaled), S-matrix and the bound-state search shared with `coupled_chan`; re-exports single-channel propagators. |
 | coupled_chan | crates/coupled_chan | Multi-channel couplings (composite, diagonal, masked, pair), S-matrix, basis transforms; re-exports `cc_propagator` and `single_chan` interactions. |
-| cc_system | crates/cc_system | `System`: parameter registry + Hamiltonian spec (operator/potential specs) producing the coupling and angular blocks; parameter modifications. |
-| atomic_systems | crates/atomic_systems | Atom, diatom, rotor–atom and TRAM bases, their operators and matrix elements, PEC/PES interactions. |
+| cc_system | crates/cc_system | `System` on an `incremental_graph` graph: parameters as inputs (`Parameters` derive), asymptotic terms (angular blocks) and radial terms (masked curves) as derived nodes, built with `SystemBuilder`. |
+| atomic_systems | crates/atomic_systems | Atom, diatom, rotor–atom and TRAM structures on `FactorSpace`, their coefficient-free operators, orbital recipes, PEC/PES interactions. |
 | cc_calculations | crates/cc_calculations | `Problem`/`DynProblem` traits with schema-validated input, and calculations: scattering, bound states, levels, adiabats, resonances, parameter dependence grids, Hamiltonian terms, potential scalings. |
 | cc_problems | crates/cc_problems | Concrete problems (diatom in B field, rotor–atom in B field, single channel) and the `AvailableProblems` registry; re-exports the core crates. |
 | coupled_chan_cli | crates/coupled_chan_cli | clap CLI: run problems from input files (JSON/JSON5/TOML), list problems, print input JSON schema. |
@@ -58,7 +58,7 @@ Bottom-up; internal dependencies only (dev-deps in parentheses).
    `single_chan` ← `cc_propagator[single_channel]`, `cc_math_utils`, `cc_qol_utils`.
 4. `coupled_chan` ← `cc_propagator[multi_channel]`, `single_chan`, `cc_matrix_utils[faer]`,
    `cc_math_utils`, `cc_qol_utils`.
-5. `cc_system` ← `coupled_chan`, `hilbert_space[faer]`, `spin_algebra`, `incremental_graph`, `cc_derive`, `cc_qol_utils`.
+5. `cc_system` ← `coupled_chan`, `hilbert_space[faer]`, `incremental_graph`, `cc_derive`, `cc_qol_utils`.
 6. `atomic_systems` ← `cc_system`, `coupled_chan`, `hilbert_space[faer]`, `spin_algebra`,
    `unit_systems`, `cc_qol_utils` (dev: `cc_math_utils`).
 7. `cc_calculations` ← `atomic_systems`, `cc_system`, `coupled_chan`, `hilbert_space[faer]`,

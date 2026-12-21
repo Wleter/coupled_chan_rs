@@ -315,7 +315,8 @@ Status: `todo`, `in progress`, `done (<commit>)`.
      - iii: `cc_system` old `System`/`hamiltonian_spec`/registry/`param_modifications`/
        `orbital_basis`, `cc_derive` `Parameters`; move `OrbitalRecipe`/`OrbitalParity` into
        `atomic_systems` (not possible in ii: the old `OrbitalBasis` uses them, a cycle); rename
-       `GraphParameters` → `Parameters`; `graph` up a level — todo;
+       `GraphParameters` → `Parameters`; `graph` up a level; drop the now unused `cc_system`
+       deps `spin_algebra`, `serde`, `schemars`, `smallvec` — done (ce775c9);
      - iv: unused `hilbert_space` `space`/`operator` items (keep what `spin_algebra` needs) —
        todo;
      - v: `cc_calculations` `graph` up a level, merged with the remaining shared modules — todo

@@ -6,7 +6,7 @@ Generic incremental computation (RM-1 layer 1): a graph of input nodes and deriv
 and after input changes recomputes only nodes whose dependencies changed. No physics, no
 internal dependencies. Entry points: `GraphBuilder`, `Graph::get`/`set`, `derived!`.
 
-**Depends on (internal):** none · **Used by:** `cc_system` (re-exports `GraphBuilder`, `Input`, `derived!` in `cc_system::graph`).
+**Depends on (internal):** none · **Used by:** `cc_system` (re-exports `Graph`, `GraphBuilder`, `Input`, `Node`, `derived!` at its root).
 
 ## Files
 

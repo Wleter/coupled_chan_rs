@@ -1,4 +1,4 @@
-<!-- synced: 849147a -->
+<!-- synced: ce775c9 -->
 # cc_problems
 
 Concrete problem definitions run by the CLI: each implements `cc_calculations::graph::Problem`
@@ -32,7 +32,7 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
 ### `src/problems/diatom_in_b_field.rs` — `"diatom in B field"` (graph `Problem`, RM-1 6b)
 - `DiatomInBFieldBasis` (flattened `DiatomRecipe`, `projection`, `l_parity`),
   `DiatomInBFieldParams` (`b_field`, nested `AtomParams` ×2, `red_mass`, `pecs`, `scalings`,
-  `spin_orbit`) — both `GraphParameters`, same JSON as before.
+  `spin_orbit`) — both `Parameters`, same JSON as before.
 - `FieldProblem` impl: basis `l`; params `magnetic_field`, `red_mass`, `pec_scaling`.
 - `validate` — a curve for every total electronic spin (error, not a panic).
 - `build` — nodes: `CoupledSIDiatom` space (from the recipe), basis (identical-atom symmetry if
@@ -45,7 +45,7 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
 
 ### `src/problems/rotor_atom_in_b_field.rs` — `"rotor + atom in B field"` (graph, RM-1 6d)
 - `RotorAtomInBFieldBasis` (flattened `RotorAtomRecipe`, `projection`, `l_parity`);
-  `RotorSpinParams`, `RotorParams` (nested, `GraphParameters`), `RotorAtomInBFieldParams`
+  `RotorSpinParams`, `RotorParams` (nested, `Parameters`), `RotorAtomInBFieldParams`
   (`b_field`, `red_mass`, `rotor_spins`, `atom`, `rotor`, `pes`, `scalings`, `spin_orbit`); same
   JSON as before.
 - `FieldProblem` impl: basis `n_max`, `l_max`, `n_tot` (keeps the `TotalRotationRecipe` kind);
@@ -60,7 +60,7 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
 - Tests: `validate`, system layout and the `l_max` modifier.
 
 ### `src/problems/single_chan.rs` — `"single channel"` (graph, RM-1 6e)
-- `SingleChanBasis { l }`, `SingleChanParams { mass, pec, pec_scaling }` — `GraphParameters`,
+- `SingleChanBasis { l }`, `SingleChanParams { mass, pec, pec_scaling }` — `Parameters`,
   same JSON as before.
 - `build` — one channel `|l⟩` (one-factor space), reduced mass `mass`, radial term `pec`
   (masking `[[1]]`, `pec.scaled_interactions(pec_scaling)`).

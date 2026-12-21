@@ -1,7 +1,7 @@
-<!-- synced: 5adae63 -->
+<!-- synced: ce775c9 -->
 # cc_calculations
 
-Generic calculation framework over `cc_system::graph::System` (in `graph`): JSON problem input →
+Generic calculation framework over `cc_system::System` (in `graph`): JSON problem input →
 schema validation → typed input → calculation, with parameter-dependence grids, parallel
 execution, and JSON-lines output. It provides the concrete calculations (levels, adiabats,
 Hamiltonian terms, scattering, bound states, resonances, single channel) and the modifiers that
@@ -10,9 +10,9 @@ change a system or calc input between grid points. Problems themselves are defin
 input and schema, grids, executor, calc input/output types, bound-state and resonance helpers)
 used by `graph`; they move into the graph modules in RM-1 6f-v.
 
-**Depends on (internal):** `cc_system` (`graph`), `coupled_chan`
+**Depends on (internal):** `cc_system`, `coupled_chan`
 (`CollisionWMatrix`, `Asymptote`, `SMatrix`, `bound`, propagators via `cc_propagator` re-export),
-`atomic_systems` (PEC/PES scaling types), `hilbert_space[faer]`, `cc_math_utils` (only tests use
+`atomic_systems` (PEC/PES scaling types, `OrbitalRecipe`), `hilbert_space[faer]`, `cc_math_utils` (only tests use
 it, though it is a normal dependency), `cc_qol_utils` (`DataSaver`, `JsonFormat`, `FileAccess`),
 `unit_systems`, `spin_algebra` (declared) · **Used by:** `cc_problems`, `coupled_chan_cli`.
 
@@ -96,9 +96,9 @@ Serde front end of `coupled_chan::bound`; the search and matching live there.
   to scattering lengths within `|p_err|` of the bound-state parameter; used by
   `graph::ResonancesCalc` (CALC-13). Unit-tested on a model scattering length.
 
-### `src/graph.rs` (+ `src/graph/`) — framework on `cc_system::graph::System`
+### `src/graph.rs` (+ `src/graph/`) — framework on `cc_system::System`
 - `graph/problem.rs`: `Inputs<B, P> { basis, params }` (Copy), `ProblemInputs<P>`;
-  `Problem` (trait) — `BasisRecipe`/`Params: InputData + GraphParameters`, `NAME`,
+  `Problem` (trait) — `BasisRecipe`/`Params: InputData + Parameters`, `NAME`,
   `DESCRIPTION`, provided `validate(basis, params) -> Result` (called by `GraphProblem::run`
   before the calculation, "invalid problem input"), `build(GraphBuilder, ProblemInputs) ->
   System`, `calculations() -> &Calculations<Self>` (`BTreeMap` name → `Box<dyn DynCalc>`),
