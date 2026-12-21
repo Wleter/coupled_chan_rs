@@ -161,6 +161,15 @@ impl PecScaling {
     }
 }
 
+/// A new value `scaling` of the scaling type `scaling_type` of a [`PecScaling`] (see
+/// [`PecScaling::modify`]).
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct PecScalingChange {
+    pub scaling: f64,
+    #[serde(default)]
+    pub scaling_type: PecScalingType,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize)]
 pub struct PecPolarizationScaling {
     pub scaling: f64,

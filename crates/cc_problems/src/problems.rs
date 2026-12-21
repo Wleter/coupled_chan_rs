@@ -9,7 +9,6 @@ use anyhow::Result;
 use cc_calculations::graph::GraphProblem;
 use cc_calculations::problems::{
     DynProblem,
-    Problem,
     ProblemInput,
 };
 use serde_json::Value;
@@ -22,7 +21,7 @@ pub fn available_problems() -> AvailableProblems {
     let mut problems = AvailableProblems::default();
     problems.insert(GraphProblem(DiatomInBFieldProblem::new()));
     problems.insert(GraphProblem(RotorAtomInBFieldProblem::new()));
-    problems.insert(SingleChanProblem::new());
+    problems.insert(GraphProblem(SingleChanProblem::new()));
 
     problems
 }

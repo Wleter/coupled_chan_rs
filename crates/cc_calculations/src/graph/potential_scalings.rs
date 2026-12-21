@@ -5,6 +5,7 @@ use atomic_systems::interactions::pec::{
     PecPolarizationScaling,
     PecPolarizationScalings,
     PecPolarizations,
+    PecScalingChange,
 };
 use atomic_systems::interactions::pes::{
     PesPolarizationScaling,
@@ -18,6 +19,17 @@ use crate::graph::{
     GridValue,
     ModifierRecipe,
 };
+
+/// The number is the scaling value; setting it keeps the type.
+impl GridValue for PecScalingChange {
+    fn to_number(&self) -> Result<Number> {
+        self.scaling.to_number()
+    }
+
+    fn set_number(&mut self, number: Number) -> Result<()> {
+        self.scaling.set_number(number)
+    }
+}
 
 /// The number is the scaling value; setting it keeps the type and configuration.
 impl GridValue for PecPolarizationScaling {
