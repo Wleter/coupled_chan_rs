@@ -5,7 +5,7 @@ edition.workspace = true
 
 [dev-dependencies]
 cc_propagator = {path = "../crates/cc_propagator", features = ["multi_channel"]}
-hilbert_space = {path = "../crates/hilbert_space", features = ["faer"]}
+hilbert_space = {path = "../crates/hilbert_space"}
 spin_algebra = {path = "../crates/spin_algebra"}
 faer.workspace = true
 diol = "0.13.1"

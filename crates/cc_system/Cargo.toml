@@ -5,7 +5,7 @@ edition.workspace = true
 
 [dependencies]
 coupled_chan = {path = "../coupled_chan"}
-hilbert_space = {path = "../hilbert_space", features = ["faer"]}
+hilbert_space = {path = "../hilbert_space"}
 incremental_graph = {path = "../incremental_graph"}
 
 cc_derive = { path = "../cc_derive" }

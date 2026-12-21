@@ -9,6 +9,3 @@ hilbert_space = {path = "../hilbert_space"}
 
 [dev-dependencies]
 cc_math_utils = {path = "../cc_math_utils"}
-
-[features]
-faer = ["hilbert_space/faer"]

@@ -43,7 +43,6 @@ use crate::factor_transform::{
     FactorTransform,
     TransformMatrix,
 };
-use crate::matrix_elements::spectator_keys;
 use crate::operator::Braket;
 use crate::product_transform::{
     TransformedBasis,
@@ -643,6 +642,27 @@ fn transform_rows(m: MatRef<f64>, stride: usize, u: &TransformMatrix) -> Mat<f64
     })
 }
 
+/// Returns, for each product state in `elements`, the mixed-radix index of its states in the
+/// subspaces not listed in `action_indices`.
+///
+/// An operator acting only on `action_indices` couples two product states only if their keys are
+/// equal. The key is bounded by the product of the subspace sizes, so it fits in `usize`.
+fn spectator_keys<'e>(
+    subspaces: &[SubspaceBasis],
+    elements: impl IntoIterator<Item = &'e BasisElementIndices>,
+    action_indices: &[usize],
+) -> Vec<usize> {
+    let spectators: Vec<(usize, usize)> = (subspaces.iter().enumerate())
+        .filter(|(index, _)| !action_indices.contains(index))
+        .map(|(index, subspace)| (index, subspace.size()))
+        .collect();
+
+    elements
+        .into_iter()
+        .map(|indices| spectators.iter().fold(0, |key, &(index, size)| key * size + indices[index]))
+        .collect()
+}
+
 /// Converts the brakets of a term back to the array its element function was created with.
 fn as_array<'a, const N: usize>(brakets: &[Braket<&'a SubspaceElement>]) -> [Braket<&'a SubspaceElement>; N] {
     brakets.try_into().expect("one braket per acting factor")
@@ -789,16 +809,6 @@ mod tests {
 
     use super::*;
     use crate::factor_space::FactorId;
-    use crate::space::{
-        BasisElements,
-        BasisId,
-        SpaceBasis,
-        SubspaceBasisOf,
-    };
-    use crate::{
-        operator_diag_mel,
-        operator_mel,
-    };
 
     #[derive(Clone, Copy, Debug, PartialEq)]
     struct ElectronSpin(u32, i32);
@@ -812,10 +822,9 @@ mod tests {
     const VIBRATIONAL: [Vibrational; 3] = [Vibrational(0), Vibrational(1), Vibrational(2)];
 
     type Ids = (FactorId<ElectronSpin>, FactorId<NuclearSpin>, FactorId<Vibrational>);
-    type OldIds = (BasisId<ElectronSpin>, BasisId<NuclearSpin>, BasisId<Vibrational>);
 
-    /// The same factors as a new `FactorSpace` and as an old `SpaceBasis` (the reference).
-    fn spaces() -> (Arc<FactorSpace>, Ids, SpaceBasis, OldIds) {
+    /// A space with the factors electron spin, nuclear spin and vibration, in this order.
+    fn spaces() -> (Arc<FactorSpace>, Ids) {
         let mut space = FactorSpace::new();
         let ids = (
             space.push_factor(ELECTRON.to_vec()),
@@ -823,14 +832,13 @@ mod tests {
             space.push_factor(VIBRATIONAL.to_vec()),
         );
 
-        let mut old = SpaceBasis::default();
-        let old_ids = (
-            old.push_subspace(SubspaceBasisOf::new(ELECTRON.to_vec())),
-            old.push_subspace(SubspaceBasisOf::new(NUCLEAR.to_vec())),
-            old.push_subspace(SubspaceBasisOf::new(VIBRATIONAL.to_vec())),
-        );
+        (Arc::new(space), ids)
+    }
 
-        (Arc::new(space), ids, old, old_ids)
+    /// The labels of the product state with the factor indices `indices`, read from the constants
+    /// directly (independent of `FactorSpace`).
+    fn labels(indices: &BasisElementIndices) -> (ElectronSpin, NuclearSpin, Vibrational) {
+        (ELECTRON[indices[0]], NUCLEAR[indices[1]], VIBRATIONAL[indices[2]])
     }
 
     /// Distinct, asymmetric value for every pair of electron and vibrational brakets.
@@ -846,36 +854,57 @@ mod tests {
         (m_e / 2 + m_n).rem_euclid(2) == 1
     }
 
-    fn old_coupling(elements: &BasisElements, (e, _, vib): OldIds) -> Mat<f64> {
-        // the old macro needs argument names distinct from the handles
-        operator_mel!(elements, [e, vib], |[e_braket, vib_braket]| coupling(e_braket, vib_braket)).0
+    /// The matrix of `coupling` (acting on the electron and vibrational factors) between the
+    /// product states `bras` and `kets`, with the Kronecker delta on the nuclear spin written out.
+    fn coupling_reference<'a>(
+        bras: impl IntoIterator<Item = &'a BasisElementIndices>,
+        kets: impl IntoIterator<Item = &'a BasisElementIndices>,
+    ) -> Mat<f64> {
+        let bras: Vec<_> = bras.into_iter().map(labels).collect();
+        let kets: Vec<_> = kets.into_iter().map(labels).collect();
+
+        Mat::from_fn(bras.len(), kets.len(), |i, j| {
+            let ((e_bra, n_bra, vib_bra), (e_ket, n_ket, vib_ket)) = (bras[i], kets[j]);
+
+            if n_bra == n_ket {
+                coupling(Braket::new(e_bra, e_ket), Braket::new(vib_bra, vib_ket))
+            } else {
+                0.0
+            }
+        })
     }
 
     #[test]
-    fn test_assemble_matches_operator_mel() {
-        let (space, (e, n, vib), old, old_ids) = spaces();
+    fn test_assemble() {
+        let (space, (e, n, vib)) = spaces();
         let basis = space.select_unblocked(|s| odd_projection(s[e].1, s[n].1));
-        let old_elements = old.get_filtered_basis(|s| odd_projection(s[old_ids.0].1, s[old_ids.1].1));
 
         let operator = factor_mel!([e, vib], |[e, vib]| coupling(e, vib));
 
-        assert_eq!(operator.assemble(&basis), old_coupling(&old_elements, old_ids));
+        assert_eq!(
+            operator.assemble(&basis),
+            coupling_reference(basis.elements(), basis.elements())
+        );
     }
 
     #[test]
-    fn test_diag_matches_operator_diag_mel() {
-        let (space, (_, n, vib), old, (_, old_n, old_vib)) = spaces();
+    fn test_assemble_diag() {
+        let (space, (_, n, vib)) = spaces();
         let basis = space.select_unblocked(|_| true);
 
         let operator = factor_diag_mel!([n, vib], |[n, vib]| level(n, vib));
-        let reference = operator_diag_mel!(old.get_basis(), [old_n, old_vib], |[n, vib]| level(n, vib)).0;
+        let reference = Mat::from_fn(basis.len(), basis.len(), |i, j| {
+            let (_, n, vib) = labels(basis.element(i));
+
+            if i == j { level(n, vib) } else { 0.0 }
+        });
 
         assert_eq!(operator.assemble(&basis), reference);
     }
 
     #[test]
     fn test_assemble_blocks() {
-        let (space, (e, n, vib), old, old_ids) = spaces();
+        let (space, (e, n, vib)) = spaces();
         let basis = space.select(|s| odd_projection(s[e].1, s[n].1), |s| s[vib].0);
         let operator = factor_mel!([e, vib], |[e, vib]| coupling(e, vib));
 
@@ -883,41 +912,30 @@ mod tests {
         assert_eq!(blocks.len(), basis.blocks().len());
 
         for (matrix, block) in blocks.iter().zip(basis.blocks()) {
-            let (old_e, old_n, old_vib) = old_ids;
-            let old_elements =
-                old.get_filtered_basis(|s| odd_projection(s[old_e].1, s[old_n].1) && s[old_vib].0 == *block.key());
-
-            assert_eq!(*matrix, old_coupling(&old_elements, old_ids), "key = {}", block.key());
+            assert_eq!(
+                *matrix,
+                coupling_reference(block.elements(), block.elements()),
+                "key = {}",
+                block.key()
+            );
         }
     }
 
     #[test]
     fn test_assemble_between() {
-        let (space, (e, n, vib), old, old_ids) = spaces();
+        let (space, (e, n, vib)) = spaces();
         let bra = space.select(|s| odd_projection(s[e].1, s[n].1), |s| s[n].1);
         let ket = space.select_unblocked(|s| s[vib].0 == 1);
         let operator = factor_mel!([e, vib], |[e, vib]| coupling(e, vib));
 
         let matrix = operator.assemble_between(&bra, &ket);
-        let full = old_coupling(&old.get_basis(), old_ids);
-        // position of a state in the full enumeration (first factor fastest)
-        let position = |indices: &BasisElementIndices| indices[0] + 3 * indices[1] + 6 * indices[2];
 
-        assert_eq!((matrix.nrows(), matrix.ncols()), (bra.len(), ket.len()));
-        for (i, bra_state) in bra.elements().enumerate() {
-            for (j, ket_state) in ket.elements().enumerate() {
-                assert_eq!(
-                    matrix[(i, j)],
-                    full[(position(bra_state), position(ket_state))],
-                    "i = {i}, j = {j}"
-                );
-            }
-        }
+        assert_eq!(matrix, coupling_reference(bra.elements(), ket.elements()));
     }
 
     #[test]
     fn test_linear_combination() {
-        let (space, (e, n, vib), _, _) = spaces();
+        let (space, (e, n, vib)) = spaces();
         let basis = space.select_unblocked(|_| true);
         let a = factor_mel!([e, vib], |[e, vib]| coupling(e, vib));
         let b = factor_diag_mel!([n, vib], |[n, vib]| level(n, vib));
@@ -934,7 +952,7 @@ mod tests {
 
     #[test]
     fn test_tensor() {
-        let (space, (e, n, vib), _, _) = spaces();
+        let (space, (e, n, vib)) = spaces();
         let basis = space.select(|s| odd_projection(s[e].1, s[n].1), |s| s[n].1);
         let flip = |e: Braket<ElectronSpin>| (3 * e.bra.1 - e.ket.1) as f64;
         let excite = |vib: Braket<Vibrational>| (vib.bra.0 - 2 * vib.ket.0 + 1) as f64;
@@ -956,7 +974,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "tensor product of operators acting on a common factor")]
     fn test_tensor_common_factor() {
-        let (_, (e, n, vib), _, _) = spaces();
+        let (_, (e, n, vib)) = spaces();
 
         factor_mel!([e, vib], |[e, vib]| coupling(e, vib)).tensor(&factor_diag_mel!([n, vib], |[n, vib]| level(n, vib)));
     }
@@ -981,7 +999,7 @@ mod tests {
 
     #[test]
     fn test_lifted_matches_flat() {
-        let (flat, (e, n, vib), _, _) = spaces();
+        let (flat, (e, n, vib)) = spaces();
         let flat_basis = flat.select_unblocked(|s| odd_projection(s[e].1, s[n].1) && s[vib].0 > 0);
         let vib_op = |vib: FactorId<Vibrational>| factor_mel!([vib], |[v]| (v.bra.0 + 3 * v.ket.0) as f64);
 
@@ -1049,8 +1067,8 @@ mod tests {
     #[test]
     #[should_panic(expected = "factor id of another factor space or of a replaced factor")]
     fn test_operator_of_another_space() {
-        let (space, _, _, _) = spaces();
-        let (_, (e, _, _), _, _) = spaces();
+        let (space, _) = spaces();
+        let (_, (e, _, _)) = spaces();
 
         factor_diag_mel!([e], |[e]| e.1 as f64).assemble(&space.select_unblocked(|_| true));
     }
@@ -1058,8 +1076,8 @@ mod tests {
     #[test]
     #[should_panic(expected = "bra and ket bases of different factor spaces")]
     fn test_between_different_spaces() {
-        let (space, _, _, _) = spaces();
-        let (other, (e, _, _), _, _) = spaces();
+        let (space, _) = spaces();
+        let (other, (e, _, _)) = spaces();
 
         let operator = factor_diag_mel!([e], |[e]| e.1 as f64);
         operator.assemble_between(&other.select_unblocked(|_| true), &space.select_unblocked(|_| true));
@@ -1068,8 +1086,8 @@ mod tests {
     #[test]
     #[should_panic(expected = "factor id of another factor space or of a replaced factor")]
     fn test_term_of_two_spaces() {
-        let (space, (e, _, _), _, _) = spaces();
-        let (_, (_, n, _), _, _) = spaces();
+        let (space, (e, _, _)) = spaces();
+        let (_, (_, n, _)) = spaces();
 
         factor_mel!([e, n], |[e, n]| (e.bra.1 + n.ket.1) as f64).assemble(&space.select_unblocked(|_| true));
     }
@@ -1077,7 +1095,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "operator term acting on a factor twice")]
     fn test_term_acting_twice() {
-        let (_, (e, _, _), _, _) = spaces();
+        let (_, (e, _, _)) = spaces();
 
         factor_mel!([e, e], |[a, b]| (a.bra.1 + b.ket.1) as f64);
     }

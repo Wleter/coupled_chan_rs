@@ -1032,9 +1032,6 @@ dependencies = [
  "downcast-rs",
  "dyn-clone",
  "faer",
- "nalgebra",
- "ndarray 0.17.2",
- "num-traits",
 ]
 
 [[package]]

@@ -25,7 +25,6 @@ use crate::space::{
     DynSubspaceElement,
     SpaceElement,
     SubspaceBasis,
-    SubspaceBasisOf,
     SubspaceElement,
     for_each_element,
 };
@@ -112,7 +111,6 @@ impl AnyFactorId {
         self.index
     }
 
-    #[cfg(feature = "faer")]
     pub(crate) fn key(self) -> FactorKey {
         self.key
     }
@@ -183,9 +181,8 @@ impl FactorSpace {
     ///
     /// Panics if `labels` is empty.
     pub fn push_factor<T: DynSubspaceElement>(&mut self, labels: Vec<T>) -> FactorId<T> {
-        let (factor, _) = SubspaceBasisOf::new(labels).forget();
         let key = FactorKey::next();
-        self.factors.push(factor);
+        self.factors.push(SubspaceBasis::new(labels));
         self.keys.push(key);
 
         FactorId {
@@ -222,7 +219,6 @@ impl FactorSpace {
         &self.factors
     }
 
-    #[cfg(feature = "faer")]
     pub(crate) fn keys(&self) -> &[FactorKey] {
         &self.keys
     }
@@ -233,7 +229,6 @@ impl FactorSpace {
     /// # Panics
     ///
     /// Panics if `index` is out of range or `labels` is empty.
-    #[cfg(feature = "faer")]
     pub(crate) fn replace_factor<L: DynSubspaceElement>(
         &self,
         index: usize,
@@ -246,11 +241,9 @@ impl FactorSpace {
             self.factors.len()
         );
 
-        let (factor, _) = SubspaceBasisOf::new(labels).forget();
-
         let mut factors = self.factors.clone();
         let mut keys = self.keys.clone();
-        factors[index] = factor;
+        factors[index] = SubspaceBasis::new(labels);
         keys[index] = key;
 
         let id = FactorId {

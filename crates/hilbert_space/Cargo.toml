@@ -4,20 +4,12 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-cc_matrix_utils = {path = "../cc_matrix_utils"}
+cc_matrix_utils = {path = "../cc_matrix_utils", features = ["faer"]}
 
 dyn-clone = {workspace = true}
 downcast-rs = {workspace = true}
-num-traits = {workspace = true}
 
-faer = { workspace = true, optional = true}
-nalgebra = { workspace = true, optional = true}
-ndarray = { workspace = true, optional = true}
+faer = { workspace = true }
 
 [dev-dependencies]
 cc_math_utils = {path = "../cc_math_utils"}
-
-[features]
-faer = ["dep:faer", "cc_matrix_utils/faer"]
-nalgebra = ["dep:nalgebra", "cc_matrix_utils/nalgebra"]
-ndarray = ["dep:ndarray", "cc_matrix_utils/ndarray"]

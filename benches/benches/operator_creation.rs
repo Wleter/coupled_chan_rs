@@ -1,13 +1,13 @@
+use std::sync::Arc;
+
 use diol::prelude::*;
-use hilbert_space::faer::Mat;
-use hilbert_space::operator::Operator;
-use hilbert_space::operator_mel;
-use hilbert_space::space::{
-    BasisElements,
-    BasisId,
-    SpaceBasis,
-    SubspaceBasisOf,
+use hilbert_space::factor_mel;
+use hilbert_space::factor_space::{
+    Basis,
+    FactorId,
+    FactorSpace,
 };
+use hilbert_space::faer::Mat;
 use spin_algebra::half_integer::{
     HalfI32,
     HalfU32,
@@ -22,7 +22,7 @@ const SIZES: [u32; 4] = [2, 4, 8, 16];
 
 fn main() -> eyre::Result<()> {
     for size in SIZES {
-        let difference = (DynamicOperator::new(size).build().0 - ManualOperator::new(size).build()).norm_max();
+        let difference = (DynamicOperator::new(size).build() - ManualOperator::new(size).build()).norm_max();
         assert!(
             difference < 1e-12,
             "operators differ by {difference:e} for doubled spin {size}"
@@ -59,41 +59,33 @@ pub fn manual_operator(bencher: Bencher, size: u32) {
 }
 
 /// `S2 · S4` in the basis of four spins `s = size / 2` with zero total projection, built with
-/// `hilbert_space`.
+/// `hilbert_space` (a `factor_mel!` operator assembled in the selected basis).
 struct DynamicOperator {
-    basis: BasisElements,
-    s2_id: BasisId<Spin>,
-    s4_id: BasisId<Spin>,
+    basis: Basis<()>,
+    s2: FactorId<Spin>,
+    s4: FactorId<Spin>,
 }
 
 impl DynamicOperator {
     fn new(size: u32) -> Self {
         let spins = get_spin_basis(HalfU32::from_doubled(size));
 
-        let mut basis = SpaceBasis::default();
-        let s1_id = basis.push_subspace(SubspaceBasisOf::new(spins.clone()));
-        let s2_id = basis.push_subspace(SubspaceBasisOf::new(spins.clone()));
-        let s3_id = basis.push_subspace(SubspaceBasisOf::new(spins.clone()));
-        let s4_id = basis.push_subspace(SubspaceBasisOf::new(spins.clone()));
+        let mut space = FactorSpace::new();
+        let s1 = space.push_factor(spins.clone());
+        let s2 = space.push_factor(spins.clone());
+        let s3 = space.push_factor(spins.clone());
+        let s4 = space.push_factor(spins);
 
-        let basis = basis.get_filtered_basis(|elements| {
-            let s1 = elements[s1_id];
-            let s2 = elements[s2_id];
-            let s3 = elements[s3_id];
-            let s4 = elements[s4_id];
+        let basis = Arc::new(space)
+            .select_unblocked(|labels| (labels[s1].m + labels[s2].m + labels[s3].m + labels[s4].m).double_value() == 0);
 
-            (s1.m + s2.m + s3.m + s4.m).double_value() == 0
-        });
-
-        Self { basis, s2_id, s4_id }
+        Self { basis, s2, s4 }
     }
 
     // Kept out of line so that the measured code does not depend on where it is called from.
     #[inline(never)]
-    fn build(&self) -> Operator<Mat<f64>> {
-        let (s2_id, s4_id) = (self.s2_id, self.s4_id);
-
-        operator_mel!(&self.basis, [s2_id, s4_id], |[s2, s4]| dot(s2, s4))
+    fn build(&self) -> Mat<f64> {
+        factor_mel!([self.s2, self.s4], |[s2, s4]| dot(s2, s4)).assemble(&self.basis)
     }
 }
 

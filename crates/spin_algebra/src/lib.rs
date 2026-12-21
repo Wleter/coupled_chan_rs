@@ -1,5 +1,4 @@
 pub mod angular;
-#[cfg(feature = "faer")]
 pub mod coupling;
 pub mod ops;
 use clebsch_gordan::half_integer::{
