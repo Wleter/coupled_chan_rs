@@ -406,6 +406,25 @@ mod tests {
         assert_matrix_eq(&operator.assemble_transformed(&symmetric), &expected);
     }
 
+    #[test]
+    fn test_assemble_transformed_between() {
+        // rows: the symmetric states; columns: the product states with l = 2 of another basis of
+        // the same space, so the two bases index different underlying states
+        let pair = pair();
+        let symmetric = pair.basis.transformed(exchange_states(1), |s| s.l);
+        let l_two = pair.basis.space().select_unblocked(|labels| labels[pair.l].0 == 2);
+        let identity: Vec<_> = (0..l_two.len()).map(|k| TransformedState::new(k, vec![(k, 1.0)])).collect();
+        let l_two_transformed = l_two.transformed(identity, |_| 0);
+
+        let (a, l) = (pair.a, pair.l);
+        let generic = factor_mel!([a, l], |[a, l]| (7 * a.bra.0 - 2 * a.ket.0 + 3 * l.bra.0 * l.ket.0 + 1)
+            as f64);
+        let expected = dense_transform(&symmetric).transpose() * generic.assemble_between(&pair.basis, &l_two);
+
+        let matrix = generic.assemble_transformed_between(&symmetric, &l_two_transformed);
+        assert_matrix_eq(&matrix, &expected);
+    }
+
     /// Swaps the atoms with the phase `(-1)^l`.
     fn exchange(pair: &Pair) -> impl FnMut(&BasisElementIndices) -> (Vec<usize>, f64) + use<> {
         let (a, b, l) = (pair.a, pair.b, pair.l);
