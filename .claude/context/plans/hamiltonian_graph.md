@@ -308,11 +308,14 @@ Status: `todo`, `in progress`, `done (<commit>)`.
        `modifications.rs`, old calcs and registries, old `potential_scalings.rs`,
        `dependant_search`); shared parts kept in place (fixes CALC-1, CALC-4, CALC-10) — done
        (5adae63);
-     - ii: `atomic_systems` old bases/specs/`operator_mel`/old `Parameters` derives; move
-       `OrbitalRecipe`/`OrbitalParity` in from `cc_system` — todo;
+     - ii: `atomic_systems` old bases (`atom_basis`, `diatom_basis`, `diatom_operators`,
+       `tram_basis`, `rotor_atom_basis`), `OperatorSpec`/`PotentialSpec` impls, legacy
+       `operator_mel` elements, old `Parameters` derives, `previous_operators` comparison tests
+       (fixes ATOM-2, ATOM-5) — done (71c0278);
      - iii: `cc_system` old `System`/`hamiltonian_spec`/registry/`param_modifications`/
-       `orbital_basis`, `cc_derive` `Parameters`; rename `GraphParameters` → `Parameters`;
-       `graph` up a level — todo;
+       `orbital_basis`, `cc_derive` `Parameters`; move `OrbitalRecipe`/`OrbitalParity` into
+       `atomic_systems` (not possible in ii: the old `OrbitalBasis` uses them, a cycle); rename
+       `GraphParameters` → `Parameters`; `graph` up a level — todo;
      - iv: unused `hilbert_space` `space`/`operator` items (keep what `spin_algebra` needs) —
        todo;
      - v: `cc_calculations` `graph` up a level, merged with the remaining shared modules — todo

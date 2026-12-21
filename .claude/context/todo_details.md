@@ -32,8 +32,6 @@ Line format: `- <ID>: **<crate>** `<file>` (`<symbol>`) — <issue>. <failing ca
 
 - CC-2: **coupled_chan** `src/coupling/composite.rs`, `src/coupling/diagonal.rs` (`RCoupling::asymptote_dep` impls for `Composite`, `Diagonal`) — `todo!()`; nothing calls it outside the crate today, but any caller panics. (found: ee97779)
 
-- ATOM-2: **atomic_systems** `src/operator_mel.rs` (`dipole_dipole_tram_mel`) — uses `wigner_3j(n_tot.bra.s, 2, n_tot.bra.s, …)` for the Wigner–Eckart factor of `N_tot`, which must be `(N' 2 N; −M' q M)`. Elements with `N' ≠ N` (the dipolar term couples `l` to `l ± 2` and so changes `N`) are wrong; `aniso_hifi_tram_mel` has the correct `ket.s`. The function is currently unused. (found: ee97779)
-
 - CALC-5: **cc_calculations** `src/calculations/dependence.rs` (`num_linspace`) — integer version: when `|end - start| < n - 1` it steps by one towards `end` and runs past it for `i > |end - start|` (`0..=2`, `n = 5` gives `0, 1, 2, 3, 4`); accepted for now, catching it (error or clamp) left for later. Intended, worth a doc comment: for larger ranges the step is truncated, so `end` is included only when `n - 1` divides `end - start` (`0..=10`, `n = 4` gives `0, 3, 6, 9`). (found: ee97779)
 
 - CALC-8: **cc_calculations** `src/graph/bound_states.rs` (`ResonancesCalc::calculate`) — by design, the dependant modifier is applied to `bound_input` only (bound states are found below threshold, scattering is computed above it), so the user input cannot change calc-input parameters there, and registering `energy` as a resonance dependant is unnecessary. Improvement wanted, not pressing. (found: ee97779)
@@ -83,8 +81,6 @@ Line format: `- <ID>: **<crate>** `<file>` (`<symbol>`) — <issue>. <failing ca
 
 
 - ATOM-4: **atomic_systems** `src/interactions.rs` (`Interactions::scaled_interactions`, `Spline` arm) — the scaling asserts have swapped messages (the `long_range` check says "short range" and vice versa). (found: ee97779)
-
-- ATOM-5: **atomic_systems** — style: `operator_mel.rs` closed-form TRAM elements (`percival_coef*`, `*_tram_mel`, `singlet/triplet_projection_uncoupled`) are unused, and `percival_coef` / `percival_coef_tram_mel` duplicate each other; `diatom_operators.rs` repeats the Zeeman/hifi closures per basis with only subsystem selectors changing; `CoupledDiatomBasis::new` (`diatom_basis.rs`) warns with `println!` from a library; `Analytic` (`interactions.rs`) derives `Parameters` without needing it; `SpinRotationSpec` builds the spin–spin dipolar + second-order SO curve, so the name does not match. (found: ee97779)
 
 - CALC-9: **cc_calculations** `src/calculations/dependence.rs` (`ParallelExecutor::par_execute`) — style: prints per-item errors and always returns `Ok`, so a failed grid point does not fail the run. (found: ee97779)
 
