@@ -293,7 +293,13 @@ Status: `todo`, `in progress`, `done (<commit>)`.
      ≤ 8.2e-12 rel (Im at ~1e-13 noise), S ≤ 3.2e-14 abs; top 3 bound states: 300 G ≤ 5e-11
      energy / 2.5e-11 occupations, 0 G ≤ 8.7e-10 / 4.8e-9 — within the old binary's own
      run-to-run spread at 0 G (1.1e-9 / 1.6e-8, HashMap term order), so not a regression
-   - 6e. `single channel` on the graph `Problem` — todo
+   - 6e. `single channel` on the graph `Problem`:
+     - i: generic one-channel calculations `cc_calculations::graph::single_channel` (W from the
+       radial terms' maskings and curves, `l`, red mass; potential values, scattering, bound
+       states), graph `DependantSearch` generic over the bound input; tested on the toy — done
+       (b3915a8);
+     - ii: the problem as a thin graph `Problem` (one channel, radial term `pec`), same JSON;
+       CLI comparison with `cmp/single_*` — todo
    - 6f. remove the old API (old `cc_calculations` framework, `cc_system` `HamiltonianSpec`/
      `System`/registry/`Parameters`, old `atomic_systems` specs and bases, unused old
      `hilbert_space` items); move `OrbitalRecipe`/`OrbitalParity` out of `cc_system` (into

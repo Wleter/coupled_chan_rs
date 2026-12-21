@@ -1,4 +1,4 @@
-<!-- synced: 27d8bab -->
+<!-- synced: b3915a8 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -165,14 +165,28 @@ Serde front end of `coupled_chan::bound`; the search and matching live there.
   (`distance`), `hamiltonian_terms_mods` (`distance`), `scattering_mods` (`energy`, `r_min`,
   `r_max`, `step_scaling`). Reuses the old input/data types.
 - `graph/bound_states.rs`: `BoundStatesCalc<I> { registry }` (`SingleCalc`, reuses
-  `BoundStateCalcInput`/`BoundStateData`, `dependant_search`-like private `DependantSearch`
-  (search, dependant modifier, `|err|`; probes the modifier at the range midpoint), private
+  `BoundStateCalcInput`/`BoundStateData`, `dependant_search`-like `pub(crate)`
+  `DependantSearch<I, C>` (`new(registry, dependant, settings)`, generic over the bound input;
+  search, dependant modifier, `|err|`; probes the modifier at the range midpoint), private
   `Evaluator` setting the dependant and building `W` via `collision_w_matrix`, then
   `locate_states`/`StateOutputs`); `ResonancesCalc<I> { bound }` (`SingleCalc`, `ResonancesInput`,
   `refine_resonance` with `ScatteringCalc` for `s_length`; untested, CALC-14);
-  `set_parameter(modifier, f64)`; registries `bound_states_mods` (search settings, radii,
+  `pub(crate) set_parameter(modifier, f64)`; registries `bound_states_mods` (search settings, radii,
   `step_scaling`), `bound_states_search_mods` (`energy`). Tests on the toy with `l_max = 0` in a
   box (`ψ' = 0` at both ends) against analytic levels.
+- `graph/single_channel.rs`: calculations on any one-channel `System<I>`.
+  `collision_w_function(system, energy)` → `CollisionWFunction<ChannelPotential>`
+  (`Composite<Scaled<DynInteraction>>`, each radial term's curve scaled by masking `(0, 0)`; `l`
+  of the channel, `red_mass`; error unless one channel). `SingleChanPropagator` (Johnson / Airy,
+  `SingleChanLogDerivMethod`, `scale_step`). `PotentialValuesCalc` (`PotentialInput { distance
+  }` → `EnergyLevelsData` with `V + l(l+1)/2μr²`), `SingleChanScatteringCalc`
+  (`SingleChanScatteringInput` → `SValueData`), `SingleChanBoundStatesCalc<I> { registry }`
+  (`SingleChanBoundInput` with flattened `BoundSearchSettings`, `setup()`; → `SingleChanBoundData
+  { nodes, parameter, wave_function }`; private `Evaluator`). Registries `potential_mods`,
+  `single_chan_scattering_mods`, `single_chan_bound_states_mods` (energy, radii incl. `r_match`,
+  `step_scaling`), `single_chan_bound_states_search_mods` (`energy`). Tested on the toy with one
+  state (constant potential): potential, hard-sphere scattering, box states over energy / depth,
+  two-channel error.
 - `graph/potential_scalings.rs`: `GridValue` for `PecPolarizationScaling` and
   `PesPolarizationScaling` (number = scaling); `pec_scaling_recipe` / `pes_scaling_recipe`
   (`select` gives the (curves, scalings) inputs) — apply `Pec…`/`PesPolarizationScalings::apply`.
