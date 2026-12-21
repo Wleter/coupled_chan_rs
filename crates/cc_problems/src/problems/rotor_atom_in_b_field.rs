@@ -77,12 +77,12 @@ use unit_systems::quantities::phys_quantities::{
 };
 
 use crate::problems::common::{
-    FieldProblem,
+    ScanProblem,
     Structure,
     au_node,
-    field_calculations,
     operator_term,
     register_atom,
+    scan_calculations,
     zeeman_node,
 };
 
@@ -180,8 +180,9 @@ pub struct RotorAtomInBFieldParams {
 type RotorAtomInputs = ProblemInputs<RotorAtomInBFieldProblem>;
 
 /// Basis modifiers `n_max`, `l_max` and `n_tot` (the largest `N`, keeping the kind of
-/// [`TotalRotationRecipe`]); parameter modifiers `magnetic_field`, `red_mass` and `pes_scaling`.
-impl FieldProblem for RotorAtomInBFieldProblem {
+/// [`TotalRotationRecipe`]); parameter modifiers `magnetic_field`, `pes_scaling` and `red_mass`,
+/// all of which bound-state searches may vary; levels over `magnetic_field`.
+impl ScanProblem for RotorAtomInBFieldProblem {
     fn basis_mods<C: 'static>() -> ModifierRegistry<RotorAtomInputs, C> {
         let recipe = |i: &RotorAtomInputs| i.basis.recipe;
 
@@ -207,17 +208,23 @@ impl FieldProblem for RotorAtomInBFieldProblem {
     }
 
     fn params_mods<C: 'static>() -> ModifierRegistry<RotorAtomInputs, C> {
-        ModifierRegistry::new()
-            .with("magnetic_field", Self::magnetic_field())
-            .with("red_mass", ModifierRecipe::set_input(|i: &RotorAtomInputs| i.params.red_mass))
+        Self::bound_search_mods()
+    }
+
+    fn bound_search_mods<C: 'static>() -> ModifierRegistry<RotorAtomInputs, C> {
+        Self::levels_mods()
             .with(
                 "pes_scaling",
                 pes_scaling_recipe(|i: &RotorAtomInputs| (i.params.pes, i.params.scalings)),
             )
+            .with("red_mass", ModifierRecipe::set_input(|i: &RotorAtomInputs| i.params.red_mass))
     }
 
-    fn magnetic_field<C: 'static>() -> ModifierRecipe<RotorAtomInputs, C> {
-        ModifierRecipe::set_input(|i: &RotorAtomInputs| i.params.b_field)
+    fn levels_mods<C: 'static>() -> ModifierRegistry<RotorAtomInputs, C> {
+        ModifierRegistry::new().with(
+            "magnetic_field",
+            ModifierRecipe::set_input(|i: &RotorAtomInputs| i.params.b_field),
+        )
     }
 }
 
@@ -234,7 +241,7 @@ impl Default for RotorAtomInBFieldProblem {
 impl RotorAtomInBFieldProblem {
     pub fn new() -> Self {
         Self {
-            calculations: field_calculations(),
+            calculations: scan_calculations(),
         }
     }
 }

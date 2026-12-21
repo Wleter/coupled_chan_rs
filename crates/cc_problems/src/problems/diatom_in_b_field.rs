@@ -74,11 +74,11 @@ use unit_systems::quantities::phys_quantities::{
 };
 
 use crate::problems::common::{
-    FieldProblem,
+    ScanProblem,
     Structure,
     au_node,
-    field_calculations,
     register_atom,
+    scan_calculations,
 };
 
 /// The basis recipe: the atoms, the orbital angular momenta and the selected states.
@@ -123,9 +123,9 @@ pub struct DiatomInBFieldParams {
 
 type DiatomInputs = ProblemInputs<DiatomInBFieldProblem>;
 
-/// Basis modifier `l` (the orbital recipe); parameter modifiers `magnetic_field`, `red_mass` and
-/// `pec_scaling`.
-impl FieldProblem for DiatomInBFieldProblem {
+/// Basis modifier `l` (the orbital recipe); parameter modifiers `magnetic_field`, `pec_scaling` and
+/// `red_mass`, all of which bound-state searches may vary; levels over `magnetic_field`.
+impl ScanProblem for DiatomInBFieldProblem {
     fn basis_mods<C: 'static>() -> ModifierRegistry<DiatomInputs, C> {
         ModifierRegistry::new().with(
             "l",
@@ -137,17 +137,23 @@ impl FieldProblem for DiatomInBFieldProblem {
     }
 
     fn params_mods<C: 'static>() -> ModifierRegistry<DiatomInputs, C> {
-        ModifierRegistry::new()
-            .with("magnetic_field", Self::magnetic_field())
-            .with("red_mass", ModifierRecipe::set_input(|i: &DiatomInputs| i.params.red_mass))
+        Self::bound_search_mods()
+    }
+
+    fn bound_search_mods<C: 'static>() -> ModifierRegistry<DiatomInputs, C> {
+        Self::levels_mods()
             .with(
                 "pec_scaling",
                 pec_scaling_recipe(|i: &DiatomInputs| (i.params.pecs, i.params.scalings)),
             )
+            .with("red_mass", ModifierRecipe::set_input(|i: &DiatomInputs| i.params.red_mass))
     }
 
-    fn magnetic_field<C: 'static>() -> ModifierRecipe<DiatomInputs, C> {
-        ModifierRecipe::set_input(|i: &DiatomInputs| i.params.b_field)
+    fn levels_mods<C: 'static>() -> ModifierRegistry<DiatomInputs, C> {
+        ModifierRegistry::new().with(
+            "magnetic_field",
+            ModifierRecipe::set_input(|i: &DiatomInputs| i.params.b_field),
+        )
     }
 }
 
@@ -164,7 +170,7 @@ impl Default for DiatomInBFieldProblem {
 impl DiatomInBFieldProblem {
     pub fn new() -> Self {
         Self {
-            calculations: field_calculations(),
+            calculations: scan_calculations(),
         }
     }
 }

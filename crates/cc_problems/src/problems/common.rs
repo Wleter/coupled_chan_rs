@@ -1,4 +1,4 @@
-//! Parts shared by the graph problems: the calculations of a problem in a magnetic field, and
+//! Parts shared by the graph problems: the calculations of a problem scanned over its inputs, and
 //! helpers that register Hamiltonian terms of factor operators.
 
 use std::collections::BTreeMap;
@@ -13,7 +13,6 @@ use cc_calculations::{
     DependenceCalc,
     EnergyLevelsCalc,
     HamiltonianTermsCalc,
-    ModifierRecipe,
     ModifierRegistry,
     Problem,
     ProblemInputs,
@@ -47,30 +46,36 @@ use unit_systems::quantities::{
     Scalar,
 };
 
-/// A problem in a magnetic field, by the modifiers of its inputs.
-pub trait FieldProblem: Problem {
+/// A problem scanned over its inputs, by the modifiers of its inputs.
+pub trait ScanProblem: Problem {
     /// Returns the modifiers of the basis recipe.
     fn basis_mods<C: 'static>() -> ModifierRegistry<ProblemInputs<Self>, C>;
 
-    /// Returns the modifiers of the parameters, also used by searches; they include
-    /// `magnetic_field`.
+    /// Returns the modifiers of the parameters.
     fn params_mods<C: 'static>() -> ModifierRegistry<ProblemInputs<Self>, C>;
 
-    /// Returns the modifier recipe of the magnetic field.
-    fn magnetic_field<C: 'static>() -> ModifierRecipe<ProblemInputs<Self>, C>;
+    /// Returns the modifiers of the parameters that bound-state searches may vary, besides the
+    /// energy.
+    ///
+    /// A search brackets states by their node count, so it needs parameters on which the phase
+    /// integrals depend monotonically, e.g. a magnetic field or a full scaling of the potentials.
+    fn bound_search_mods<C: 'static>() -> ModifierRegistry<ProblemInputs<Self>, C>;
+
+    /// Returns the modifiers of the parameters that the energy levels are scanned over.
+    fn levels_mods<C: 'static>() -> ModifierRegistry<ProblemInputs<Self>, C>;
 }
 
 /// Returns the calculations of the problem `P` with its modifiers:
 ///
 /// - `hamiltonian terms`, `adiabats scan`: with the modifiers of their calculation only;
-/// - `levels scan`: over the magnetic field;
+/// - `levels scan`: over [`ScanProblem::levels_mods`];
 /// - `scattering scan`, `bound states scan`: over the basis, the parameters and their calculation
 ///   inputs;
 /// - `resonances scan`: over the basis and the parameters.
 ///
-/// Bound states and resonances search over the parameters.
-pub fn field_calculations<P: FieldProblem>() -> Calculations<P> {
-    let search = || P::params_mods().extend(bound_states_search_mods());
+/// Bound states and resonances search over [`ScanProblem::bound_search_mods`] and the energy.
+pub fn scan_calculations<P: ScanProblem>() -> Calculations<P> {
+    let search = || P::bound_search_mods().extend(bound_states_search_mods());
     let bound_states = BoundStatesCalc::new(search());
     let resonances = ResonancesCalc::new(BoundStatesCalc::new(search()));
 
@@ -81,10 +86,7 @@ pub fn field_calculations<P: FieldProblem>() -> Calculations<P> {
         ),
         (
             "levels scan".into(),
-            Box::new(DependenceCalc::new(
-                EnergyLevelsCalc,
-                ModifierRegistry::new().with("magnetic_field", P::magnetic_field()),
-            )) as _,
+            Box::new(DependenceCalc::new(EnergyLevelsCalc, P::levels_mods())) as _,
         ),
         (
             "adiabats scan".into(),
