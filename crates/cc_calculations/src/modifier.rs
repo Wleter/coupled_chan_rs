@@ -21,10 +21,27 @@ use unit_systems::quantities::{
     Scalar,
 };
 
-use crate::calculations::dependence::{
-    GridModifier,
-    ModifierLookup,
-};
+/// A modifier created from a grid value, with the number that represents its value in grids
+/// (interpolation between limits) and in the output.
+pub trait GridModifier {
+    /// Returns the number of the value.
+    fn as_number(&self) -> Result<Number>;
+
+    /// Sets the value from a number.
+    fn set_number(&mut self, number: Number) -> Result<()>;
+}
+
+/// The named modifiers that grid values can refer to.
+pub trait ModifierLookup {
+    type Modifier: GridModifier + ?Sized;
+
+    /// Creates the modifier `name` with the value given in the input as `value`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if there is no modifier `name` or `value` is not a valid value of it.
+    fn create(&self, name: &str, value: Value) -> Result<Box<Self::Modifier>>;
+}
 
 /// A change of a system's inputs or a calculation's input `C`, for a value given in the input
 /// file (a grid point or a searched parameter).

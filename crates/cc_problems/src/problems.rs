@@ -6,8 +6,7 @@ pub mod single_chan;
 use std::collections::HashMap;
 
 use anyhow::Result;
-use cc_calculations::GraphProblem;
-use cc_calculations::problems::{
+use cc_calculations::{
     DynProblem,
     ProblemInput,
 };
@@ -19,9 +18,9 @@ use crate::problems::single_chan::SingleChanProblem;
 
 pub fn available_problems() -> AvailableProblems {
     let mut problems = AvailableProblems::default();
-    problems.insert(GraphProblem(DiatomInBFieldProblem::new()));
-    problems.insert(GraphProblem(RotorAtomInBFieldProblem::new()));
-    problems.insert(GraphProblem(SingleChanProblem::new()));
+    problems.insert(DiatomInBFieldProblem::new());
+    problems.insert(RotorAtomInBFieldProblem::new());
+    problems.insert(SingleChanProblem::new());
 
     problems
 }

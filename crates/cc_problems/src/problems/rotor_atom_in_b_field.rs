@@ -419,7 +419,7 @@ impl Problem for RotorAtomInBFieldProblem {
 #[cfg(test)]
 mod tests {
     use atomic_systems::interactions::SpinConfiguration;
-    use cc_calculations::calculations::dependence::ModifierLookup;
+    use cc_calculations::modifier::ModifierLookup;
     use serde_json::json;
 
     use super::*;

@@ -1,12 +1,7 @@
-use std::path::PathBuf;
-
 use anyhow::Result;
-use cc_qol_utils::saving::FileAccess;
-use rayon::prelude::*;
 use serde::{
     Deserialize,
     Deserializer,
-    Serialize,
 };
 use serde_json::{
     Number,
@@ -14,32 +9,10 @@ use serde_json::{
 };
 use smallvec::SmallVec;
 
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
-#[schemars(deny_unknown_fields, rename = "DependenceCalcInput<{C}>")]
-pub struct DependenceCalcInput<C> {
-    pub save_filepath: PathBuf,
-    #[serde(default = "default_file_access")]
-    pub save_option: FileAccess,
-
-    #[serde(flatten)]
-    pub calc: C,
-    #[serde(default)]
-    pub grid: Option<GridParams>,
-
-    #[serde(default)]
-    pub parallelism: Parallelism,
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct DependenceData<P, D> {
-    pub index: usize,
-    pub parameter: P,
-    pub data: D,
-}
-
-fn default_file_access() -> FileAccess {
-    FileAccess::Append
-}
+use crate::modifier::{
+    GridModifier,
+    ModifierLookup,
+};
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type")]
@@ -205,28 +178,6 @@ fn interval<L: ModifierLookup>(
     Ok((start, end, modifier))
 }
 
-/// A modifier created from a grid value, with the number that represents its value in grids
-/// (interpolation between limits) and in the output.
-pub trait GridModifier {
-    /// Returns the number of the value.
-    fn as_number(&self) -> Result<Number>;
-
-    /// Sets the value from a number.
-    fn set_number(&mut self, number: Number) -> Result<()>;
-}
-
-/// The named modifiers that grid values can refer to.
-pub trait ModifierLookup {
-    type Modifier: GridModifier + ?Sized;
-
-    /// Creates the modifier `name` with the value given in the input as `value`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if there is no modifier `name` or `value` is not a valid value of it.
-    fn create(&self, name: &str, value: Value) -> Result<Box<Self::Modifier>>;
-}
-
 pub struct GridPoint<M: ?Sized> {
     pub numbers: SmallVec<[Number; 3]>,
     pub modifiers: SmallVec<[Box<M>; 3]>,
@@ -287,115 +238,6 @@ pub fn num_logspace(start: Number, end: Number, n: usize, i: usize) -> Number {
     } else {
         panic!("different start and end number types for logspace provided")
     }
-}
-
-use indicatif::{
-    ProgressBar,
-    ProgressStyle,
-};
-
-pub struct ParallelExecutor<T> {
-    indicator: Indicator,
-    parallelism: Parallelism,
-    execute: T,
-}
-
-impl<T: Send + Clone> ParallelExecutor<T> {
-    pub fn new(execute: T) -> Self {
-        Self {
-            indicator: Default::default(),
-            parallelism: Default::default(),
-            execute,
-        }
-    }
-
-    pub fn with_indicator(mut self, indicator: Indicator) -> Self {
-        self.indicator = indicator;
-
-        self
-    }
-
-    pub fn with_parallelism(mut self, parallelism: Parallelism) -> Self {
-        self.parallelism = parallelism;
-
-        self
-    }
-
-    pub fn par_execute<'a, D, F>(mut self, data: Vec<D>, op: F) -> Result<()>
-    where
-        D: Send + Sync + std::fmt::Debug + 'a + Clone,
-        F: Fn(&mut T, D) -> Result<()> + Sync + Send,
-    {
-        let bar = match self.indicator {
-            Indicator::Progress(style) => Some(ProgressBar::new(data.len() as u64).with_style(style)),
-            Indicator::None => None,
-        };
-
-        match self.parallelism {
-            Parallelism::Rayon(n) => {
-                let pool = rayon::ThreadPoolBuilder::new().num_threads(n).build()?;
-                pool.install(|| {
-                    data.into_par_iter().for_each_with(self.execute, |p, d| {
-                        if let Some(b) = &bar {
-                            b.inc(1);
-                        }
-                        if let Err(e) = op(p, d.clone()) {
-                            eprintln!("error {e} encountered on data {d:?}")
-                        }
-                    });
-                });
-            }
-            Parallelism::Seq => {
-                for d in data.into_iter() {
-                    if let Some(b) = &bar {
-                        b.inc(1);
-                    }
-
-                    if let Err(e) = op(&mut self.execute, d.clone()) {
-                        eprintln!("error {e} encountered on data {d:?}")
-                    }
-                }
-            }
-        }
-
-        if let Some(b) = bar {
-            b.finish();
-        }
-
-        Ok(())
-    }
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
-#[schemars(deny_unknown_fields)]
-pub enum Parallelism {
-    Rayon(usize),
-    Seq,
-}
-
-impl Default for Parallelism {
-    fn default() -> Self {
-        Parallelism::Rayon(rayon::current_num_threads())
-    }
-}
-
-#[derive(Clone)]
-pub enum Indicator {
-    Progress(ProgressStyle),
-    None,
-}
-
-impl Default for Indicator {
-    fn default() -> Self {
-        Self::Progress(default_progress_style())
-    }
-}
-
-pub fn default_progress_style() -> ProgressStyle {
-    ProgressStyle::with_template("{spinner:.green} [{elapsed_precise}] [{bar:40.cyan/blue}] {pos:>7}/{len:7} ({eta})")
-        .unwrap()
-        .progress_chars("#>-")
 }
 
 #[derive(Clone, Debug)]

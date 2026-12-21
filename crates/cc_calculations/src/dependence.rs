@@ -1,20 +1,27 @@
+use std::path::PathBuf;
+
 use anyhow::{
     Context,
     Result,
 };
 use cc_qol_utils::saving::{
     DataSaver,
+    FileAccess,
     JsonFormat,
 };
 use cc_system::System;
-use serde::Serialize;
+use indicatif::{
+    ProgressBar,
+    ProgressStyle,
+};
+use rayon::prelude::*;
+use serde::{
+    Deserialize,
+    Serialize,
+};
 
 use crate::InputData;
-use crate::calculations::dependence::{
-    DependenceCalcInput,
-    DependenceData,
-    ParallelExecutor,
-};
+use crate::grid::GridParams;
 use crate::modifier::{
     ModifierRegistry,
     Modify,
@@ -23,8 +30,42 @@ use crate::problem::{
     Calc,
     Problem,
     ProblemInputs,
+    TypedProblemInput,
 };
-use crate::problems::TypedProblemInput;
+
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields, rename = "DependenceCalcInput<{C}>")]
+pub struct DependenceCalcInput<C> {
+    pub save_filepath: PathBuf,
+    #[serde(default = "default_file_access")]
+    pub save_option: FileAccess,
+
+    #[serde(flatten)]
+    pub calc: C,
+    #[serde(default)]
+    pub grid: Option<GridParams>,
+
+    #[serde(default)]
+    pub parallelism: Parallelism,
+}
+
+fn default_file_access() -> FileAccess {
+    FileAccess::Append
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(deny_unknown_fields)]
+pub enum Parallelism {
+    Rayon(usize),
+    Seq,
+}
+
+impl Default for Parallelism {
+    fn default() -> Self {
+        Parallelism::Rayon(rayon::current_num_threads())
+    }
+}
 
 /// A calculation at one point: one evaluation on a system with inputs `I`.
 pub trait SingleCalc<I>: Send + Sync {
@@ -153,6 +194,103 @@ where
     }
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct DependenceData<P, D> {
+    pub index: usize,
+    pub parameter: P,
+    pub data: D,
+}
+
+pub struct ParallelExecutor<T> {
+    indicator: Indicator,
+    parallelism: Parallelism,
+    execute: T,
+}
+
+impl<T: Send + Clone> ParallelExecutor<T> {
+    pub fn new(execute: T) -> Self {
+        Self {
+            indicator: Default::default(),
+            parallelism: Default::default(),
+            execute,
+        }
+    }
+
+    pub fn with_indicator(mut self, indicator: Indicator) -> Self {
+        self.indicator = indicator;
+
+        self
+    }
+
+    pub fn with_parallelism(mut self, parallelism: Parallelism) -> Self {
+        self.parallelism = parallelism;
+
+        self
+    }
+
+    pub fn par_execute<'a, D, F>(mut self, data: Vec<D>, op: F) -> Result<()>
+    where
+        D: Send + Sync + std::fmt::Debug + 'a + Clone,
+        F: Fn(&mut T, D) -> Result<()> + Sync + Send,
+    {
+        let bar = match self.indicator {
+            Indicator::Progress(style) => Some(ProgressBar::new(data.len() as u64).with_style(style)),
+            Indicator::None => None,
+        };
+
+        match self.parallelism {
+            Parallelism::Rayon(n) => {
+                let pool = rayon::ThreadPoolBuilder::new().num_threads(n).build()?;
+                pool.install(|| {
+                    data.into_par_iter().for_each_with(self.execute, |p, d| {
+                        if let Some(b) = &bar {
+                            b.inc(1);
+                        }
+                        if let Err(e) = op(p, d.clone()) {
+                            eprintln!("error {e} encountered on data {d:?}")
+                        }
+                    });
+                });
+            }
+            Parallelism::Seq => {
+                for d in data.into_iter() {
+                    if let Some(b) = &bar {
+                        b.inc(1);
+                    }
+
+                    if let Err(e) = op(&mut self.execute, d.clone()) {
+                        eprintln!("error {e} encountered on data {d:?}")
+                    }
+                }
+            }
+        }
+
+        if let Some(b) = bar {
+            b.finish();
+        }
+
+        Ok(())
+    }
+}
+
+#[derive(Clone)]
+pub enum Indicator {
+    Progress(ProgressStyle),
+    None,
+}
+
+impl Default for Indicator {
+    fn default() -> Self {
+        Self::Progress(default_progress_style())
+    }
+}
+
+pub fn default_progress_style() -> ProgressStyle {
+    ProgressStyle::with_template("{spinner:.green} [{elapsed_precise}] [{bar:40.cyan/blue}] {pos:>7}/{len:7} ({eta})")
+        .unwrap()
+        .progress_chars("#>-")
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -165,12 +303,14 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::calculations::dependence::{
+    use crate::grid::{
         GridParams,
-        ModifierLookup,
         NamedValue,
     };
-    use crate::modifier::ModifierRecipe;
+    use crate::modifier::{
+        ModifierLookup,
+        ModifierRecipe,
+    };
     use crate::toy::{
         Params,
         ParamsInputs,

@@ -107,8 +107,10 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::calculations::dependence::ModifierLookup;
-    use crate::modifier::ModifierRegistry;
+    use crate::modifier::{
+        ModifierLookup,
+        ModifierRegistry,
+    };
 
     #[derive(Parameters)]
     struct Params {

@@ -171,7 +171,7 @@ impl Problem for SingleChanProblem {
 #[cfg(test)]
 mod tests {
     use atomic_systems::interactions::pec::PecScalingType;
-    use cc_calculations::calculations::dependence::ModifierLookup;
+    use cc_calculations::modifier::ModifierLookup;
     use coupled_chan::Interaction;
     use serde_json::json;
 

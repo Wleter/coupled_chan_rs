@@ -1,11 +1,13 @@
-//! A toy system for the tests of the graph calculations.
+//! A toy system and helpers for the tests of the calculations.
 
+use std::f64::consts::SQRT_2;
 use std::sync::Arc;
 use std::sync::atomic::{
     AtomicUsize,
     Ordering,
 };
 
+use anyhow::Result;
 use cc_system::{
     Channels,
     GraphBuilder,
@@ -26,6 +28,7 @@ use hilbert_space::factor_space::{
     FactorId,
     FactorSpace,
 };
+use hilbert_space::faer::Mat;
 use hilbert_space::{
     factor_diag_mel,
     factor_mel,
@@ -133,4 +136,33 @@ pub fn toy(params: Params, builds: Arc<AtomicUsize>) -> Toy {
         l,
         m,
     }
+}
+
+/// The toy system with the default parameters.
+pub fn default_toy() -> Toy {
+    toy(Params::default(), Arc::new(AtomicUsize::new(0)))
+}
+
+/// Returns the only result of a calculation; panics on none or more than one.
+pub fn single<D>(results: impl IntoIterator<Item = Result<D>>) -> Result<D> {
+    let mut results = results.into_iter();
+    let result = results.next().expect("one result");
+    assert!(results.next().is_none(), "more than one result");
+
+    result
+}
+
+/// The lowest asymptotic level of the default toy system (block `l = 0`): `B - √2 mixing`.
+pub const THRESHOLD: f64 = 2.0 - 0.25 * SQRT_2;
+
+/// Returns `H + V + L² / 2μr²` of the default toy system at `r`, assembled directly.
+pub fn effective_hamiltonian(toy: &mut Toy, r: f64) -> Mat<f64> {
+    let params = Params::default();
+    let basis = toy.system.get(toy.basis);
+    let centrifugal = factor_diag_mel!([toy.l], |[l]| (l * (l + 1)) as f64).assemble(&basis);
+
+    params.b_field * rotation(toy.l).assemble(&basis)
+        + params.mixing * flip(toy.m).assemble(&basis)
+        + params.depth * well(toy.m).assemble(&basis)
+        + (1.0 / (2.0 * params.red_mass * r * r)) * centrifugal
 }

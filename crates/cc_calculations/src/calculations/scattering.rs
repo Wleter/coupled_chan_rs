@@ -1,3 +1,5 @@
+use anyhow::Result;
+use cc_system::System;
 use coupled_chan::cc_propagator::step_strategy::{
     ConstRefStepStrat,
     LinearRefStepStrat,
@@ -50,7 +52,15 @@ use unit_systems::quantities::{
     Scalar,
 };
 
-use crate::problems::mat_as_nested_vec;
+use crate::calculations::{
+    collision_w_matrix,
+    mat_as_nested_vec,
+};
+use crate::dependence::SingleCalc;
+use crate::modifier::{
+    ModifierRecipe,
+    ModifierRegistry,
+};
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
@@ -97,6 +107,48 @@ impl ScatteringCalcInput {
 
         SMatrixData::new(&SMatrix::from_log_deriv(&sol, w_matrix))
     }
+}
+
+/// The S matrix of a collision, propagated outwards from `r_min`, where all channels must be
+/// locally closed.
+pub struct ScatteringCalc;
+
+impl<I> SingleCalc<I> for ScatteringCalc {
+    type Input = ScatteringCalcInput;
+    type Data = SMatrixData;
+
+    fn calculate(
+        &self,
+        system: &mut System<I>,
+        input: &mut ScatteringCalcInput,
+    ) -> impl IntoIterator<Item = Result<SMatrixData>> {
+        let energy = atomic_units::units_converter().scalar_value(&input.energy);
+        let w_matrix = collision_w_matrix(system, energy, input.entrance);
+
+        [Ok(input.scattering(&w_matrix))]
+    }
+}
+
+/// Modifiers of the scattering input: `energy`, `r_min`, `r_max` and `step_scaling` (scales the
+/// propagation steps).
+pub fn scattering_mods<I: 'static>() -> ModifierRegistry<I, ScatteringCalcInput> {
+    ModifierRegistry::new()
+        .with(
+            "energy",
+            ModifierRecipe::set_calc(|c: &mut ScatteringCalcInput, e: &Scalar<Energy>| c.energy = e.clone()),
+        )
+        .with(
+            "r_min",
+            ModifierRecipe::set_calc(|c: &mut ScatteringCalcInput, r: &Scalar<Length>| c.r_min = r.clone()),
+        )
+        .with(
+            "r_max",
+            ModifierRecipe::set_calc(|c: &mut ScatteringCalcInput, r: &Scalar<Length>| c.r_max = r.clone()),
+        )
+        .with(
+            "step_scaling",
+            ModifierRecipe::set_calc(|c: &mut ScatteringCalcInput, s: &f64| c.propagator.scale_step(*s)),
+        )
 }
 
 #[derive(Debug, Clone, Serialize)]

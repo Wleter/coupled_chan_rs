@@ -305,7 +305,7 @@ impl Problem for DiatomInBFieldProblem {
 
 #[cfg(test)]
 mod tests {
-    use cc_calculations::calculations::dependence::ModifierLookup;
+    use cc_calculations::modifier::ModifierLookup;
     use serde_json::json;
 
     use super::*;

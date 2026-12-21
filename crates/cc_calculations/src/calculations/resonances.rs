@@ -1,13 +1,25 @@
 use std::mem::swap;
 
+use anyhow::Result;
+use cc_system::System;
 use hilbert_space::faer::complex::Complex64;
 use serde::{
     Deserialize,
     Serialize,
 };
 
-use crate::calculations::bound_states::BoundStateCalcInput;
-use crate::calculations::scattering::ScatteringCalcInput;
+use crate::calculations::bound_states::{
+    BoundStateCalcInput,
+    BoundStateData,
+    BoundStatesCalc,
+    DependantSearch,
+    set_parameter,
+};
+use crate::calculations::scattering::{
+    ScatteringCalc,
+    ScatteringCalcInput,
+};
+use crate::dependence::SingleCalc;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ResonancesData {
@@ -213,6 +225,64 @@ fn get_resonance(s: [(f64, Complex64); 3]) -> (f64, f64, f64) {
     let width = a_bg_width / a_bg;
 
     (a_bg, p_res, width)
+}
+
+/// The resonances in the dependant parameter of the bound-state input: its bound states (at the
+/// collision energy), each refined by fitting the scattering length near it
+/// ([`refine_resonance`]).
+///
+/// The scattering input is separate from the bound-state input, so the dependant affects the
+/// scattering only if it is a system input.
+pub struct ResonancesCalc<I> {
+    bound: BoundStatesCalc<I>,
+}
+
+impl<I> ResonancesCalc<I> {
+    /// Creates the calculation locating the bound states with `bound`.
+    pub fn new(bound: BoundStatesCalc<I>) -> Self {
+        Self { bound }
+    }
+}
+
+impl<I> SingleCalc<I> for ResonancesCalc<I> {
+    type Input = ResonancesInput;
+    type Data = ResonancesData;
+
+    fn validate_input(&self, input: &ResonancesInput) -> Result<()> {
+        self.bound.validate_input(&input.bound_input)
+    }
+
+    fn calculate(
+        &self,
+        system: &mut System<I>,
+        input: &mut ResonancesInput,
+    ) -> impl IntoIterator<Item = Result<ResonancesData>> {
+        let states: Vec<Result<BoundStateData>> =
+            (self.bound).calculate(system, &mut input.bound_input).into_iter().collect();
+
+        let bound_input = &input.bound_input;
+        let mut dependant = match DependantSearch::new(&self.bound.registry, &bound_input.dependant, &bound_input.search) {
+            Ok(dependant) => dependant,
+            Err(error) => return vec![Err(error)],
+        };
+        let fit = input.fit();
+
+        (states.into_iter())
+            .map(|state| {
+                refine_resonance(fit, state?.parameter, dependant.tolerance, |p| {
+                    set_parameter(&mut *dependant.modifier, p)?;
+                    dependant.modifier.apply(&mut system.inputs_mut(), &mut input.bound_input);
+
+                    let data = (ScatteringCalc
+                        .calculate(system, &mut input.scattering_input)
+                        .into_iter()
+                        .next())
+                    .expect("the scattering calculation has one result")?;
+                    Ok(data.s_length)
+                })
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]

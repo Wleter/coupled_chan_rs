@@ -43,10 +43,12 @@ use unit_systems::quantities::phys_quantities::{
 
 use crate::calculations::bound_states::{
     BoundSearchSettings,
+    DependantSearch,
     RegionParams,
     WaveFunctionData,
     bound_region,
     locate_states,
+    set_parameter,
 };
 use crate::calculations::levels::EnergyLevelsData;
 use crate::calculations::scattering::{
@@ -55,10 +57,6 @@ use crate::calculations::scattering::{
     LinearRefStep,
 };
 use crate::dependence::SingleCalc;
-use crate::graph::bound_states::{
-    DependantSearch,
-    set_parameter,
-};
 use crate::modifier::{
     ModifierRecipe,
     ModifierRegistry,
