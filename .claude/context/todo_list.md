@@ -19,6 +19,7 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 ## Logic / numerical / soundness
 
 - MATU-1 **cc_matrix_utils** — unpivoted LDLᵀ on indefinite matrices (possible)
+- MATU-4 **cc_matrix_utils** — `diagonalize` panics on an empty matrix
 - QOL-1 **cc_qol_utils** — `HashVec::extend_sep` wrong start index
 - QOL-2 **cc_qol_utils** — `HashVec::from_hashmap` order is random per run (possible)
 - QOL-3 **cc_qol_utils** — `DataSaver` writer-thread failure gives opaque panic

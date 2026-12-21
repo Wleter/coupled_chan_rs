@@ -1,4 +1,4 @@
-<!-- synced: 01937a0 -->
+<!-- synced: 245f199 -->
 # cc_problems
 
 Concrete problem definitions run by the CLI: each implements `cc_calculations::Problem`
@@ -6,7 +6,7 @@ Concrete problem definitions run by the CLI: each implements `cc_calculations::P
 calculation map with allowed grid modifiers). Re-exports the crates a problem user needs.
 
 **Depends on (internal):** `cc_calculations`, `atomic_systems`, `cc_system`, `coupled_chan`,
-`hilbert_space`, `spin_algebra`, `unit_systems` ·
+`hilbert_space`, `spin_algebra`, `unit_systems`; dev: `cc_math_utils` ·
 **Used by:** `coupled_chan_cli`.
 
 ## Files
@@ -66,10 +66,10 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
 ### `src/problems/molecule_shielding.rs` — `"molecule shielding"` (graph, RM-1 7e)
 - Two identical spin-free polar molecules in a static electric field (Mukherjee, Frye, Hutson
   PRR 2023). `MoleculeShieldingBasis` (one `rotor: RotorRecipe` for both, `n_max` of the
-  dressing, `n_tilde_max_p: Option<u32>` (absent: all `ñ ≤ n_max`), `l: OrbitalRecipe`, `projection`, `l_parity`);
+  dressing, `n_tilde_max_p: Option<u32>` (absent: all `ñ ≤ n_max`), `n_tilde_max_q: Option<u32>` (Van Vleck `Q`, absent: no term), `l: OrbitalRecipe`, `projection`, `l_parity`);
   `MoleculeShieldingParams` (`electric_field`, `red_mass`, `rot_const`, `dipole`,
   `long_range: Option<Interactions>`).
-- `ScanProblem` impl: basis `l`, `n_max`, `n_tilde_max_p` (sets `Some`); params `electric_field`, `red_mass`;
+- `ScanProblem` impl: basis `l`, `n_max`, `n_tilde_max_p`, `n_tilde_max_q` (both set `Some`); params `electric_field`, `red_mass`;
   search both; levels `electric_field`.
 - `build` — nodes: undressed `RotorRotor` structure, factors `B` and `μF`, `DressedRotorRotor`
   (private `monomer_hamiltonian` = `B n² − μF cos θ`, rotor `b` shares `a`'s transform),
@@ -78,10 +78,15 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
   `rotor_energy`, `stark` (private `dressed_term`: operator of the undressed pair →
   `DressedRotorRotor::operator` → transformed blocks); radial `dipole_dipole` (dressed
   `RotorRotor::dipole_dipole`, curve `μ²/r³`) and optional `long_range` (identity masking).
-  Van Vleck `r⁻⁶` term not yet (7e-ii).
+  Dressing cut `max(ñ_max_p, ñ_max_q)`; channels = states with both `ñ ≤ ñ_max_p`, `Q` = the rest
+  (same projection/parity/`l`, symmetrised; private `symmetrised_basis(dressed, projection, l_parity,
+  filter)`, `larger_n_tilde`); radial `van_vleck` (if `ñ_max_q` given): masking
+  `hilbert_space::perturbation::van_vleck(h_p, h_q, A_PQ)` with `h` = dressed `pair_hamiltonian`
+  (monomer terms) and `A` the dressed dipole–dipole angular part, curve `μ⁴/r⁶`; zero if `Q` empty;
+  panics on P–Q degeneracy (e.g. zero field with `ñ_max_p ≥ 2`).
 - Tests: layout and channel count, thresholds = sums of dressed monomer energies (diagonalised
   independently per `m_n`, 1e-12·B), dipole–dipole masking symmetric and parity-conserving,
-  `long_range` term, modifiers `electric_field` (thresholds again), `l`, `n_tilde_max_p`;
+  `long_range` term, modifiers `electric_field` (thresholds again), `n_tilde_max_q`, `l`, `n_tilde_max_p`; Van Vleck: `ñ ≤ 1` + `Q` up to `ñ ≤ 4` vs `ñ ≤ 4` lowest adiabats (error order 6 → 8.8 in `r`, 2e-3× at 400 bohr), empty `Q`;
   channel count with all dressed states.
 
 ### `src/problems/single_chan.rs` — `"single channel"` (graph, RM-1 6e)

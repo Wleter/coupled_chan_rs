@@ -359,7 +359,12 @@ Status: `todo`, `in progress`, `done (<commit>)`.
        terms, `dipole_dipole` and `long_range` radial terms, `ScanProblem`, registered) — done
        (01937a0)
      - ii: Van Vleck `r⁻⁶` term (Q basis up to `n_tilde_max_q`, `h_p`, `h_q`, `v_pq`); test:
-       small P + Van Vleck vs large P adiabats at long range — todo
+       small P + Van Vleck vs large P adiabats at long range — done (245f199): radial term
+       `van_vleck`, masking from monomer energies and the dressed dipole–dipole angular part,
+       curve `μ⁴ r⁻⁶`; `Q` with the same `l`, projection and parity as the channels; `van_vleck`
+       returns zero for empty `Q`. `ñ ≤ 1` + `Q` to `ñ ≤ 4` vs `ñ ≤ 4` (n_max 6, l ≤ 2, M = 0,
+       10 kV/cm): lowest adiabats off by 2.4e-8 B instead of 5.1e-5 B at 400 bohr, error order
+       in `r` 8.8 instead of 6.0
      - iii: example input in the testing worktree `cmp/`, CLI sanity run (levels, adiabats) —
        todo
    - decided for 7e (2026-12-21): spin-free first (rotation + Stark; spins later); short-range
