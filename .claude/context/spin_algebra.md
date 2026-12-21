@@ -1,17 +1,15 @@
-<!-- synced: 7f4da43 -->
+<!-- synced: 96a6f05 -->
 # spin_algebra
 
 Angular-momentum algebra for spin and rotational matrix elements: spin state types (`Spin`,
-`SpinPair`, `SpinPairMag`, `Angular`) usable as `hilbert_space` subspace elements, coupled-basis
+`SpinPair`, `SpinPairMag`, `Angular`) usable as `hilbert_space` factor labels, coupled-basis
 builders, and in `ops` elementary spin operators plus Wigner–Eckart / recoupling factors
 (3j/6j/9j). Built on the author's `clebsch-gordan` crate, re-exported in full (`HalfU32`,
 `HalfI32`, `hu32!`, `hi32!`, `wigner_3j`, …).
 
-**Depends on (internal):** `hilbert_space` (`operator::Braket`; with `faer` also the RM-1
-factor-space API); dev: `cc_math_utils` · **Used by:** `atomic_systems`, `cc_system`
-(`Angular`, `angular_range`, `get_spin_basis`), `cc_problems`, `benches`.
-
-**Features:** `faer` — enables `hilbert_space/faer` and the `coupling` module.
+**Depends on (internal):** `hilbert_space` (`operator::Braket`, the factor-space API in
+`coupling`); dev: `cc_math_utils` · **Used by:** `atomic_systems` (also `orbital.rs`: `Angular`,
+`angular_range`, `get_spin_basis`), `cc_problems`, `benches`.
 
 ## Files
 
@@ -35,7 +33,7 @@ Spin types, traits, the `spin!` macro and basis builders; `pub use clebsch_gorda
 - `Angular` (struct) — orbital/rotational `|l m⟩` with integer values; `new(u32, i32)`, `l_value`, `m_value`; `From<Spin>` (SPIN-1).
 - `angular_range(l_max)` (fn) — `Angular(l, 0)` for `l = 0..=l_max`, partial-wave list (`m` is a placeholder).
 
-### `src/coupling.rs` (feature `faer`)
+### `src/coupling.rs`
 - `coupling(space, pair: FactorId<InnerState>, first, second) -> FactorTransform<SpinPair<A::Magnitude, B::Magnitude>>` — sparse CG transform (`FactorTransform::sparse`) of a basis factor of `|j1 m1⟩|j2 m2⟩` to `|(j1 j2) J M⟩`; groups uncoupled states by `(j1, j2, M)`; order: `(j1, j2)` by first appearance, `J`, `M` ascending; only `M` present; an incomplete `(j1, j2, M)` group panics in the orthonormality check. Tests: two spins ½ (explicit `U`, `s·i` diagonal), fixed `M`, nested `(f1 f2) F` with `s1·i1` through all levels, incomplete basis.
 
 ### `src/ops.rs`
@@ -60,6 +58,6 @@ doc states notation and conventions, formulas cite VMK.
 - Coupling order is `|(s1 s2) S⟩`, first pair element first; swapping `pair.0`/`pair.1` changes
   recoupling signs.
 - Typical use (`atomic_systems`): `wigner_eckart_factor(f, k_q) * red_*_subsystem_mel_factor(
-  f.map(as_spin_pair_mag), k) * red_spin_mel(s)` inside `operator_mel!`.
+  f.map(as_spin_pair_mag), k) * red_spin_mel(s)` inside `factor_mel!`.
 - `Angular` assumes integer `l`, `m`; only `From<Spin>` checks it.
 - `ops.rs` tests check each factor against elementary uncoupled/Clebsch–Gordan references.

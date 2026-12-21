@@ -55,7 +55,7 @@ Line format: `- <ID>: **<crate>** `<file>` (`<symbol>`) — <issue>. <failing ca
 
 - MATU-2: **cc_matrix_utils** `src/faer.rs` — failed LDLᵀ factorisations and EVDs panic (with the faer error and the matrix in the message). Under the proposed policy (WS-1) these are numerical outcomes and would return `Result`; changing that breaks the API. (found: 3eb8131)
 
-- MATU-3: **cc_matrix_utils** — `nalgebra`/`ndarray` modules are never enabled by any crate and there are no tests, so they are only compiled with `--all-features`. Consider a CI/`cargo hack` check until the backend-trait design is settled. (found: 3eb8131)
+- MATU-3: **cc_matrix_utils** `src/lib.rs` (`MatrixLike`, `MatrixCreation`), `src/nalgebra.rs`, `src/ndarray.rs` — no users: the only one, the generic `hilbert_space::Operator<M>`, was removed in RM-1 6f-iv, so the traits and the `nalgebra`/`ndarray` modules (untested, compiled only with `--all-features`) are dead code. Remove them, or replace them with the backend-agnostic matrix type of RM-3. (found: 3eb8131)
 
 - QOL-4: **cc_qol_utils** — legacy, unused public items: `problem_selector` module (`get_args`, `ProblemSelector`, `problems_impl!`), `make_cache!`/`cache_function!`, `params::Params`, `PotentialLoader`, `saving::DatFormat`, `HashVec::extend_sep`; since RM-1 6f-iii also the whole `HashVec` and `CloneAny` (their only user, the old `cc_system` registry and `System`, is gone). Candidates for removal, at the author's discretion. (found: 3eb8131)
 
@@ -66,10 +66,6 @@ Line format: `- <ID>: **<crate>** `<file>` (`<symbol>`) — <issue>. <failing ca
 - QOL-7: **cc_qol_utils** `src/saving.rs` (`DataSaver::new`, `Drop for DataSaver`) — `path.to_str().unwrap()` panics on non-UTF-8 paths (use `path.display()`). `if let Some(tx) = self.tx.take() { drop(tx) }` could be `self.tx.take();`. The `exists()` check before `create_dir_all` is redundant. (found: 3eb8131)
 
 - QOL-8: **cc_qol_utils** `src/saving.rs` (`DatFormat` impls, `format_data`) — the three impls repeat the same comma-joining loop; a shared helper over an iterator would cover all three. (found: 3eb8131)
-
-- HS-1: **hilbert_space** `src/space.rs` (`SubspaceBasisOf::new`, `forget`) — `new` assigns `BasisId::new(0)`, and `forget` is public. Calling `forget` before `push_subspace` yields a valid-looking id `0` that points to whatever subspace was pushed first. Consider making `forget` private or the id `Option`. (found: 3eb8131)
-
-- HS-2: **hilbert_space** — unused public items: `into_variant`, `cast_variants!`, `Operator::transform`/`transform_rev`, `operator_transform_mel!` (tests only), `indices_iter`. Removing them is an API change. (found: 3eb8131)
 
 - SPIN-1: **spin_algebra** `src/angular.rs` (`impl From<Spin> for Angular`) — panics on half-integer values, against the API guideline that `From` cannot fail; `TryFrom` would fit (API change). (found: ee612f8)
 

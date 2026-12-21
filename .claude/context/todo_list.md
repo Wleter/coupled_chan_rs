@@ -45,14 +45,12 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - MATH-3 **cc_math_utils** — `RootError` `Display` ends with a newline
 - UNIT-2 **unit_systems** — `UNITS_CONVERTER` `RwLock` never written (possible)
 - MATU-2 **cc_matrix_utils** — failed factorisations panic instead of `Result`
-- MATU-3 **cc_matrix_utils** — `nalgebra`/`ndarray` modules untested
+- MATU-3 **cc_matrix_utils** — backend traits and `nalgebra`/`ndarray` modules unused
 - QOL-4 **cc_qol_utils** — legacy unused public items
 - QOL-5 **cc_qol_utils** — `HashVec` fields are `pub`
 - QOL-6 **cc_qol_utils** — `HashVec` impl bounds too strict, double `into_iter`
 - QOL-7 **cc_qol_utils** — `DataSaver` small style issues
 - QOL-8 **cc_qol_utils** — `DatFormat` impls duplicate a loop
-- HS-1 **hilbert_space** — `forget` before `push_subspace` gives id 0
-- HS-2 **hilbert_space** — unused public items
 - SPIN-1 **spin_algebra** — `From<Spin> for Angular` panics
 - CC-3 **coupled_chan** — `SMatrix::from_log_deriv`/`from_ratio` duplicate
 - CC-4 **coupled_chan** — `transform` duplicates `hilbert_space`

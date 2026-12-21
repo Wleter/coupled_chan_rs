@@ -317,7 +317,11 @@ Status: `todo`, `in progress`, `done (<commit>)`.
        `atomic_systems` (not possible in ii: the old `OrbitalBasis` uses them, a cycle); rename
        `GraphParameters` → `Parameters`; `graph` up a level; drop the now unused `cc_system`
        deps `spin_algebra`, `serde`, `schemars`, `smallvec` — done (ce775c9);
-     - iv: unused `hilbert_space` `space`/`operator` items (keep what `spin_algebra` needs) —
-       todo;
+     - iv: unused `hilbert_space` `space`/`operator` items (keep what `spin_algebra` needs):
+       old `SpaceBasis`/`BasisId`/`BasisElements`, `Operator<M>`, `operator_*mel!`,
+       `matrix_elements.rs`; `hilbert_space` faer-only (no features; `spin_algebra` `faer`
+       feature gone, `coupling` always built); benchmark ported to `factor_mel!`; old-API
+       reference tests replaced by brute-force ones (fixes HS-1, HS-2; backend-agnostic matrix
+       type as RM-3) — done (96a6f05);
      - v: `cc_calculations` `graph` up a level, merged with the remaining shared modules — todo
 7. Example problem: field-dressed rotors with Van Vleck terms (test of generality) — todo

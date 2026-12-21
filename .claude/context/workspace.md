@@ -31,7 +31,7 @@ where a helper lives and what its visibility is.
 | incremental_graph | crates/incremental_graph | Generic incremental computation: graph of input and derived nodes, recomputes only what changed (RM-1). |
 | cc_derive | crates/cc_derive | Proc-macro `#[derive(Parameters)]`: `<Name>Inputs` graph handles + `cc_system::Parameters` impl. |
 | unit_systems | crates/unit_systems | Dimensioned physical quantities and unit-system conversion tables; atomic units behind `au`. |
-| hilbert_space | crates/hilbert_space | Typed product bases (`SpaceBasis`, `BasisId<T>`, filtering) and operator construction from matrix elements on acting subspaces (`operator_mel!`); generic over matrix backend, faer in practice. |
+| hilbert_space | crates/hilbert_space | Factor spaces with typed labels (`FactorSpace`, `FactorId<T>`), blocked bases selected from them, basis-independent operators from matrix elements on acting factors (`FactorOperator`, `factor_mel!`), factor and basis transforms; faer-only. |
 | spin_algebra | crates/spin_algebra | Spin/angular-momentum state types, coupled-basis builders, spin operators, Wigner–Eckart and 6j/9j recoupling factors; re-exports `clebsch-gordan`. |
 | cc_propagator | crates/cc_propagator | Propagator traits (`Propagator`, `Repr`: `Ratio`/`LogDeriv`, `Boundary`, `Solution`), step strategies, node counting, watchers; single- and multi-channel (faer, allocation-free) Numerov, log-derivative and Airy propagators. |
 | single_chan | crates/single_chan | Single-channel interactions (dispersion, function-based, interpolated, Morse/long-range, scaled), S-matrix and the bound-state search shared with `coupled_chan`; re-exports single-channel propagators. |
@@ -52,16 +52,16 @@ Bottom-up; internal dependencies only (dev-deps in parentheses).
 
 1. **Foundations** (no internal deps): `cc_math_utils`, `cc_matrix_utils`, `cc_qol_utils`,
    `incremental_graph`, `cc_derive`, `unit_systems` (dev: `cc_math_utils`).
-2. **Algebra and propagation**: `hilbert_space` ← `cc_matrix_utils`;
+2. **Algebra and propagation**: `hilbert_space` ← `cc_matrix_utils[faer]`;
    `cc_propagator` ← `cc_math_utils`, `cc_matrix_utils` (only with `multi_channel`).
 3. `spin_algebra` ← `hilbert_space`;
    `single_chan` ← `cc_propagator[single_channel]`, `cc_math_utils`, `cc_qol_utils`.
 4. `coupled_chan` ← `cc_propagator[multi_channel]`, `single_chan`, `cc_matrix_utils[faer]`,
    `cc_math_utils`, `cc_qol_utils`.
-5. `cc_system` ← `coupled_chan`, `hilbert_space[faer]`, `incremental_graph`, `cc_derive`, `cc_qol_utils`.
-6. `atomic_systems` ← `cc_system`, `coupled_chan`, `hilbert_space[faer]`, `spin_algebra`,
+5. `cc_system` ← `coupled_chan`, `hilbert_space`, `incremental_graph`, `cc_derive`, `cc_qol_utils`.
+6. `atomic_systems` ← `cc_system`, `coupled_chan`, `hilbert_space`, `spin_algebra`,
    `unit_systems`, `cc_qol_utils` (dev: `cc_math_utils`).
-7. `cc_calculations` ← `atomic_systems`, `cc_system`, `coupled_chan`, `hilbert_space[faer]`,
+7. `cc_calculations` ← `atomic_systems`, `cc_system`, `coupled_chan`, `hilbert_space`,
    `spin_algebra`, `unit_systems`, `cc_math_utils`, `cc_qol_utils`.
 8. **Applications**: `cc_problems` ← everything above; `coupled_chan_cli` ← `cc_problems`,
    `cc_calculations`, `coupled_chan`, `cc_qol_utils`.
@@ -69,10 +69,10 @@ Bottom-up; internal dependencies only (dev-deps in parentheses).
 ## Cross-cutting conventions
 
 - Linear algebra: `faer` is the backend in practice (`coupled_chan::multi_channel::Matrix`,
-  `cc_matrix_utils::faer`); nalgebra/ndarray support in `cc_matrix_utils`/`hilbert_space` covers
-  matrix construction only and is never enabled. Trait-based backend selection is blocked because
-  propagator loops must not allocate, which only faer's low-level API (preallocated `MemBuffer`
-  scratch) supports. See `cc_matrix_utils.md`.
+  `cc_matrix_utils::faer`, `hilbert_space` is faer-only); the nalgebra/ndarray trait impls in
+  `cc_matrix_utils` have no users (MATU-3). A backend-agnostic matrix type is planned (RM-3); it is
+  blocked because propagator loops must not allocate, which only faer's low-level API
+  (preallocated `MemBuffer` scratch) supports. See `cc_matrix_utils.md`.
 - Units: `unit_systems` is a workspace dependency with `au`, `serde`, `schemars` enabled.
 - Errors: `anyhow` in application-level crates; small typed `thiserror` errors in foundations
   (e.g. `cc_math_utils::RootError`, `unit_systems::UnitError`). See "Error handling policy".

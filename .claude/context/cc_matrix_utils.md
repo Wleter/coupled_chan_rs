@@ -8,19 +8,19 @@ scratch space from a preallocated `MemBuffer`. In practice a faer helper library
 multi-channel propagators' hot loops.
 
 **Depends on (internal):** none (dev: `cc_math_utils`) · **Used by:** `hilbert_space`
-(`MatrixLike`, `MatrixCreation`), `cc_propagator[multi_channel]` (buffers,
-`inverse_ldlt_inplace[_nodes]`, `self_adjoint_evd_inplace`), `coupled_chan` (`diagonalize`).
+(`diagonalize`), `cc_propagator[multi_channel]` (buffers, `inverse_ldlt_inplace[_nodes]`,
+`self_adjoint_evd_inplace`), `coupled_chan` (`diagonalize`).
 
 **Features:** `faer`, `nalgebra`, `ndarray` (optional, off by default), each gating the module of
-the same name. `cc_propagator` and `coupled_chan` enable `faer`; `nalgebra`/`ndarray` are reachable
-only through `hilbert_space` features nobody enables (check with `--all-features`; MATU-3).
+the same name. All dependents enable `faer` only; `nalgebra`/`ndarray` are compiled only with
+`--all-features`, and the backend traits have no users (MATU-3, RM-3).
 
 ## Files
 
 ### `src/lib.rs`
 Feature-gated module declarations and the backend traits.
-- `MatrixLike` (trait) — empty marker trait; the bound on `hilbert_space::Operator<M>`.
-- `MatrixCreation<E>` (trait, `: MatrixLike`) — `from_fn(nrows, ncols, f)`; the only backend-generic operation.
+- `MatrixLike` (trait) — empty marker trait; no users (MATU-3).
+- `MatrixCreation<E>` (trait, `: MatrixLike`) — `from_fn(nrows, ncols, f)`; the only backend-generic operation; no users.
 
 ### `src/faer.rs` (feature `faer`)
 Trait impls for `Mat<E>` plus `f64`-only in-place routines on faer's low-level API.
@@ -44,7 +44,7 @@ Trait impls for `Mat<E>` plus `f64`-only in-place routines on faer's low-level A
 ## Conventions and invariants
 
 - faer is the only backend with numerical routines; nalgebra/ndarray only implement `from_fn`.
-- Planned: backend selection through traits. Blocker: the propagators' hot loops must not
+- Planned (RM-3): backend-agnostic matrix type. Blocker: the propagators' hot loops must not
   allocate, so a trait would have to express faer's "preallocated workspace + in-place op"
   pattern. Until then callers use `cc_matrix_utils::faer` directly; new routines should follow
   the same buffer pattern.

@@ -17,3 +17,9 @@ whole; read a plan file only when working on it.
 - RM-2 **hilbert_space** — continuous factors (e.g. `r`) represented on a DVR grid or another
   finite basis, so the radial coordinate can enter the same basis/operator model as the discrete
   factors — idea (after RM-1; fits the RM-1 model as a factor with dense operators)
+- RM-3 **cc_matrix_utils, hilbert_space, coupled_chan, cc_propagator** — backend-agnostic matrix
+  type, so the linear-algebra backend (faer now; nalgebra, ndarray, …) can be switched in one place
+  instead of naming `faer::Mat` everywhere. Must cover the allocation-free in-place routines with
+  preallocated scratch of the propagators (the blocker noted in `cc_matrix_utils.md`). Replaces the
+  unused `MatrixLike`/`MatrixCreation` traits (MATU-3); `hilbert_space` is faer-only since RM-1
+  6f-iv — idea

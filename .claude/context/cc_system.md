@@ -1,4 +1,4 @@
-<!-- synced: ce775c9 -->
+<!-- synced: 96a6f05 -->
 # cc_system
 
 Coupled-channel problem systems on an `incremental_graph` graph: parameters become graph inputs,
@@ -8,7 +8,7 @@ points: `#[derive(Parameters)]`, `SystemBuilder`, `System`. Built in RM-1 (plan
 `plans/hamiltonian_graph.md`).
 
 **Depends on (internal):** `coupled_chan` (`AngularBlocks`, `Masked`, `DynInteraction`,
-`Matrix`), `hilbert_space[faer]` (`Basis`; `FactorSpace`/`FactorOperator` in tests),
+`Matrix`), `hilbert_space` (`Basis`; `FactorSpace`/`FactorOperator` in tests),
 `cc_derive` (re-exported `Parameters` derive), `incremental_graph` (re-exported `Graph`,
 `GraphBuilder`, `Input`, `Node`, `derived!`), `cc_qol_utils` (`Composite`) ·
 **Used by:** `atomic_systems`, `cc_calculations`, `cc_problems`.

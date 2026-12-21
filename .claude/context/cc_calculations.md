@@ -1,4 +1,4 @@
-<!-- synced: ce775c9 -->
+<!-- synced: 96a6f05 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System` (in `graph`): JSON problem input →
@@ -12,7 +12,7 @@ used by `graph`; they move into the graph modules in RM-1 6f-v.
 
 **Depends on (internal):** `cc_system`, `coupled_chan`
 (`CollisionWMatrix`, `Asymptote`, `SMatrix`, `bound`, propagators via `cc_propagator` re-export),
-`atomic_systems` (PEC/PES scaling types, `OrbitalRecipe`), `hilbert_space[faer]`, `cc_math_utils` (only tests use
+`atomic_systems` (PEC/PES scaling types, `OrbitalRecipe`), `hilbert_space`, `cc_math_utils` (only tests use
 it, though it is a normal dependency), `cc_qol_utils` (`DataSaver`, `JsonFormat`, `FileAccess`),
 `unit_systems`, `spin_algebra` (declared) · **Used by:** `cc_problems`, `coupled_chan_cli`.
 
