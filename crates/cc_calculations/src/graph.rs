@@ -13,6 +13,7 @@ mod dependence;
 mod modifier;
 mod potential_scalings;
 mod problem;
+pub mod single_channel;
 #[cfg(test)]
 mod toy;
 

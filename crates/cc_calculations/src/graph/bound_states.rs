@@ -18,8 +18,10 @@ use unit_systems::quantities::phys_quantities::{
 };
 
 use crate::calculations::bound_states::{
+    BoundSearchSettings,
     BoundStateCalcInput,
     BoundStateData,
+    RegionParams,
     StateOutputs,
     locate_states,
 };
@@ -68,7 +70,7 @@ impl<I> SingleCalc<I> for BoundStatesCalc<I> {
 
     fn validate_input(&self, input: &BoundStateCalcInput) -> Result<()> {
         input.setup()?;
-        DependantSearch::new(&self.registry, input)?;
+        DependantSearch::new(&self.registry, &input.dependant, &input.search)?;
 
         Ok(())
     }
@@ -82,7 +84,7 @@ impl<I> SingleCalc<I> for BoundStatesCalc<I> {
     ) -> impl IntoIterator<Item = Result<BoundStateData>> {
         let outputs = StateOutputs::of(input);
         let prepared = input.setup().and_then(|setup| {
-            let dependant = DependantSearch::new(&self.registry, input)?;
+            let dependant = DependantSearch::new(&self.registry, &input.dependant, &input.search)?;
             let evaluator = Evaluator {
                 system,
                 input,
@@ -143,7 +145,8 @@ impl<I> SingleCalc<I> for ResonancesCalc<I> {
         let states: Vec<Result<BoundStateData>> =
             (self.bound).calculate(system, &mut input.bound_input).into_iter().collect();
 
-        let mut dependant = match DependantSearch::new(&self.bound.registry, &input.bound_input) {
+        let bound_input = &input.bound_input;
+        let mut dependant = match DependantSearch::new(&self.bound.registry, &bound_input.dependant, &bound_input.search) {
             Ok(dependant) => dependant,
             Err(error) => return vec![Err(error)],
         };
@@ -167,18 +170,18 @@ impl<I> SingleCalc<I> for ResonancesCalc<I> {
     }
 }
 
-/// The search over the range of the dependant parameter of a bound-state input, with the
+/// The search over the range of the dependant parameter of a bound-state input `C`, with the
 /// modifier setting the parameter.
-pub(crate) struct DependantSearch<I> {
+pub(crate) struct DependantSearch<I, C> {
     pub search: BoundSearch,
-    pub modifier: Box<dyn Modify<I, BoundStateCalcInput>>,
+    pub modifier: Box<dyn Modify<I, C>>,
     /// The tolerance of the search, `|err|` of the dependant.
     pub tolerance: f64,
 }
 
-impl<I> DependantSearch<I> {
-    /// Returns the search between the `min` and `max` values of the dependant of `input`, to within
-    /// `|err|`, and the modifier created from `err`.
+impl<I, C> DependantSearch<I, C> {
+    /// Returns the search between the `min` and `max` values of `dependant`, to within `|err|`,
+    /// with the search settings `settings`, and the modifier created from `err`.
     ///
     /// The modifier is set once to the middle of the range, so that a dependant which cannot take
     /// the searched values (an integer, or a scalar whose unit cannot be resolved) is an error
@@ -188,8 +191,7 @@ impl<I> DependantSearch<I> {
     ///
     /// Returns an error if the dependant fields name different parameters, the parameter is not in
     /// `registry` or does not take the searched values, or the search settings are invalid.
-    pub fn new(registry: &ModifierRegistry<I, BoundStateCalcInput>, input: &BoundStateCalcInput) -> Result<Self> {
-        let dependant = &input.dependant;
+    pub fn new(registry: &ModifierRegistry<I, C>, dependant: &RegionParams, settings: &BoundSearchSettings) -> Result<Self> {
         anyhow::ensure!(
             dependant.is_compatible(),
             "bound-state dependant names different parameters: {}, {}, {}",
@@ -210,7 +212,7 @@ impl<I> DependantSearch<I> {
             .with_context(|| format!("dependant {} cannot take the searched values", dependant.err.name))?;
 
         Ok(Self {
-            search: input.search.search(range, tolerance)?,
+            search: settings.search(range, tolerance)?,
             modifier,
             tolerance,
         })
