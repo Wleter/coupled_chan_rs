@@ -7,6 +7,7 @@ use coupled_chan::coupling::AngularBlocks;
 use coupled_chan::coupling::masked::Masked;
 use coupled_chan::multi_channel::Matrix;
 use hilbert_space::factor_space::Basis;
+use hilbert_space::product_transform::TransformedBasis;
 use incremental_graph::{
     Graph,
     GraphBuilder,
@@ -30,6 +31,15 @@ impl Channels {
     /// Creates the layout of the blocks of `basis`, where `l(key)` is the partial wave of the
     /// block with key `key`.
     pub fn of_basis<K>(basis: &Basis<K>, l: impl Fn(&K) -> u32) -> Self {
+        Self {
+            l: basis.blocks().iter().map(|block| l(block.key())).collect(),
+            sizes: basis.blocks().iter().map(|block| block.len()).collect(),
+        }
+    }
+
+    /// Creates the layout of the blocks of the transformed basis `basis`, where `l(key)` is the
+    /// partial wave of the block with key `key`.
+    pub fn of_transformed<K, L>(basis: &TransformedBasis<K, L>, l: impl Fn(&K) -> u32) -> Self {
         Self {
             l: basis.blocks().iter().map(|block| l(block.key())).collect(),
             sizes: basis.blocks().iter().map(|block| block.len()).collect(),

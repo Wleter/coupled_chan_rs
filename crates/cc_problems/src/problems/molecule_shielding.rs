@@ -1,36 +1,39 @@
-//! `rotor + atom in B field`: a diatomic rotor and an atom with hyperfine structure in a magnetic
-//! field, coupled by the Legendre components of potential surfaces of their total electronic spin
-//! and by the spin–spin dipole interaction.
+//! `molecule shielding`: two identical polar molecules in a static electric field, coupled by
+//! the dipole–dipole interaction of their dipole moments along the molecular axes (Mukherjee,
+//! Frye, Hutson, Phys. Rev. Research 5, 023102 (2023)).
 //!
-//! The states are `|s_r m⟩|s m⟩|i m⟩|i_ra m⟩|i_rb m⟩|(n l) N M_N⟩` ([`RotorAtom`]), optionally of
-//! a fixed total projection and parity of `l`; blocked by `l`.
+//! Each molecule is a rigid rotor with rotational constant `B` and dipole moment `μ` in the field
+//! `F` along `z`, with the Hamiltonian `B n² − μ F cos θ`. Its rotational states `n ≤ n_max` are
+//! dressed by the field to the eigenstates `|ñ m_n⟩` ([`RotorRotation::dressing`]), of which those
+//! with `ñ ≤ ñ_max_p` are kept (all of them, `ñ ≤ n_max`, if `ñ_max_p` is not given). The channels
+//! are the pair states `|ñ_a m_a⟩|ñ_b m_b⟩|l m_l⟩` symmetrised under the exchange of the molecules
+//! ([`DressedRotorRotor::symmetrised_states`]), optionally of a fixed total projection and parity
+//! of `l`; blocked by `l`.
+//!
+//! The Hamiltonian is the dressed monomer energies (asymptotic terms `rotor_energy` and `stark`),
+//! the dipole–dipole interaction `μ² / r³` times its angular part
+//! ([`RotorRotor::dipole_dipole`]), and an optional isotropic long-range tail (radial terms
+//! `dipole_dipole` and `long_range`). The molecules are spin-free: spins given in the rotor recipe
+//! are spectators, without terms of their own.
+//!
+//! [`RotorRotation::dressing`]: atomic_systems::rotor::RotorRotation::dressing
 
 use std::sync::Arc;
 
-use anyhow::{
-    Result,
-    ensure,
-};
-use atomic_systems::atom::AtomStructure;
-use atomic_systems::atom_operators::{
-    AtomParams,
-    electron_g_e,
-};
-use atomic_systems::diatom::{
-    Atom,
-    spin_spin_curve,
-};
 use atomic_systems::interactions::Interactions;
-use atomic_systems::interactions::pes::{
-    PesPolarizationScalings,
-    PesPolarizations,
+use atomic_systems::orbital::{
+    OrbitalParity,
+    OrbitalRecipe,
 };
-use atomic_systems::orbital::OrbitalParity;
-use atomic_systems::rotor_atom::{
-    RotorAtom,
-    RotorAtomRecipe,
+use atomic_systems::rotor::{
+    RotorRecipe,
+    RotorRotation,
 };
-use atomic_systems::tram::TotalRotationRecipe;
+use atomic_systems::rotor_rotor::{
+    DressedRotorRotor,
+    RotorRotor,
+    RotorRotorRecipe,
+};
 use cc_calculations::{
     Calculations,
     Inputs,
@@ -38,12 +41,10 @@ use cc_calculations::{
     ModifierRegistry,
     Problem,
     ProblemInputs,
-    pes_scaling_recipe,
 };
 use cc_system::{
     Channels,
     GraphBuilder,
-    Input,
     Node,
     Parameters,
     RadialTerm,
@@ -51,47 +52,48 @@ use cc_system::{
     SystemBuilder,
     derived,
 };
+use coupled_chan::DynInteraction;
+use coupled_chan::dispersion::PowerLaw;
+use coupled_chan::multi_channel::Matrix;
 use hilbert_space::factor_operator::FactorOperator;
-use hilbert_space::factor_space::{
-    Basis,
-    FactorSpace,
+use hilbert_space::factor_space::FactorSpace;
+use hilbert_space::product_transform::{
+    Symmetrised,
+    TransformedBasis,
 };
-use serde::{
-    Deserialize,
-    Serialize,
-};
-use spin_algebra::half_integer::{
-    HalfI32,
-    HalfU32,
-};
-use spin_algebra::{
-    SpinMagLike,
-    get_spin_pair_magnitudes,
-};
+use serde::Deserialize;
+use spin_algebra::half_integer::HalfI32;
 use unit_systems::quantities::Scalar;
 use unit_systems::quantities::phys_quantities::{
+    ElectricDipole,
+    ElectricField,
     Energy,
-    MagneticDipole,
-    MagneticField,
     Mass,
 };
 
 use crate::problems::common::{
     ScanProblem,
     Structure,
+    au,
     au_node,
-    operator_term,
-    register_atom,
     scan_calculations,
-    zeeman_node,
 };
 
-/// The basis recipe: the rotor, the atom, their rotation and the selected states.
+/// The basis recipe: the molecule, its dressed states, the partial waves and the selected states.
 #[derive(Clone, Debug, Deserialize, Parameters, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
-pub struct RotorAtomInBFieldBasis {
-    #[serde(flatten)]
-    pub recipe: RotorAtomRecipe,
+pub struct MoleculeShieldingBasis {
+    /// the molecule, the same for both of the pair
+    pub rotor: RotorRecipe,
+    /// largest rotational quantum number `n` of the field-free states the dressed states are made
+    /// of
+    pub n_max: u32,
+    /// largest `ñ` of the dressed states of each molecule in the channels, all `ñ ≤ n_max` if
+    /// absent
+    #[serde(default)]
+    pub n_tilde_max_p: Option<u32>,
+    /// partial waves of the relative motion
+    pub l: OrbitalRecipe,
     /// total projection of the selected states, all if absent
     #[serde(default)]
     #[schemars(with = "Option<atomic_systems::HalfI32Scheme>")]
@@ -101,144 +103,76 @@ pub struct RotorAtomInBFieldBasis {
     pub l_parity: OrbitalParity,
 }
 
-/// The hyperfine and Zeeman parameters of the rotor spins.
-#[derive(Debug, Clone, PartialEq, Parameters, Serialize, Deserialize, schemars::JsonSchema)]
-#[schemars(deny_unknown_fields)]
-#[serde(default)]
-pub struct RotorSpinParams {
-    pub a_hifi_a: Scalar<Energy>,
-    pub a_hifi_b: Scalar<Energy>,
-    pub c_hifi_a: Scalar<Energy>,
-    pub c_hifi_b: Scalar<Energy>,
-
-    pub g_e: Scalar<MagneticDipole>,
-    pub g_n_a: Scalar<MagneticDipole>,
-    pub g_n_b: Scalar<MagneticDipole>,
-}
-
-impl Default for RotorSpinParams {
-    fn default() -> Self {
-        Self {
-            a_hifi_a: Default::default(),
-            a_hifi_b: Default::default(),
-            c_hifi_a: Default::default(),
-            c_hifi_b: Default::default(),
-            g_e: electron_g_e(),
-            g_n_a: Default::default(),
-            g_n_b: Default::default(),
-        }
-    }
-}
-
-/// The rotational and spin–rotation constants of the rotor.
-#[derive(Debug, Clone, PartialEq, Parameters, Serialize, Deserialize, schemars::JsonSchema)]
-#[schemars(deny_unknown_fields)]
-pub struct RotorParams {
-    pub rot_const: Scalar<Energy>,
-    #[serde(default)]
-    pub rot_distortion: Scalar<Energy>,
-
-    #[serde(default)]
-    pub spin_e_rot: Scalar<Energy>,
-
-    #[serde(default)]
-    pub spin_n_a_rot: Scalar<Energy>,
-
-    #[serde(default)]
-    pub spin_n_b_rot: Scalar<Energy>,
-}
-
 /// The parameters of the Hamiltonian.
 #[derive(Debug, Clone, Deserialize, Parameters, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
-pub struct RotorAtomInBFieldParams {
+pub struct MoleculeShieldingParams {
     #[serde(default)]
-    pub b_field: Scalar<MagneticField>,
+    pub electric_field: Scalar<ElectricField>,
     pub red_mass: Scalar<Mass>,
 
-    #[parameter(nested)]
-    #[serde(default)]
-    pub rotor_spins: RotorSpinParams,
+    /// rotational constant `B` of the molecule
+    pub rot_const: Scalar<Energy>,
+    /// dipole moment `μ` of the molecule along its axis
+    pub dipole: Scalar<ElectricDipole>,
 
-    #[parameter(nested)]
+    /// isotropic long-range interaction added to the dipole–dipole one, usually the dispersion
+    /// `−C₆ / r⁶`
     #[serde(default)]
-    pub atom: AtomParams,
-
-    #[parameter(nested)]
-    pub rotor: RotorParams,
-
-    /// potential surfaces of the total electronic spins
-    pub pes: PesPolarizations,
-    #[serde(default)]
-    pub scalings: PesPolarizationScalings,
-
-    /// effective second-order spin–orbit curve, added to the spin–spin dipole term
-    #[serde(default)]
-    pub spin_orbit: Option<Interactions>,
+    pub long_range: Option<Interactions>,
 }
 
-type RotorAtomInputs = ProblemInputs<RotorAtomInBFieldProblem>;
+type MoleculeShieldingInputs = ProblemInputs<MoleculeShieldingProblem>;
 
-/// Basis modifiers `n_max`, `l_max` and `n_tot` (the largest `N`, keeping the kind of
-/// [`TotalRotationRecipe`]); parameter modifiers `magnetic_field`, `pes_scaling` and `red_mass`,
-/// all of which bound-state searches may vary; levels over `magnetic_field`.
-impl ScanProblem for RotorAtomInBFieldProblem {
-    fn basis_mods<C: 'static>() -> ModifierRegistry<RotorAtomInputs, C> {
-        let recipe = |i: &RotorAtomInputs| i.basis.recipe;
-
+/// Basis modifiers `l`, `n_max` and `n_tilde_max_p`; parameter modifiers `electric_field` and
+/// `red_mass`, both of which bound-state searches may vary; levels over `electric_field`.
+impl ScanProblem for MoleculeShieldingProblem {
+    fn basis_mods<C: 'static>() -> ModifierRegistry<MoleculeShieldingInputs, C> {
         ModifierRegistry::new()
+            .with("l", ModifierRecipe::set_input(|i: &MoleculeShieldingInputs| i.basis.l))
             .with(
                 "n_max",
-                ModifierRecipe::update_input(recipe, |r: &mut RotorAtomRecipe, n: &u32| r.tram.n_max = *n),
+                ModifierRecipe::set_input(|i: &MoleculeShieldingInputs| i.basis.n_max),
             )
             .with(
-                "l_max",
-                ModifierRecipe::update_input(recipe, |r: &mut RotorAtomRecipe, l: &u32| r.tram.l_max = Some(*l)),
-            )
-            .with(
-                "n_tot",
-                ModifierRecipe::update_input(recipe, |r: &mut RotorAtomRecipe, n: &u32| match &mut r.tram.n_tot {
-                    TotalRotationRecipe::Single(n_tot)
-                    | TotalRotationRecipe::SingleWithProjection(n_tot, _)
-                    | TotalRotationRecipe::SingleWithProjections(n_tot)
-                    | TotalRotationRecipe::UpTo(n_tot)
-                    | TotalRotationRecipe::UpToAllProjections(n_tot) => *n_tot = *n,
-                }),
+                "n_tilde_max_p",
+                ModifierRecipe::update_input(
+                    |i: &MoleculeShieldingInputs| i.basis.n_tilde_max_p,
+                    |n_tilde_max: &mut Option<u32>, n: &u32| *n_tilde_max = Some(*n),
+                ),
             )
     }
 
-    fn params_mods<C: 'static>() -> ModifierRegistry<RotorAtomInputs, C> {
+    fn params_mods<C: 'static>() -> ModifierRegistry<MoleculeShieldingInputs, C> {
         Self::bound_search_mods()
     }
 
-    fn bound_search_mods<C: 'static>() -> ModifierRegistry<RotorAtomInputs, C> {
-        Self::levels_mods()
-            .with(
-                "pes_scaling",
-                pes_scaling_recipe(|i: &RotorAtomInputs| (i.params.pes, i.params.scalings)),
-            )
-            .with("red_mass", ModifierRecipe::set_input(|i: &RotorAtomInputs| i.params.red_mass))
+    fn bound_search_mods<C: 'static>() -> ModifierRegistry<MoleculeShieldingInputs, C> {
+        Self::levels_mods().with(
+            "red_mass",
+            ModifierRecipe::set_input(|i: &MoleculeShieldingInputs| i.params.red_mass),
+        )
     }
 
-    fn levels_mods<C: 'static>() -> ModifierRegistry<RotorAtomInputs, C> {
+    fn levels_mods<C: 'static>() -> ModifierRegistry<MoleculeShieldingInputs, C> {
         ModifierRegistry::new().with(
-            "magnetic_field",
-            ModifierRecipe::set_input(|i: &RotorAtomInputs| i.params.b_field),
+            "electric_field",
+            ModifierRecipe::set_input(|i: &MoleculeShieldingInputs| i.params.electric_field),
         )
     }
 }
 
-pub struct RotorAtomInBFieldProblem {
+pub struct MoleculeShieldingProblem {
     calculations: Calculations<Self>,
 }
 
-impl Default for RotorAtomInBFieldProblem {
+impl Default for MoleculeShieldingProblem {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl RotorAtomInBFieldProblem {
+impl MoleculeShieldingProblem {
     pub fn new() -> Self {
         Self {
             calculations: scan_calculations(),
@@ -246,174 +180,135 @@ impl RotorAtomInBFieldProblem {
     }
 }
 
-/// Returns the total electronic spins of the rotor and the atom of `recipe`.
-fn total_spins(recipe: &RotorAtomRecipe) -> Vec<HalfU32> {
-    get_spin_pair_magnitudes([recipe.rotor.s], [recipe.atom.s])
-        .into_iter()
-        .map(|s_tot| s_tot.s())
-        .collect()
+/// Returns the Hamiltonian `B n² − μ F cos θ` of the rotation `rotation` in a field, with
+/// `rot_const = B` and `stark = μ F`.
+fn monomer_hamiltonian(rotation: &RotorRotation, rot_const: f64, stark: f64) -> FactorOperator {
+    rotation.rot_energy() * rot_const + rotation.stark_effect() * stark
 }
 
-type Nodes = (Node<Structure<RotorAtom>>, Node<Basis<u32>>);
+type Nodes = (
+    Node<Structure<RotorRotor>>,
+    Node<DressedRotorRotor>,
+    Node<TransformedBasis<u32, Symmetrised>>,
+);
 
-/// Registers the term `name` of the coupling constant `constant` and the operator `operator`.
-fn constant_term(
-    builder: &mut SystemBuilder<RotorAtomInputs>,
-    nodes: Nodes,
+/// Registers the asymptotic term `name`: the factor `factor` times the angular blocks of
+/// `operator` of the undressed pair, carried to the dressed pair, in the channel basis.
+fn dressed_term(
+    builder: &mut SystemBuilder<MoleculeShieldingInputs>,
     name: &str,
-    constant: Input<Scalar<Energy>>,
-    operator: impl Fn(&RotorAtom) -> FactorOperator + Send + Sync + 'static,
+    factor: Node<f64>,
+    (structure, dressed, basis): Nodes,
+    operator: impl Fn(&RotorRotor) -> FactorOperator + Send + Sync + 'static,
 ) {
-    let factor = au_node(builder.graph(), constant);
-    operator_term(builder, name, factor, nodes, operator);
+    let channels = builder.channels();
+    let blocks = builder.graph().derived_no_eq(move |cx| {
+        let (_, pair) = &*cx.get(structure);
+        let dressed_operator = cx.get(dressed).operator(&operator(pair));
+        let blocks = dressed_operator.assemble_transformed_blocks(&cx.get(basis));
+
+        cx.get(channels).angular_blocks(blocks)
+    });
+
+    builder.asymptotic_term(name, factor, blocks);
 }
 
-/// Registers the Zeeman term `name` of the g-factor `g` and the operator `operator`.
-fn zeeman_term(
-    builder: &mut SystemBuilder<RotorAtomInputs>,
-    nodes: Nodes,
-    name: &str,
-    (b_field, g): (Input<Scalar<MagneticField>>, Input<Scalar<MagneticDipole>>),
-    operator: impl Fn(&RotorAtom) -> FactorOperator + Send + Sync + 'static,
-) {
-    let factor = zeeman_node(builder.graph(), b_field, g);
-    operator_term(builder, name, factor, nodes, operator);
-}
+impl Problem for MoleculeShieldingProblem {
+    type BasisRecipe = MoleculeShieldingBasis;
+    type Params = MoleculeShieldingParams;
 
-impl Problem for RotorAtomInBFieldProblem {
-    type BasisRecipe = RotorAtomInBFieldBasis;
-    type Params = RotorAtomInBFieldParams;
+    const NAME: &str = "molecule shielding";
 
-    const NAME: &str = "rotor + atom in B field";
+    const DESCRIPTION: &str = "Two identical polar molecules in a static electric field";
 
-    const DESCRIPTION: &str = "Rotor + Atom in external magnetic field";
-
-    /// Checks that `params` have a potential surface of every total electronic spin of the rotor
-    /// and the atom.
-    fn validate(basis_recipe: &Self::BasisRecipe, params: &Self::Params) -> Result<()> {
-        for s_tot in total_spins(&basis_recipe.recipe) {
-            ensure!(
-                params.pes.components(s_tot).is_some(),
-                "pes have no surface of total spin {s_tot}"
-            );
-        }
-
-        Ok(())
-    }
-
-    fn build(mut graph: GraphBuilder, inputs: RotorAtomInputs) -> System<RotorAtomInputs> {
+    fn build(mut graph: GraphBuilder, inputs: MoleculeShieldingInputs) -> System<MoleculeShieldingInputs> {
         let Inputs {
             basis:
-                RotorAtomInBFieldBasisInputs {
-                    recipe,
+                MoleculeShieldingBasisInputs {
+                    rotor,
+                    n_max,
+                    n_tilde_max_p,
+                    l,
                     projection,
                     l_parity,
                 },
             params:
-                RotorAtomInBFieldParamsInputs {
-                    b_field,
+                MoleculeShieldingParamsInputs {
+                    electric_field,
                     red_mass,
-                    rotor_spins: s,
-                    atom,
-                    rotor: r,
-                    pes,
-                    scalings,
-                    spin_orbit,
+                    rot_const,
+                    dipole,
+                    long_range,
                 },
         } = inputs;
 
-        let structure: Node<Structure<RotorAtom>> = derived!(graph, no_eq, |recipe| {
+        let structure: Node<Structure<RotorRotor>> = derived!(graph, no_eq, |rotor, n_max, l| {
+            let recipe = RotorRotorRecipe {
+                rotor_a: (*rotor).clone(),
+                rotor_b: (*rotor).clone(),
+                n_max: *n_max,
+                l: *l,
+            };
             let mut space = FactorSpace::new();
-            let rotor_atom = RotorAtom::push(&mut space, &recipe);
+            let pair = RotorRotor::push(&mut space, &recipe);
 
-            (Arc::new(space), rotor_atom)
+            (Arc::new(space), pair)
         });
-        let basis = derived!(graph, no_eq, |structure, projection, l_parity| {
-            let (space, rotor_atom) = &*structure;
 
-            space.select(
-                |x| projection.is_none_or(|m| rotor_atom.projection(x) == m) && l_parity.allows(rotor_atom.l(x)),
-                |x| rotor_atom.l(x),
-            )
+        let rot_energy_factor = au_node(&mut graph, rot_const);
+        let stark_factor = derived!(graph, |electric_field, dipole| au(&electric_field) * au(&dipole));
+        let dressed = derived!(graph, no_eq, |structure,
+                                              rot_energy_factor,
+                                              stark_factor,
+                                              n_max,
+                                              n_tilde_max_p| {
+            let (space, pair) = &*structure;
+            let hamiltonian = monomer_hamiltonian(&pair.rotor_a.rot, *rot_energy_factor, *stark_factor);
+
+            // the molecules are identical, so rotor `b` is dressed alike; `ñ ≤ n_max` keeps all
+            pair.dressed(space, &hamiltonian, None, n_tilde_max_p.unwrap_or(*n_max))
         });
-        let channels = derived!(graph, |basis| Channels::of_basis(&basis, |&l| l));
+
+        let basis = derived!(graph, no_eq, |dressed, projection, l_parity| {
+            let space = dressed.space();
+            let selected = space.select_unblocked(|x| {
+                projection.is_none_or(|m| dressed.projection(x) == m) && l_parity.allows(dressed.l(x))
+            });
+            let states = dressed.symmetrised_states(&selected);
+
+            selected.transformed(states, |s| space.label(selected.element(s.state), dressed.l).l_value())
+        });
+        let channels = derived!(graph, |basis| Channels::of_transformed(&basis, |&l| l));
         let red_mass = au_node(&mut graph, red_mass);
 
-        // Legendre components λ of the surfaces of every total spin S, with their angular parts
-        let components = derived!(graph, |recipe, pes| {
-            (total_spins(&recipe).into_iter())
-                .flat_map(|s_tot| {
-                    let lambdas =
-                        (pes.components(s_tot)).expect("the surfaces of all total spins are checked by Problem::validate");
-                    lambdas.into_iter().map(move |lambda| (s_tot, lambda))
+        let dipole_dipole_masking = derived!(graph, no_eq, |structure, dressed, basis| {
+            let (_, pair) = &*structure;
+            dressed.operator(&pair.dipole_dipole()).assemble_transformed(&basis)
+        });
+        let dipole_dipole = derived!(graph, no_eq, |dipole| {
+            DynInteraction::new(PowerLaw::new(au(&dipole).powi(2), -3))
+        });
+        let long_range_terms = derived!(graph, no_eq, |channels, long_range| {
+            (long_range.iter())
+                .map(|curve| RadialTerm {
+                    name: "long_range".into(),
+                    masking: Arc::new(Matrix::identity(channels.size(), channels.size())),
+                    curve: curve.interactions(),
                 })
                 .collect::<Vec<_>>()
         });
-        let maskings = derived!(graph, no_eq, |structure, basis, components| {
-            let (_, rotor_atom) = &*structure;
-            (components.iter())
-                .map(|&(s_tot, lambda)| Arc::new(rotor_atom.pes_legendre_component(lambda, s_tot).assemble(&basis)))
-                .collect::<Vec<_>>()
-        });
-        let curves = derived!(graph, no_eq, |components, pes, scalings| {
-            (components.iter())
-                .map(|&(s_tot, lambda)| {
-                    (pes.scaled_component(s_tot, lambda, &scalings))
-                        .expect("the surfaces of all total spins are checked by Problem::validate")
-                })
-                .collect::<Vec<_>>()
-        });
-        let pes_terms = derived!(graph, no_eq, |components, maskings, curves| {
-            (components.iter().zip(maskings.iter()).zip(curves.iter()))
-                .map(|(((s_tot, lambda), masking), curve)| RadialTerm {
-                    name: format!("pes_s_{s_tot}_lambda_{lambda}").into(),
-                    masking: Arc::clone(masking),
-                    curve: curve.clone(),
-                })
-                .collect::<Vec<_>>()
-        });
-
-        let spin_spin_masking = derived!(graph, no_eq, |structure, basis| {
-            let (_, rotor_atom) = &*structure;
-            rotor_atom.second_order_so().assemble(&basis)
-        });
-        let spin_spin = derived!(graph, no_eq, |spin_orbit| spin_spin_curve(Option::as_ref(&spin_orbit)));
 
         let mut builder = SystemBuilder::new(graph, inputs, channels, red_mass);
-        let nodes = (structure, basis);
-        let atom_operators = (
-            |ra: &RotorAtom| ra.atom.hifi(),
-            |ra: &RotorAtom| ra.atom.zeeman_e(),
-            |ra: &RotorAtom| ra.atom.zeeman_n(),
-        );
-        register_atom(&mut builder, nodes, "atom", (atom, b_field), atom_operators);
-
-        let b = &mut builder;
-        constant_term(b, nodes, "rotor_energy", r.rot_const, RotorAtom::rot_energy);
-        constant_term(
-            b,
-            nodes,
-            "rotor_energy_distortion",
-            r.rot_distortion,
-            RotorAtom::rot_energy_distortion,
-        );
-        constant_term(b, nodes, "rotor.hifi_a", s.a_hifi_a, |ra| ra.rotor.hifi(Atom::A));
-        constant_term(b, nodes, "rotor.hifi_b", s.a_hifi_b, |ra| ra.rotor.hifi(Atom::B));
-        zeeman_term(b, nodes, "rotor.zeeman_e", (b_field, s.g_e), |ra| ra.rotor.zeeman_e());
-        zeeman_term(b, nodes, "rotor.zeeman_n_a", (b_field, s.g_n_a), |ra| {
-            ra.rotor.zeeman_n(Atom::A)
+        let nodes = (structure, dressed, basis);
+        dressed_term(&mut builder, "rotor_energy", rot_energy_factor, nodes, |pair| {
+            pair.rotor_a.rot.rot_energy() + pair.rotor_b.rot.rot_energy()
         });
-        zeeman_term(b, nodes, "rotor.zeeman_n_b", (b_field, s.g_n_b), |ra| {
-            ra.rotor.zeeman_n(Atom::B)
+        dressed_term(&mut builder, "stark", stark_factor, nodes, |pair| {
+            pair.rotor_a.rot.stark_effect() + pair.rotor_b.rot.stark_effect()
         });
-        constant_term(b, nodes, "rotor.aniso_hifi_a", s.c_hifi_a, |ra| ra.aniso_hifi(Atom::A));
-        constant_term(b, nodes, "rotor.aniso_hifi_b", s.c_hifi_b, |ra| ra.aniso_hifi(Atom::B));
-        constant_term(b, nodes, "rotor.e_rot", r.spin_e_rot, RotorAtom::spin_e_rot);
-        constant_term(b, nodes, "rotor.n_a_rot", r.spin_n_a_rot, |ra| ra.spin_n_rot(Atom::A));
-        constant_term(b, nodes, "rotor.n_b_rot", r.spin_n_b_rot, |ra| ra.spin_n_rot(Atom::B));
 
-        builder.radial_terms(pes_terms);
-        builder.radial_term("spin_rot_coupling", spin_spin_masking, spin_spin);
+        builder.radial_term("dipole_dipole", dipole_dipole_masking, dipole_dipole);
+        builder.radial_terms(long_range_terms);
 
         builder.build()
     }
@@ -425,33 +320,28 @@ impl Problem for RotorAtomInBFieldProblem {
 
 #[cfg(test)]
 mod tests {
-    use atomic_systems::interactions::SpinConfiguration;
     use cc_calculations::modifier::ModifierLookup;
+    use hilbert_space::faer::Side;
     use serde_json::json;
 
     use super::*;
 
-    /// A rotor with `s = 1/2`, `i_b = 1/2` and an atom with `s = 1/2`, `i = 1/2`; `n ≤ 1`,
-    /// `N ≤ 1` with all projections, total projection 1, both surfaces with `λ = 0, 2`.
-    fn inputs() -> (RotorAtomInBFieldBasis, RotorAtomInBFieldParams) {
+    /// A spin-free molecule with `B = 10 GHz` and `μ = 3 D` (`μF ≈ 1.5 B` at `10 kV/cm`), `n ≤ 6`,
+    /// `ñ ≤ 1`, `l ≤ 2` with all projections, total projection 0.
+    fn inputs(long_range: Option<serde_json::Value>) -> (MoleculeShieldingBasis, MoleculeShieldingParams) {
         let basis = json!({
-            "rotor": { "name": "R", "s": 0.5, "i_a": 0.0, "i_b": 0.5 },
-            "atom": { "name": "A", "s": 0.5, "i": 0.5 },
-            "tram": { "n_max": 1, "n_tot": { "up_to_all_projections": 1 }, "parity": "all" },
-            "projection": 1.0
-        });
-        let surface = json!({
-            "legendre_components": {
-                "0": { "lenard_jones": { "d_e": [100.0, "cm_inv"], "r_e": [7.0, "bohr"] } },
-                "2": { "lenard_jones": { "d_e": [10.0, "cm_inv"], "r_e": [7.0, "bohr"] } }
-            }
+            "rotor": { "name": "M", "s": 0.0, "i_a": 0.0, "i_b": 0.0 },
+            "n_max": 6,
+            "n_tilde_max_p": 1,
+            "l": { "l_max_projections": 2 },
+            "projection": 0.0
         });
         let params = json!({
-            "b_field": [100.0, "Gauss"],
-            "red_mass": [10.0, "u"],
-            "atom": { "a_hifi": [1.0, "GHz"] },
-            "rotor": { "rot_const": [10.0, "GHz"] },
-            "pes": { "singlet": surface, "triplet": surface }
+            "electric_field": [10.0, "kV/cm"],
+            "red_mass": [30.0, "u"],
+            "rot_const": [10.0, "GHz"],
+            "dipole": [3.0, "D"],
+            "long_range": long_range
         });
 
         (
@@ -460,38 +350,130 @@ mod tests {
         )
     }
 
-    #[test]
-    fn test_validate() {
-        let (basis, mut params) = inputs();
-        assert!(RotorAtomInBFieldProblem::validate(&basis, &params).is_ok());
+    /// The energies of the dressed states `ñ ≤ n_tilde_max` of a molecule with rotational states
+    /// `n ≤ n_max`, from its Hamiltonian diagonalised per `m_n`.
+    fn monomer_energies(n_max: u32, n_tilde_max: u32, rot_const: f64, stark: f64) -> Vec<f64> {
+        let mut space = FactorSpace::new();
+        let rotation = RotorRotation::push(&mut space, n_max);
+        let basis = Arc::new(space).select(|_| true, |x| x[rotation.n].m);
+        let blocks = monomer_hamiltonian(&rotation, rot_const, stark).assemble_blocks(&basis);
 
-        params.pes.0.remove(&SpinConfiguration::Singlet);
-        let error = RotorAtomInBFieldProblem::validate(&basis, &params).unwrap_err();
-        assert_eq!(error.to_string(), "pes have no surface of total spin 0");
+        (basis.blocks().iter().zip(blocks))
+            .flat_map(|(block, matrix)| {
+                let mut energies = matrix.self_adjoint_eigenvalues(Side::Lower).unwrap();
+                energies.sort_by(f64::total_cmp);
+                let lowest_n = block.key().double_value().unsigned_abs() / 2;
+                let kept = (n_tilde_max + 1).saturating_sub(lowest_n) as usize;
+
+                energies.into_iter().take(kept)
+            })
+            .collect()
+    }
+
+    /// Checks that the asymptotic Hamiltonian of `system` is diagonal, with every diagonal element
+    /// the sum of the energies of two dressed molecules and every such sum present.
+    fn assert_thresholds(system: &mut System<MoleculeShieldingInputs>, params: &MoleculeShieldingParams) {
+        let rot_const = au(&params.rot_const);
+        let stark = au(&params.electric_field) * au(&params.dipole);
+        let monomer = monomer_energies(6, 1, rot_const, stark);
+        let pairs: Vec<f64> = (monomer.iter()).flat_map(|a| monomer.iter().map(move |b| a + b)).collect();
+        let tolerance = 1e-12 * rot_const;
+
+        let asymptotic = system.asymptotic();
+        let mut thresholds = vec![];
+        for block in &asymptotic.blocks {
+            for i in 0..block.nrows() {
+                for j in 0..block.ncols() {
+                    if i == j {
+                        thresholds.push(block[(i, i)]);
+                    } else {
+                        assert!(block[(i, j)].abs() < tolerance, "off-diagonal {}", block[(i, j)]);
+                    }
+                }
+            }
+        }
+
+        let contains = |values: &[f64], x: f64| values.iter().any(|v| (v - x).abs() < tolerance);
+        assert!(thresholds.iter().all(|&e| contains(&pairs, e)));
+        // every pair of dressed states has `|m_a + m_b| ≤ 2` and a symmetric channel of `M = 0`:
+        // `l = 2`, `m_l = −m_a − m_b` for equal states (even `l`), any `l ≥ |m_a + m_b|` otherwise
+        assert!(pairs.iter().all(|&e| contains(&thresholds, e)));
     }
 
     #[test]
     fn test_system() {
-        let (basis, params) = inputs();
-        let mut system = RotorAtomInBFieldProblem::system(basis, params);
+        let (basis, params) = inputs(None);
+        let mut system = MoleculeShieldingProblem::system(basis, params.clone());
 
-        // l ≤ n_max + N_max
+        // bosons, `l = 0`, `M = 0`: |00⟩|00⟩, |10⟩|10⟩, |1 ±1⟩|1 ∓1⟩ and |00⟩|10⟩ symmetrised
         assert_eq!(system.channels().l(), [0, 1, 2]);
+        assert_eq!(system.channels().sizes()[0], 4);
         let names: Vec<Box<str>> = system.radial_terms().iter().map(|term| term.name.clone()).collect();
-        let expected = [
-            "pes_s_0_lambda_0",
-            "pes_s_0_lambda_2",
-            "pes_s_1_lambda_0",
-            "pes_s_1_lambda_2",
-            "spin_rot_coupling",
-        ];
-        assert_eq!(names, expected.map(Box::<str>::from));
-        assert_eq!(system.asymptotic_terms().len(), 15);
+        assert_eq!(names, [Box::<str>::from("dipole_dipole")]);
+        let names: Vec<Box<str>> = system.asymptotic_terms().iter().map(|term| term.name.clone()).collect();
+        assert_eq!(names, ["rotor_energy", "stark"].map(Box::<str>::from));
 
-        let l_max = RotorAtomInBFieldProblem::basis_mods::<()>()
-            .create("l_max", json!(1))
+        assert_thresholds(&mut system, &params);
+
+        // the dipole–dipole interaction conserves the parity of `l` and is symmetric
+        let channels = system.channels();
+        let masking = &system.radial_terms()[0].masking;
+        let (l0, l1) = (channels.sizes()[0], channels.sizes()[1]);
+        let between_parities = masking.submatrix(0, l0, l0, l1);
+        assert!(between_parities.norm_max() == 0.0);
+        assert!((masking.as_ref() - masking.transpose()).norm_max() < 1e-15);
+        assert!(masking.norm_max() > 0.1);
+    }
+
+    #[test]
+    fn test_long_range() {
+        let tail = json!({ "lenard_jones": { "d_e": [100.0, "cm_inv"], "r_e": [7.0, "bohr"] } });
+        let (basis, params) = inputs(Some(tail));
+        let mut system = MoleculeShieldingProblem::system(basis, params);
+
+        let terms = system.radial_terms();
+        let names: Vec<&str> = terms.iter().map(|term| &*term.name).collect();
+        assert_eq!(names, ["dipole_dipole", "long_range"]);
+        let size = system.channels().size();
+        assert_eq!(*terms[1].masking, Matrix::identity(size, size));
+    }
+
+    #[test]
+    fn test_modifiers() {
+        let (basis, mut params) = inputs(None);
+        let mut system = MoleculeShieldingProblem::system(basis, params.clone());
+
+        let field = MoleculeShieldingProblem::params_mods::<()>()
+            .create("electric_field", json!([30.0, "kV/cm"]))
             .unwrap();
-        l_max.apply(&mut system.inputs_mut(), &mut ());
-        assert_eq!(system.channels().l(), [0, 1]);
+        field.apply(&mut system.inputs_mut(), &mut ());
+        params.electric_field = serde_json::from_value(json!([30.0, "kV/cm"])).unwrap();
+        assert_thresholds(&mut system, &params);
+
+        let l = MoleculeShieldingProblem::basis_mods::<()>()
+            .create("l", json!({ "single": 0 }))
+            .unwrap();
+        l.apply(&mut system.inputs_mut(), &mut ());
+        assert_eq!(system.channels().l(), [0]);
+
+        // `ñ = 0` only: |00⟩|00⟩
+        let n_tilde_max = MoleculeShieldingProblem::basis_mods::<()>()
+            .create("n_tilde_max_p", json!(0))
+            .unwrap();
+        n_tilde_max.apply(&mut system.inputs_mut(), &mut ());
+        assert_eq!(system.channels().sizes(), [1]);
+    }
+
+    #[test]
+    fn test_all_dressed_states() {
+        let (mut basis, params) = inputs(None);
+        basis.n_max = 2;
+        basis.n_tilde_max_p = None;
+        basis.l = OrbitalRecipe::Single(0);
+        let mut system = MoleculeShieldingProblem::system(basis, params);
+
+        // `3 − |m|` dressed states per `m`, so 19 ordered pairs with `m_a + m_b = 0`, of which 3
+        // pair a state with itself; (19 + 3) / 2 symmetric states
+        assert_eq!(system.channels().sizes(), [11]);
     }
 }
