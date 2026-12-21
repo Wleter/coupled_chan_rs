@@ -1,4 +1,4 @@
-<!-- synced: d67768c -->
+<!-- synced: 44c2cf0 -->
 # atomic_systems
 
 Physics building blocks for concrete systems: serde/schema *recipes* that push atom, diatom and
@@ -20,6 +20,9 @@ definitions), `cc_calculations` (`graph/potential_scalings.rs` uses the PEC/PES 
 ### `src/lib.rs`
 - `Parity` (serde enum, default `Even`, `PartialEq`) — `All`/`Even`/`Odd` of `n + l`, used by
   `TRAMRecipe`.
+- `ExchangeSymmetry { Distinguishable, Bosons, Fermions }` — exchange symmetry of a pair of
+  identical/different subsystems, `sign() -> Option<i32>` (eigenvalue of the exchange); used by
+  `rotor_rotor`.
 - `HalfU32Scheme`, `HalfI32Scheme` — schema-only stand-ins for `HalfU32`/`HalfI32` fields
   (ATOM-1).
 
@@ -59,13 +62,13 @@ definitions), `cc_calculations` (`graph/potential_scalings.rs` uses the PEC/PES 
   `UpToAllProjections`), `max_value()`. Tests: each variant.
 
 ### `src/rotor.rs` — rotor with spins and its field dressing
-- `RotorRecipe { name, s, i_a, i_b }` (`PartialEq`).
+- `RotorRecipe { name, s, i_a, i_b }` (`PartialEq`), `is_fermion` (half-integer total spin).
 - `RotorSpins { s, i_a, i_b }` — `push` (order `s_r, i_ra, i_rb`), nuclei selected by
   `diatom::Atom`; `i(atom)`, `projection`, `hifi(atom)`, `zeeman_e`, `zeeman_n(atom)` (via an
   `UncoupledAtom` view of `s` and `i`).
 - `RotorRotation { n: FactorId<Angular> }` — `push(space, n_max)` (`|n m_n⟩` ordered by `n`);
   `rot_energy` (`n²`), `rot_energy_distortion` (`−n⁴`), `stark_effect` (`−cos θ`, field along
-  `z`); `dressing(space, hamiltonian, n_tilde_max) -> FactorTransform<DressedRotation>` —
+  `z`), `axis(q)` (`C^(1)_q(r̂)`); `dressing(space, hamiltonian, n_tilde_max) -> FactorTransform<DressedRotation>` —
   `FactorTransform::eigen` per `m_n`, label `ñ = |m_n| + rank`, keeps `ñ ≤ n_tilde_max`, order
   `m_n` then `ñ`; the caller passes the coefficient-full rotor Hamiltonian.
 - `DressedRotation { n_tilde, m }` — dressed label; not an angular momentum.
@@ -75,9 +78,26 @@ definitions), `cc_calculations` (`graph/potential_scalings.rs` uses the PEC/PES 
   energies vs second-order perturbation theory, `Rotor` operators equal element by element to
   `RotorAtom` ones for `l = 0` and a spinless atom.
 
-### `src/rotor_rotor.rs` — stub for RM-1 7c
-- `RotorRotor { rot_a, rot_b: Rotor, l: FactorId<Angular> }`, no methods yet (dipole–dipole
-  goes here).
+### `src/rotor_rotor.rs` — two rotors + `|l m_l⟩`, undressed and dressed (RM-1 7c)
+- `RotorRotorRecipe { rotor_a, rotor_b, n_max, l: OrbitalRecipe }` (serde), `is_identical`,
+  `exchange_symmetry` (identical → bosons/fermions by `RotorRecipe::is_fermion`, i.e. half-integer
+  `s + i_a + i_b`; else distinguishable).
+- `RotorRotor { rotor_a, rotor_b: Rotor, l, exchange }` — `push` (order rotor `a`, rotor `b`, `l`),
+  `projection`, `l`; `dipole_dipole` (`−√6 [C¹(r̂_a) ⊗ C¹(r̂_b)]² · C²(R̂)`, as 9 terms of
+  single-factor parts so dressing transforms each part on its own factor); `dressed(space,
+  hamiltonian_a, hamiltonian_b: Option, n_tilde_max) -> DressedRotorRotor` — identical rotors take
+  `None` and rotor `b` reuses rotor `a`'s transform (panics on a mismatch either way).
+- `DressedRotorRotor` (pub `spins_a, n_a, spins_b, n_b, l, exchange`; private undressed,
+  intermediate and dressed spaces, both transforms) — `space`, `projection`, `l`, `operator(&op)`
+  (undressed operator → dressed, transform `a` then `b` through the intermediate space),
+  `symmetrised_states(&basis)` (only the allowed sign; swap `a`/`b` factor indices, phase
+  `(−1)^l`; panics for distinguishable rotors or a basis of another space); private
+  `exchange_partner`.
+- Operators are built in the undressed space and assembled only after `operator` (undressed
+  rotation factors have `(n_max + 1)²` states).
+- Tests: exchange symmetry from spins, dipole–dipole vs the Cartesian form (`l` basis enlarged by
+  one, truncated), dressed operator vs explicit `Tᵀ O T` (distinguishable, different fields),
+  boson/fermion state counts and no coupling between exchange signs, dressed projection, panics.
 
 ### `src/rotor_atom.rs` — RM-1 rotor + atom on `FactorSpace`
 - `RotorAtomRecipe { rotor: RotorRecipe, atom, tram }` (`PartialEq`).
@@ -96,7 +116,8 @@ definitions), `cc_calculations` (`graph/potential_scalings.rs` uses the PEC/PES 
 - Matrix-element helpers: `dot_coupled` (`s₁·s₂` in a coupled pair, used by `atom`),
   `spin_sum_projection_uncoupled` (projector on a total spin of two uncoupled spins, used by
   `rotor_atom`), `combined_projection` and `rank_two_spin_product` (`[s₁ ⊗ s₂]^(2)` of uncoupled
-  spins with `dot_product_separation`; used by `rotor`, `rotor_atom`).
+  spins with `dot_product_separation`; used by `rotor`, `rotor_atom`), `harmonic_component(l, k, q)`
+  (`⟨l' m'|C^(k)_q|l m⟩`; used by `rotor`, `rotor_rotor`).
 
 ### `src/interactions.rs`
 - Serde curve components → `coupled_chan` interactions: `C_N`, `Exp`, `Analytic`,

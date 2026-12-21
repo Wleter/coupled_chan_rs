@@ -340,7 +340,10 @@ Status: `todo`, `in progress`, `done (<commit>)`.
      `RotorSpins`, `RotorRotation::dressing` → `DressedRotation`; `RotorAtom` reuses
      `RotorSpins`); dressing on the rotation factor alone (spin-free)
    - 7c. `atomic_systems` molecule pair: two dressed molecules + `|l m_l⟩`, projection, exchange
-     symmetrisation, dipole–dipole operator — todo
+     symmetrisation, dipole–dipole operator — done (44c2cf0; `rotor_rotor.rs`: `RotorRotor`,
+     `RotorRotor::dressed` → `DressedRotorRotor` with `operator` and `symmetrised_states`;
+     dipole–dipole as separable single-factor parts; `ExchangeSymmetry` in `lib.rs` from
+     `RotorRecipe::is_fermion`; identical rotors share rotor `a`'s dressing transform)
    - 7d. generic Van Vleck helper (P/Q bases, energies, coupling → `r⁻⁶` masking) — todo
    - 7e. the problem: inputs, graph, calculations, tests, comparison with the paper — todo
    - open (asked, unanswered): monomer terms and spins; spin-free dressing; P/Q definition;
