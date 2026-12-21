@@ -327,4 +327,19 @@ Status: `todo`, `in progress`, `done (<commit>)`.
        file per calculation under `calculations/`, framework at the root (`problem`,
        `dependence`, `grid`, `modifier`), `GraphProblem` replaced by a blanket `DynProblem`
        impl — done (831afdc, 2a226f0)
-7. Example problem: field-dressed rotors with Van Vleck terms (test of generality) — todo
+7. Example problem: molecule shielding in a static electric field (CaF pair, Mukherjee, Frye,
+   Hutson, PRR 2023): field-dressed rotors `|ñ m_ñ⟩` (`ñ ≤ ñ_max` from `n ≤ n_max`) with spins
+   and symmetrised `|l m_l⟩`, dipole–dipole `r⁻³` and Van Vleck `r⁻⁶` terms (test of
+   generality) — in progress, `cc_problems/src/problems/molecule_shielding.rs` (now a copy of the
+   rotor problem):
+   - 7a. `cc_problems::common` `FieldProblem` → `ScanProblem` with `bound_search_mods` (only
+     parameters with monotonic phase integrals: field, full curve scaling) and `levels_mods`
+     instead of `magnetic_field`; `scan_calculations`; searches also over `red_mass` — done (63b34d0)
+   - 7b. `atomic_systems` molecule (rotor + spins): rotation, Stark, spin terms; dressed-rotor
+     transform (eigen per `m_n`, truncated) — todo
+   - 7c. `atomic_systems` molecule pair: two dressed molecules + `|l m_l⟩`, projection, exchange
+     symmetrisation, dipole–dipole operator — todo
+   - 7d. generic Van Vleck helper (P/Q bases, energies, coupling → `r⁻⁶` masking) — todo
+   - 7e. the problem: inputs, graph, calculations, tests, comparison with the paper — todo
+   - open (asked, unanswered): monomer terms and spins; spin-free dressing; P/Q definition;
+     energy denominators; short-range absorbing boundary; reference numbers

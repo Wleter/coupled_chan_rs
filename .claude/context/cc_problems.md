@@ -1,4 +1,4 @@
-<!-- synced: 2a226f0 -->
+<!-- synced: 63b34d0 -->
 # cc_problems
 
 Concrete problem definitions run by the CLI: each implements `cc_calculations::Problem`
@@ -21,9 +21,10 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
   `problems`, `scheme_for`.
 
 ### `src/problems/common.rs` — shared by the graph problems
-- `FieldProblem: Problem` (trait) — `basis_mods<C>`, `params_mods<C>` (also the search
-  registry), `magnetic_field<C>`; `field_calculations::<P>()` — the six calculations (terms,
-  levels over field, adiabats, scattering, bound states, resonances) from them.
+- `ScanProblem: Problem` (trait) — `basis_mods<C>`, `params_mods<C>`, `bound_search_mods<C>`
+  (parameters with monotonic phase integrals; bound states and resonances search over them plus
+  `energy`), `levels_mods<C>`; `scan_calculations::<P>()` — the six calculations (terms, levels,
+  adiabats, scattering, bound states, resonances) from them.
 - Public helpers (for problems outside the workspace too; final home: PRB-3): `au`,
   `au_node(graph, input)`, `zeeman_node(graph, b, g)`, `Structure<S>` =
   `(Arc<FactorSpace>, S)`, `operator_term(builder, name, factor, (structure, basis), op)` (blocks
@@ -34,7 +35,8 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
 - `DiatomInBFieldBasis` (flattened `DiatomRecipe`, `projection`, `l_parity`),
   `DiatomInBFieldParams` (`b_field`, nested `AtomParams` ×2, `red_mass`, `pecs`, `scalings`,
   `spin_orbit`) — both `Parameters`, same JSON as before.
-- `FieldProblem` impl: basis `l`; params `magnetic_field`, `red_mass`, `pec_scaling`.
+- `ScanProblem` impl: basis `l`; params `magnetic_field`, `pec_scaling`, `red_mass`; search
+  all three; levels `magnetic_field`.
 - `validate` — a curve for every total electronic spin (error, not a panic).
 - `build` — nodes: `CoupledSIDiatom` space (from the recipe), basis (identical-atom symmetry if
   homonuclear, projection, `l` parity; blocked by `l`), channels, reduced mass; asymptotic terms
@@ -49,8 +51,9 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
   `RotorSpinParams`, `RotorParams` (nested, `Parameters`), `RotorAtomInBFieldParams`
   (`b_field`, `red_mass`, `rotor_spins`, `atom`, `rotor`, `pes`, `scalings`, `spin_orbit`); same
   JSON as before.
-- `FieldProblem` impl: basis `n_max`, `l_max`, `n_tot` (keeps the `TotalRotationRecipe` kind);
-  params `magnetic_field`, `red_mass`, `pes_scaling`.
+- `ScanProblem` impl: basis `n_max`, `l_max`, `n_tot` (keeps the `TotalRotationRecipe` kind);
+  params `magnetic_field`, `pes_scaling`, `red_mass`; search all three;
+  levels `magnetic_field`.
 - `validate` — a surface for every total electronic spin of rotor and atom.
 - `build` — `RotorAtom` space, basis (projection, `l` parity; blocked by `l`); 15 asymptotic
   terms with the old names (`atom.*`, `rotor_energy`, `rotor_energy_distortion`, `rotor.hifi_a/b`,
