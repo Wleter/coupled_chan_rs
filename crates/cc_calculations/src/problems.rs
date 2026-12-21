@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use anyhow::{
     Context,
     Result,
@@ -15,9 +13,6 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::InputData;
-use crate::calculations::DynCalc;
-use cc_system::hamiltonian_spec::HamiltonianSpec;
-use cc_system::parameters::Parameters;
 
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -46,32 +41,6 @@ pub trait DynProblem {
     fn name(&self) -> &str;
     fn schema(&self) -> Schema;
     fn run(&self, problem_input: ProblemInput) -> Result<()>;
-}
-
-impl<P: Problem> DynProblem for P {
-    fn name(&self) -> &str {
-        P::NAME
-    }
-
-    fn schema(&self) -> Schema {
-        problem_schema::<P::BasisRecipe, P::Params>(P::NAME, P::DESCRIPTION, |generator| {
-            (self.calculations().iter())
-                .map(|(key, value)| (key.clone(), value.subschema(generator)))
-                .collect()
-        })
-    }
-
-    fn run(&self, problem_input: ProblemInput) -> Result<()> {
-        let map = self.calculations();
-        let (calculation, input) = parse_input::<P::BasisRecipe, P::Params>(problem_input)?;
-
-        let calculation = map
-            .get(&calculation)
-            .ok_or_else(|| unknown_calculation(&calculation, map.keys()))?;
-        validate_calc_parameters(&calculation.schema(), &input.calc_parameters)?;
-
-        calculation.run(input, self)
-    }
 }
 
 /// Returns the JSON schema of the input of the problem `problem_name` with basis recipe `B`,
@@ -178,17 +147,6 @@ pub(crate) fn unknown_calculation<'a>(name: &str, names: impl Iterator<Item = &'
     names.sort();
 
     anyhow::anyhow!("Did not find calculation {name}, available calculations are {names:?}")
-}
-
-pub trait Problem: Sync + Send {
-    type BasisRecipe: InputData;
-    type Params: Parameters + InputData;
-
-    const NAME: &str;
-    const DESCRIPTION: &str;
-
-    fn build(basis_recipe: &Self::BasisRecipe, params: &Self::Params) -> HamiltonianSpec;
-    fn calculations(&self) -> &HashMap<Box<str>, Box<dyn DynCalc<Self>>>;
 }
 
 pub fn mat_as_nested_vec<T: Copy>(mat: MatRef<T>) -> Vec<Vec<T>> {

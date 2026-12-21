@@ -6,33 +6,8 @@ use serde::{
     Serialize,
 };
 
-use crate::calculations::bound_states::{
-    BoundStateCalc,
-    BoundStateCalcInput,
-    BoundStateData,
-    modify_from_f64,
-    modify_to_f64,
-};
-use crate::calculations::scattering::{
-    ScatteringCalc,
-    ScatteringCalcInput,
-};
-use crate::calculations::{
-    Modified,
-    SingleCalc,
-};
-use crate::problems::Problem;
-
-pub struct ResonancesCalc<P: Problem> {
-    scattering: ScatteringCalc<P>,
-    bound: BoundStateCalc<P>,
-}
-
-impl<P: Problem> ResonancesCalc<P> {
-    pub fn new(scattering: ScatteringCalc<P>, bound: BoundStateCalc<P>) -> Self {
-        Self { scattering, bound }
-    }
-}
+use crate::calculations::bound_states::BoundStateCalcInput;
+use crate::calculations::scattering::ScatteringCalcInput;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ResonancesData {
@@ -85,46 +60,6 @@ fn default_eps() -> f64 {
 }
 fn default_max_iter() -> usize {
     20
-}
-
-impl<P> SingleCalc for ResonancesCalc<P>
-where
-    P: Problem,
-{
-    type P = P;
-    type CalcInput = ResonancesInput;
-    type Data = ResonancesData;
-
-    fn calculate(
-        &self,
-        modified: &mut Modified<P, Self::CalcInput>,
-        problem: &P,
-    ) -> impl IntoIterator<Item = anyhow::Result<Self::Data>> {
-        let mut modified_bound = Self::modified_bound(modified);
-        let results: Vec<anyhow::Result<BoundStateData>> =
-            self.bound.calculate(&mut modified_bound, problem).into_iter().collect();
-
-        let fit = modified.calc_input.fit();
-        let registry = &self.bound.registry.0[&modified.calc_input.bound_input.dependant.err.name];
-        let mut p_mod = (registry.recipe)(modified.calc_input.bound_input.dependant.err.value.clone());
-        let p_err = modify_to_f64(&*p_mod);
-
-        results.into_iter().map(move |res| {
-            refine_resonance(fit, res?.parameter, p_err, |p| {
-                modify_from_f64(&mut *p_mod, p);
-                p_mod.modify(&mut Self::modified_bound(modified));
-                let mut modified_scattering = Self::modified_scattering(modified);
-
-                let data = (self
-                    .scattering
-                    .calculate(&mut modified_scattering, problem)
-                    .into_iter()
-                    .next())
-                .expect("the scattering calculation has one result")?;
-                Ok(data.s_length)
-            })
-        })
-    }
 }
 
 /// The settings of [`refine_resonance`], from a [`ResonancesInput`].
@@ -263,28 +198,6 @@ pub fn refine_resonance(
         "Could not obtain resonance characterization in {max_iter} iterations, returning threshold bound-state estimate"
     );
     Ok(ResonancesData::new_res(p_res))
-}
-
-impl<P: Problem> ResonancesCalc<P> {
-    fn modified_bound<'b, 'a>(modified: &'b mut Modified<'a, P, ResonancesInput>) -> Modified<'b, P, BoundStateCalcInput> {
-        Modified {
-            system: modified.system,
-            basis: modified.basis,
-            params: modified.params,
-            calc_input: &mut modified.calc_input.bound_input,
-        }
-    }
-
-    fn modified_scattering<'b, 'a>(
-        modified: &'b mut Modified<'a, P, ResonancesInput>,
-    ) -> Modified<'b, P, ScatteringCalcInput> {
-        Modified {
-            system: modified.system,
-            basis: modified.basis,
-            params: modified.params,
-            calc_input: &mut modified.calc_input.scattering_input,
-        }
-    }
 }
 
 fn get_resonance(s: [(f64, Complex64); 3]) -> (f64, f64, f64) {

@@ -12,45 +12,21 @@ use coupled_chan::bound::{
     SearchMethod,
     StateOrder,
 };
-use coupled_chan::coupling::{
-    Asymptote,
-    CollisionParams,
-    CollisionWMatrix,
-};
 use serde::{
     Deserialize,
     Serialize,
 };
-use serde_json::Number;
 use unit_systems::atomic_units;
 use unit_systems::quantities::Scalar;
 use unit_systems::quantities::phys_quantities::{
     Energy,
     Length,
-    Mass,
 };
 
 use crate::calculations::dependence::NamedValue;
-use crate::calculations::modifications::{
-    FloatCalcMod,
-    ModifyParam,
-    ModifyRegistry,
-    ScalarCalcMod,
-};
 use crate::calculations::scattering::{
     Boundary,
     CoupledChanPropagator,
-};
-use crate::calculations::{
-    Modified,
-    SingleCalc,
-};
-use crate::modify_recipe;
-use crate::problems::Problem;
-use cc_system::parameters::TypedParamId;
-use cc_system::{
-    Coupling,
-    System,
 };
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
@@ -127,43 +103,6 @@ pub fn bound_region(radii: [&Scalar<Length>; 3], boundaries: &(Boundary, Boundar
     let [r_min, r_match, r_max] = radii.map(|r| converter.scalar_value(r));
 
     Ok(BoundRegion::new(r_min, r_match, r_max)?.with_boundaries(boundaries.0.condition(), boundaries.1.condition()))
-}
-
-pub fn bound_states_calc_mods<P: Problem + 'static>() -> ModifyRegistry<P, BoundStateCalcInput> {
-    ModifyRegistry::from([
-        (
-            "energy",
-            modify_recipe!(|e| ScalarCalcMod::new(e, |r: &mut BoundStateCalcInput, v| r.energy = v)),
-        ),
-        (
-            "r_min",
-            modify_recipe!(|x| ScalarCalcMod::new(x, |r: &mut BoundStateCalcInput, v| r.r_min = v)),
-        ),
-        (
-            "r_match",
-            modify_recipe!(|x| ScalarCalcMod::new(x, |r: &mut BoundStateCalcInput, v| r.r_match = v)),
-        ),
-        (
-            "r_max",
-            modify_recipe!(|x| ScalarCalcMod::new(x, |r: &mut BoundStateCalcInput, v| r.r_max = v)),
-        ),
-        (
-            "step_scaling",
-            modify_recipe!(|x| FloatCalcMod::new(x, |r: &mut BoundStateCalcInput, v| {
-                r.propagator.scale_step(v);
-                if let Some(prop) = &mut r.propagator_in {
-                    prop.scale_step(v);
-                }
-            })),
-        ),
-    ])
-}
-
-pub fn bound_states_calc_search_mods<P: Problem + 'static>() -> ModifyRegistry<P, BoundStateCalcInput> {
-    ModifyRegistry::from([(
-        "energy",
-        modify_recipe!(|e| ScalarCalcMod::new(e, |r: &mut BoundStateCalcInput, v| r.energy = v)),
-    )])
 }
 
 /// The input settings of a bound-state search, see [`BoundSearch`].
@@ -282,88 +221,6 @@ impl<T> From<bound::WaveFunction<T>> for WaveFunctionData<T> {
     }
 }
 
-pub struct BoundStateCalc<P: Problem> {
-    pub mass: TypedParamId<Scalar<Mass>>,
-    pub registry: ModifyRegistry<P, BoundStateCalcInput>,
-}
-
-impl<P: Problem> BoundStateCalc<P> {
-    pub fn new(mass: TypedParamId<Scalar<Mass>>, registry: ModifyRegistry<P, BoundStateCalcInput>) -> Self {
-        Self { mass, registry }
-    }
-}
-
-impl<P> SingleCalc for BoundStateCalc<P>
-where
-    P: Problem,
-{
-    type P = P;
-    type CalcInput = BoundStateCalcInput;
-    type Data = BoundStateData;
-
-    fn validate_input(&self, calc_input: &Self::CalcInput) -> anyhow::Result<()> {
-        let max = &calc_input.dependant.max.name;
-        let min = &calc_input.dependant.min.name;
-        let err = &calc_input.dependant.err.name;
-
-        if max != min || max != err {
-            anyhow::bail!(
-                "Bound state dependant have incompatible min, max, err bounds: {} {} {}",
-                min,
-                max,
-                err
-            );
-        }
-
-        let keys: Vec<&Box<str>> = self.registry.0.keys().collect();
-        if keys.iter().find(|&x| *x == max).is_none() {
-            anyhow::bail!("Dependant have unknown dependence type - got: {}, available {:?}", max, keys);
-        }
-
-        Ok(())
-    }
-
-    /// Locates the bound states lazily, one per item. If the input is invalid, the only item is the
-    /// error.
-    ///
-    /// The setup is built once from the input before the search, so a dependant that changes the
-    /// radii or the propagators (`r_min`, `r_match`, `r_max`, `step_scaling`) does not affect it.
-    fn calculate(
-        &self,
-        modified: &mut Modified<P, BoundStateCalcInput>,
-        _problem: &P,
-    ) -> impl IntoIterator<Item = anyhow::Result<Self::Data>> {
-        let outputs = StateOutputs::of(modified.calc_input);
-        let search = dependant_search(&self.registry, &modified.calc_input.dependant, &modified.calc_input.search);
-        let prepared = modified.calc_input.setup().and_then(|setup| {
-            let (search, p_mod) = search?;
-            Ok((
-                search,
-                Evaluator {
-                    calc: self,
-                    modified,
-                    p_mod,
-                    setup,
-                },
-            ))
-        });
-
-        locate_states(
-            prepared,
-            |evaluator, p| {
-                let w_matrix = evaluator.w_matrix(p);
-                evaluator.setup.mismatch(&w_matrix)
-            },
-            move |evaluator, state| {
-                outputs.data(state, || {
-                    let w_matrix = evaluator.w_matrix(state.parameter);
-                    Ok(evaluator.setup.wave_function(&w_matrix, state.nodes))
-                })
-            },
-        )
-    }
-}
-
 /// The outputs of a located state that a bound-state input asks for besides its parameter.
 #[derive(Clone, Copy, Debug)]
 pub struct StateOutputs {
@@ -418,36 +275,11 @@ impl StateOutputs {
     }
 }
 
-/// Returns the search over the range of the `dependant` parameter, to within its `|err|`, and the
-/// modification setting it.
-///
-/// # Errors
-///
-/// Returns an error if the dependant fields name different parameters, the parameter is not in
-/// `registry`, or the search settings are invalid (see [`BoundSearchSettings::search`]).
-pub fn dependant_search<P: Problem, C>(
-    registry: &ModifyRegistry<P, C>,
-    dependant: &RegionParams,
-    settings: &BoundSearchSettings,
-) -> anyhow::Result<(BoundSearch, Box<dyn ModifyParam<P = P, C = C>>)> {
-    anyhow::ensure!(dependant.is_compatible(), "incompatible dependant fields in calc input");
-    let modifier = registry
-        .0
-        .get(&dependant.err.name)
-        .ok_or_else(|| anyhow::anyhow!("unknown dependant {}", dependant.err.name))?;
-
-    let range = [&dependant.min, &dependant.max].map(|bound| modify_to_f64(&*(modifier.recipe)(bound.value.clone())));
-    let p_mod = (modifier.recipe)(dependant.err.value.clone());
-    let tolerance = modify_to_f64(&*p_mod).abs();
-
-    Ok((settings.search(range, tolerance)?, p_mod))
-}
-
 /// Returns the iterator locating the states of a search, with `mismatch(context, p)` the matching
 /// result at the parameter `p` and `data(context, state)` the output for a located state.
 ///
-/// Both closures share `context` (typically the modified problem, which they set to the
-/// parameter), one at a time. If `prepared` is an error, it is the only item.
+/// Both closures share `context` (typically the system and the calculation input, which they set
+/// to the parameter), one at a time. If `prepared` is an error, it is the only item.
 pub fn locate_states<S, M, D>(
     prepared: anyhow::Result<(BoundSearch, S)>,
     mut mismatch: impl FnMut(&mut S, f64) -> M,
@@ -470,49 +302,4 @@ where
     };
 
     error.map(Err).into_iter().chain(states.into_iter().flatten())
-}
-
-impl<P> BoundStateCalc<P>
-where
-    P: Problem,
-{
-    fn get_w_matrix(&self, system: &mut System, input: &BoundStateCalcInput) -> CollisionWMatrix<Coupling> {
-        let converter = atomic_units::units_converter();
-
-        let blocks = system.angular_blocks();
-        let collision_params = CollisionParams {
-            mass: converter.scalar_value(system.param_registry().get(self.mass)),
-            energy: converter.scalar_value(&input.energy),
-            entrance: input.entrance,
-        };
-        let asymptote = Asymptote::new_angular_blocks(blocks, collision_params);
-
-        CollisionWMatrix::new(system.coupling(), asymptote)
-    }
-}
-
-/// The context of [`BoundStateCalc::calculate`]: sets the dependant and builds `W` for it.
-struct Evaluator<'c, 'm, 'a, P: Problem> {
-    calc: &'c BoundStateCalc<P>,
-    modified: &'m mut Modified<'a, P, BoundStateCalcInput>,
-    p_mod: Box<dyn ModifyParam<P = P, C = BoundStateCalcInput>>,
-    setup: BoundSetup<CoupledChanPropagator>,
-}
-
-impl<P: Problem> Evaluator<'_, '_, '_, P> {
-    /// Returns `W` with the dependant set to `parameter`.
-    fn w_matrix(&mut self, parameter: f64) -> CollisionWMatrix<Coupling> {
-        modify_from_f64(&mut *self.p_mod, parameter);
-        self.p_mod.modify(self.modified);
-
-        self.calc.get_w_matrix(self.modified.system, self.modified.calc_input)
-    }
-}
-
-pub fn modify_from_f64<P: Problem, C>(modify: &mut dyn ModifyParam<P = P, C = C>, value: f64) {
-    modify.mut_number(Number::from_f64(value).unwrap())
-}
-
-pub fn modify_to_f64<P: Problem, C>(value: &dyn ModifyParam<P = P, C = C>) -> f64 {
-    value.as_number().as_f64().unwrap()
 }

@@ -1,14 +1,7 @@
 use std::path::PathBuf;
 
-use anyhow::{
-    Context,
-    Result,
-};
-use cc_qol_utils::saving::{
-    DataSaver,
-    FileAccess,
-    JsonFormat,
-};
+use anyhow::Result;
+use cc_qol_utils::saving::FileAccess;
 use rayon::prelude::*;
 use serde::{
     Deserialize,
@@ -20,34 +13,6 @@ use serde_json::{
     Value,
 };
 use smallvec::SmallVec;
-
-use crate::calculations::modifications::{
-    ModificationAction,
-    ModifyParam,
-    ModifyRegistry,
-};
-use crate::calculations::{
-    Calc,
-    Modified,
-    SingleCalc,
-};
-use crate::problems::{
-    Problem,
-    TypedProblemInput,
-};
-use cc_system::System;
-use cc_system::parameters::Parameters;
-
-pub struct DependenceCalc<C: SingleCalc> {
-    single_calc: C,
-    registry: ModifyRegistry<C::P, C::CalcInput>,
-}
-
-impl<C: SingleCalc> DependenceCalc<C> {
-    pub fn new(single_calc: C, registry: ModifyRegistry<C::P, C::CalcInput>) -> Self {
-        Self { single_calc, registry }
-    }
-}
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields, rename = "DependenceCalcInput<{C}>")]
@@ -74,143 +39,6 @@ pub struct DependenceData<P, D> {
 
 fn default_file_access() -> FileAccess {
     FileAccess::Append
-}
-
-impl<C> Calc for DependenceCalc<C>
-where
-    C: SingleCalc,
-{
-    type P = C::P;
-    type CalcInput = DependenceCalcInput<C::CalcInput>;
-
-    fn name(&self) -> String {
-        format!("Dependence calc for problem {}", Self::P::NAME)
-    }
-
-    fn validate_input(&self, input: &Self::CalcInput) -> Result<()> {
-        if let Some(grid) = &input.grid {
-            grid.validate_grid(&self.registry)?
-        }
-
-        Ok(())
-    }
-
-    fn run(
-        &self,
-        input: TypedProblemInput<<Self::P as Problem>::BasisRecipe, <Self::P as Problem>::Params, Self::CalcInput>,
-        problem: &Self::P,
-    ) -> Result<()> {
-        self.single_calc
-            .validate_input(&input.calc_parameters.calc)
-            .context("Validation error in calculation_parameters:")?;
-
-        let hamiltonian_spec = Self::P::build(&input.basis_recipe, &input.parameters);
-        let system = System::new(hamiltonian_spec, input.parameters.registry());
-        let save_filepath = &input.calc_parameters.save_filepath.to_string_lossy();
-        let save_option = input.calc_parameters.save_option;
-        let parallel_no = input.calc_parameters.parallelism;
-        println!("{:?}", system.basis());
-
-        if let Some(grid) = &input.calc_parameters.grid {
-            let saver = DataSaver::new(save_filepath, JsonFormat, save_option)?;
-            let n = grid.size();
-            let indices: Vec<usize> = (0..n).skip(input.worker).step_by(input.workers).collect();
-
-            ParallelExecutor::new(system)
-                .with_parallelism(parallel_no)
-                .par_execute(indices, |s, i| {
-                    let mut input = input.clone();
-                    let grid_points = grid.get(i, &self.registry)?;
-
-                    let mut modified = Modified {
-                        system: s,
-                        basis: &mut input.basis_recipe,
-                        params: &mut input.parameters,
-                        calc_input: &mut input.calc_parameters.calc,
-                    };
-
-                    let mut prep: Vec<ModificationAction> = grid_points
-                        .modifiers
-                        .as_ref()
-                        .iter()
-                        .map(|x| x.prep_modify(&mut modified))
-                        .collect();
-
-                    // sort by BasisChange first
-                    prep.sort_by(|a, b| match (a, b) {
-                        (ModificationAction::BasisChange, _) => std::cmp::Ordering::Less,
-                        (_, ModificationAction::BasisChange) => std::cmp::Ordering::Greater,
-                        (ModificationAction::ParamModify(_), _) => std::cmp::Ordering::Less,
-                        (_, ModificationAction::ParamModify(_)) => std::cmp::Ordering::Greater,
-                        _ => std::cmp::Ordering::Greater,
-                    });
-
-                    let mut last_basis_change = false;
-                    for p in prep {
-                        if matches!(p, ModificationAction::BasisChange) {
-                            last_basis_change = true
-                        } else if last_basis_change {
-                            // if last modification was basis change, update the system before other
-                            // changes
-                            let spec = Self::P::build(modified.basis, modified.params);
-                            *modified.system = System::new(spec, modified.system.param_registry().to_owned());
-
-                            last_basis_change = false
-                        }
-                        if let ModificationAction::ParamModify(modify) = p {
-                            modified.system.modify_params(modify);
-                        }
-                    }
-                    // if basis change was the last change also update system
-                    if last_basis_change {
-                        let spec = Self::P::build(modified.basis, modified.params);
-                        *modified.system = System::new(spec, modified.system.param_registry().to_owned());
-                    }
-
-                    let mut result = Ok(());
-                    for data in self.single_calc.calculate(&mut modified, problem) {
-                        if let Ok(data) = data {
-                            saver.send(DependenceData {
-                                index: i,
-                                parameter: grid_points.numbers.clone(),
-                                data,
-                            });
-                        } else if let Err(err) = data {
-                            eprintln!("{}", err);
-                            result = Err(err);
-                        }
-                    }
-
-                    result
-                })?;
-        } else {
-            let saver = DataSaver::new(save_filepath, JsonFormat, save_option)?;
-
-            let mut input = input;
-            let mut system = system;
-            let modified = &mut Modified {
-                system: &mut system,
-                basis: &mut input.basis_recipe,
-                params: &mut input.parameters,
-                calc_input: &mut input.calc_parameters.calc,
-            };
-            let calc = self.single_calc.calculate(modified, problem);
-
-            let mut result = Ok(());
-            for data in calc {
-                if let Ok(data) = data {
-                    saver.send(data);
-                } else if let Err(err) = data {
-                    eprintln!("{}", err);
-                    result = Err(err);
-                }
-            }
-
-            result?;
-        }
-
-        Ok(())
-    }
 }
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
@@ -397,32 +225,6 @@ pub trait ModifierLookup {
     ///
     /// Returns an error if there is no modifier `name` or `value` is not a valid value of it.
     fn create(&self, name: &str, value: Value) -> Result<Box<Self::Modifier>>;
-}
-
-impl<P: Problem, C> GridModifier for dyn ModifyParam<P = P, C = C> {
-    fn as_number(&self) -> Result<Number> {
-        Ok(ModifyParam::as_number(self))
-    }
-
-    fn set_number(&mut self, number: Number) -> Result<()> {
-        self.mut_number(number);
-
-        Ok(())
-    }
-}
-
-impl<P: Problem, C> ModifierLookup for ModifyRegistry<P, C> {
-    type Modifier = dyn ModifyParam<P = P, C = C>;
-
-    fn create(&self, name: &str, value: Value) -> Result<Box<Self::Modifier>> {
-        let modifier = self.0.get(name).with_context(|| {
-            let mut names: Vec<&Box<str>> = self.0.keys().collect();
-            names.sort();
-            format!("unknown dependence type {name}, available {names:?}")
-        })?;
-
-        Ok((modifier.recipe)(value))
-    }
 }
 
 pub struct GridPoint<M: ?Sized> {
@@ -651,77 +453,41 @@ impl<'de> Deserialize<'de> for NamedValue {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use schemars::JsonSchema;
-    use std::marker::PhantomData;
 
-    use crate::calculations::modifications::ModifyRegistry;
-    use crate::modify_recipe;
+    /// A modifier holding a number.
+    struct MockModifier(Number);
 
-    #[derive(Deserialize, Parameters, Clone, Debug, JsonSchema)]
-    pub struct MockParameters {}
-
-    pub struct MockProblem;
-
-    impl Problem for MockProblem {
-        type BasisRecipe = ();
-        type Params = MockParameters;
-
-        const NAME: &str = "";
-
-        const DESCRIPTION: &str = "";
-
-        fn build(_basis_recipe: &Self::BasisRecipe, _params: &Self::Params) -> cc_system::hamiltonian_spec::HamiltonianSpec {
-            unimplemented!()
+    impl GridModifier for MockModifier {
+        fn as_number(&self) -> Result<Number> {
+            Ok(self.0.clone())
         }
 
-        fn calculations(&self) -> &std::collections::HashMap<Box<str>, Box<dyn crate::calculations::DynCalc<Self>>> {
-            unimplemented!()
+        fn set_number(&mut self, number: Number) -> Result<()> {
+            self.0 = number;
+
+            Ok(())
         }
     }
 
-    pub struct MockModify<P: Problem, C> {
-        value: f64,
-        phantom: PhantomData<(P, C)>,
-    }
+    /// Creates a [`MockModifier`] of any number for the modifiers `names`.
+    struct MockLookup(&'static [&'static str]);
 
-    impl<P: Problem, C> MockModify<P, C> {
-        pub fn new(value: f64) -> Self {
-            Self {
-                value,
-                phantom: PhantomData,
-            }
-        }
-    }
+    impl ModifierLookup for MockLookup {
+        type Modifier = MockModifier;
 
-    impl<P, C> ModifyParam for MockModify<P, C>
-    where
-        P: Problem,
-        C: Send + Sync,
-    {
-        type P = P;
-        type C = C;
+        fn create(&self, name: &str, value: Value) -> Result<Box<MockModifier>> {
+            anyhow::ensure!(self.0.contains(&name), "unknown dependence type {name}");
+            let Value::Number(number) = value else {
+                anyhow::bail!("not a number");
+            };
 
-        fn prep_modify(&self, _modified: &mut Modified<Self::P, Self::C>) -> ModificationAction {
-            unimplemented!()
-        }
-
-        fn as_number(&self) -> Number {
-            Number::from_f64(self.value).unwrap()
-        }
-
-        fn mut_number(&mut self, number: Number) {
-            self.value = number.as_f64().unwrap();
+            Ok(Box::new(MockModifier(number)))
         }
     }
 
     #[test]
     fn test_dependence_grid() {
-        let registry: ModifyRegistry<MockProblem, ()> = ModifyRegistry::from([
-            ("linear", modify_recipe!(|x| MockModify::new(x))),
-            ("log", modify_recipe!(|x| MockModify::new(x))),
-            ("points", modify_recipe!(|x| MockModify::new(x))),
-            ("sum", modify_recipe!(|x| MockModify::new(x))),
-        ]);
+        let registry = MockLookup(&["linear", "log", "points", "sum"]);
 
         let grid = GridParams::Cartesian {
             components: vec![

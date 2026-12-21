@@ -1,6 +1,3 @@
-use std::marker::PhantomData;
-
-use cc_system::parameters::TypedParamId;
 use coupled_chan::cc_propagator::step_strategy::{
     ConstRefStepStrat,
     LinearRefStepStrat,
@@ -14,8 +11,6 @@ use coupled_chan::cc_propagator::{
     Solution,
 };
 use coupled_chan::coupling::{
-    Asymptote,
-    CollisionParams,
     CollisionWMatrix,
     RCoupling,
 };
@@ -49,27 +44,13 @@ use unit_systems::atomic_units;
 use unit_systems::quantities::phys_quantities::{
     Energy,
     Length,
-    Mass,
 };
 use unit_systems::quantities::{
     Power,
     Scalar,
 };
 
-use crate::calculations::modifications::{
-    FloatCalcMod,
-    ModifyRegistry,
-    ScalarCalcMod,
-};
-use crate::calculations::{
-    Modified,
-    SingleCalc,
-};
-use crate::modify_recipe;
-use crate::problems::{
-    Problem,
-    mat_as_nested_vec,
-};
+use crate::problems::mat_as_nested_vec;
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
@@ -84,27 +65,6 @@ pub struct ScatteringCalcInput {
 
     #[serde(flatten)]
     pub propagator: TwoSegmentPropagator,
-}
-
-pub fn scattering_calc_mods<P: Problem + 'static>() -> ModifyRegistry<P, ScatteringCalcInput> {
-    ModifyRegistry::from([
-        (
-            "energy",
-            modify_recipe!(|e| ScalarCalcMod::new(e, |r: &mut ScatteringCalcInput, v| r.energy = v)),
-        ),
-        (
-            "r_min",
-            modify_recipe!(|x| ScalarCalcMod::new(x, |r: &mut ScatteringCalcInput, v| r.r_min = v)),
-        ),
-        (
-            "r_max",
-            modify_recipe!(|x| ScalarCalcMod::new(x, |r: &mut ScatteringCalcInput, v| r.r_max = v)),
-        ),
-        (
-            "step_scaling",
-            modify_recipe!(|x| FloatCalcMod::new(x, |r: &mut ScatteringCalcInput, v| r.propagator.scale_step(v))),
-        ),
-    ])
 }
 
 impl ScatteringCalcInput {
@@ -516,46 +476,5 @@ impl Boundary {
                 }
             }
         }
-    }
-}
-
-pub struct ScatteringCalc<P> {
-    pub mass: TypedParamId<Scalar<Mass>>,
-    phantom: PhantomData<P>,
-}
-
-impl<P: Problem> ScatteringCalc<P> {
-    pub fn new(mass_id: TypedParamId<Scalar<Mass>>) -> Self {
-        Self {
-            mass: mass_id,
-            phantom: PhantomData,
-        }
-    }
-}
-
-impl<P: Problem> SingleCalc for ScatteringCalc<P> {
-    type P = P;
-    type CalcInput = ScatteringCalcInput;
-    type Data = SMatrixData;
-
-    fn calculate(
-        &self,
-        modified: &mut Modified<P, ScatteringCalcInput>,
-        _problem: &P,
-    ) -> impl IntoIterator<Item = anyhow::Result<SMatrixData>> {
-        let registry = modified.system.param_registry();
-        let converter = atomic_units::units_converter();
-
-        let blocks = modified.system.angular_blocks();
-        let collision_params = CollisionParams {
-            mass: converter.scalar_value(registry.get(self.mass)),
-            energy: converter.scalar_value(&modified.calc_input.energy),
-            entrance: modified.calc_input.entrance,
-        };
-        let asymptote = Asymptote::new_angular_blocks(blocks, collision_params);
-
-        let w_matrix = CollisionWMatrix::new(modified.system.coupling(), asymptote);
-
-        [Ok(modified.calc_input.scattering(&w_matrix))]
     }
 }
