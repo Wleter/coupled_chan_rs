@@ -421,12 +421,12 @@ mod tests {
     };
 
     use super::*;
-    use crate::graph::{
-        GraphParameters,
+    use crate::{
+        Parameters,
         derived,
     };
 
-    #[derive(GraphParameters)]
+    #[derive(Parameters)]
     struct Params {
         l_max: u32,
         b_field: f64,

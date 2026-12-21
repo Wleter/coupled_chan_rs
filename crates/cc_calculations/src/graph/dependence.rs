@@ -6,7 +6,7 @@ use cc_qol_utils::saving::{
     DataSaver,
     JsonFormat,
 };
-use cc_system::graph::System;
+use cc_system::System;
 use serde::Serialize;
 
 use crate::InputData;

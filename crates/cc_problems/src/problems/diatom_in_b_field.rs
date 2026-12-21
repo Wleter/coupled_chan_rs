@@ -30,6 +30,10 @@ use atomic_systems::interactions::{
     Interactions,
     SpinConfiguration,
 };
+use atomic_systems::orbital::{
+    OrbitalParity,
+    OrbitalRecipe,
+};
 use cc_calculations::graph::{
     Calculations,
     Inputs,
@@ -39,20 +43,16 @@ use cc_calculations::graph::{
     ProblemInputs,
     pec_scaling_recipe,
 };
-use cc_system::graph::{
+use cc_system::{
     Channels,
     GraphBuilder,
-    GraphParameters,
     Input,
     Node,
+    Parameters,
     RadialTerm,
     System,
     SystemBuilder,
     derived,
-};
-use cc_system::orbital_basis::{
-    OrbitalParity,
-    OrbitalRecipe,
 };
 use hilbert_space::factor_space::{
     Basis,
@@ -82,7 +82,7 @@ use crate::problems::common::{
 };
 
 /// The basis recipe: the atoms, the orbital angular momenta and the selected states.
-#[derive(Clone, Debug, Deserialize, GraphParameters, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, Parameters, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct DiatomInBFieldBasis {
     #[serde(flatten)]
@@ -97,7 +97,7 @@ pub struct DiatomInBFieldBasis {
 }
 
 /// The parameters of the Hamiltonian.
-#[derive(Clone, Debug, Deserialize, GraphParameters, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, Parameters, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct DiatomInBFieldParams {
     #[serde(default)]

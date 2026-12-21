@@ -1,6 +1,8 @@
 use anyhow::Result;
-use cc_system::Coupling;
-use cc_system::graph::System;
+use cc_system::{
+    Coupling,
+    System,
+};
 use coupled_chan::Interaction;
 use coupled_chan::coupling::{
     AngularBlocks,

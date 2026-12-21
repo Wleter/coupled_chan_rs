@@ -1,6 +1,6 @@
-//! Calculations on problem systems built on a graph ([`cc_system::graph`]).
+//! Calculations on problem systems built on a graph ([`cc_system`]).
 //!
-//! A [`Problem`] builds a [`System`](cc_system::graph::System) from its basis recipe and
+//! A [`Problem`] builds a [`System`](cc_system::System) from its basis recipe and
 //! parameters, both graph inputs, and lists its calculations; [`GraphProblem`] makes it a
 //! [`DynProblem`](crate::problems::DynProblem) for the problem selection. A [`SingleCalc`]
 //! evaluates once on a system, and [`DependenceCalc`] runs it once or over a grid of values set

@@ -30,10 +30,10 @@ use cc_calculations::graph::{
     Problem,
     ProblemInputs,
 };
-use cc_system::graph::{
+use cc_system::{
     Channels,
     GraphBuilder,
-    GraphParameters,
+    Parameters,
     System,
     SystemBuilder,
     derived,
@@ -47,14 +47,14 @@ use unit_systems::quantities::phys_quantities::Mass;
 use crate::problems::common::au_node;
 
 /// The basis recipe: the orbital angular momentum of the channel.
-#[derive(Clone, Debug, Deserialize, GraphParameters, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, Parameters, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct SingleChanBasis {
     pub l: u32,
 }
 
 /// The parameters of the channel.
-#[derive(Clone, Debug, Deserialize, GraphParameters, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, Parameters, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct SingleChanParams {
     /// reduced mass

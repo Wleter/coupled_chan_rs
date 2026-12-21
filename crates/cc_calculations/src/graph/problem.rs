@@ -4,9 +4,9 @@ use anyhow::{
     Context,
     Result,
 };
-use cc_system::graph::{
+use cc_system::{
     GraphBuilder,
-    GraphParameters,
+    Parameters,
     System,
 };
 use schemars::{
@@ -35,7 +35,7 @@ pub struct Inputs<B, P> {
 
 /// The input handles of the system of the problem `P`.
 pub type ProblemInputs<P> =
-    Inputs<<<P as Problem>::BasisRecipe as GraphParameters>::Inputs, <<P as Problem>::Params as GraphParameters>::Inputs>;
+    Inputs<<<P as Problem>::BasisRecipe as Parameters>::Inputs, <<P as Problem>::Params as Parameters>::Inputs>;
 
 /// The calculations of the problem `P` by name.
 pub type Calculations<P> = BTreeMap<Box<str>, Box<dyn DynCalc<P>>>;
@@ -43,8 +43,8 @@ pub type Calculations<P> = BTreeMap<Box<str>, Box<dyn DynCalc<P>>>;
 /// A physical problem: a system built on a graph from a basis recipe and parameters, and the
 /// calculations it offers.
 pub trait Problem: Send + Sync + Sized + 'static {
-    type BasisRecipe: InputData + GraphParameters;
-    type Params: InputData + GraphParameters;
+    type BasisRecipe: InputData + Parameters;
+    type Params: InputData + Parameters;
 
     const NAME: &str;
     const DESCRIPTION: &str;

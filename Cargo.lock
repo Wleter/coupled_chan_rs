@@ -331,10 +331,6 @@ dependencies = [
  "coupled_chan",
  "hilbert_space",
  "incremental_graph",
- "schemars",
- "serde",
- "smallvec",
- "spin_algebra",
 ]
 
 [[package]]

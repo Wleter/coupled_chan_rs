@@ -9,7 +9,7 @@ use anyhow::{
     Result,
     ensure,
 };
-use cc_system::graph::System;
+use cc_system::System;
 use coupled_chan::cc_propagator::{
     Boundary as PropagationBoundary,
     Direction,

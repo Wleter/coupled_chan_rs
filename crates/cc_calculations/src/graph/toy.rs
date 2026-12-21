@@ -6,11 +6,11 @@ use std::sync::atomic::{
     Ordering,
 };
 
-use cc_system::graph::{
+use cc_system::{
     Channels,
     GraphBuilder,
-    GraphParameters,
     Node,
+    Parameters,
     System,
     SystemBuilder,
     derived,
@@ -31,7 +31,7 @@ use hilbert_space::{
     factor_mel,
 };
 
-#[derive(GraphParameters)]
+#[derive(Parameters)]
 pub struct Params {
     pub l_max: u32,
     pub m_max: i32,

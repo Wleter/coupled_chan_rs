@@ -25,6 +25,7 @@ use atomic_systems::interactions::pes::{
     PesPolarizationScalings,
     PesPolarizations,
 };
+use atomic_systems::orbital::OrbitalParity;
 use atomic_systems::rotor_atom::{
     RotorAtom,
     RotorAtomRecipe,
@@ -39,18 +40,17 @@ use cc_calculations::graph::{
     ProblemInputs,
     pes_scaling_recipe,
 };
-use cc_system::graph::{
+use cc_system::{
     Channels,
     GraphBuilder,
-    GraphParameters,
     Input,
     Node,
+    Parameters,
     RadialTerm,
     System,
     SystemBuilder,
     derived,
 };
-use cc_system::orbital_basis::OrbitalParity;
 use hilbert_space::factor_operator::FactorOperator;
 use hilbert_space::factor_space::{
     Basis,
@@ -87,7 +87,7 @@ use crate::problems::common::{
 };
 
 /// The basis recipe: the rotor, the atom, their rotation and the selected states.
-#[derive(Clone, Debug, Deserialize, GraphParameters, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, Parameters, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct RotorAtomInBFieldBasis {
     #[serde(flatten)]
@@ -102,7 +102,7 @@ pub struct RotorAtomInBFieldBasis {
 }
 
 /// The hyperfine and Zeeman parameters of the rotor spins.
-#[derive(Debug, Clone, PartialEq, GraphParameters, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Parameters, Serialize, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 #[serde(default)]
 pub struct RotorSpinParams {
@@ -131,7 +131,7 @@ impl Default for RotorSpinParams {
 }
 
 /// The rotational and spin–rotation constants of the rotor.
-#[derive(Debug, Clone, PartialEq, GraphParameters, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Parameters, Serialize, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct RotorParams {
     pub rot_const: Scalar<Energy>,
@@ -149,7 +149,7 @@ pub struct RotorParams {
 }
 
 /// The parameters of the Hamiltonian.
-#[derive(Debug, Clone, Deserialize, GraphParameters, schemars::JsonSchema)]
+#[derive(Debug, Clone, Deserialize, Parameters, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct RotorAtomInBFieldParams {
     #[serde(default)]

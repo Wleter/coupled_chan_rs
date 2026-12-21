@@ -25,7 +25,7 @@ use cc_calculations::graph::{
     hamiltonian_terms_mods,
     scattering_mods,
 };
-use cc_system::graph::{
+use cc_system::{
     GraphBuilder,
     Input,
     Node,

@@ -1,129 +1,77 @@
-use std::marker::PhantomData;
-
 pub use cc_derive::Parameters;
-use cc_qol_utils::params::CloneAny;
-use smallvec::SmallVec;
+use incremental_graph::GraphBuilder;
 
-pub trait Parameters {
-    type Ids;
+/// A set of values that become inputs of a graph.
+///
+/// [`add_inputs`](Parameters::add_inputs) moves each value into a new input of a
+/// [`GraphBuilder`] and returns the handles as [`Inputs`](Parameters::Inputs), through which
+/// derived nodes read the values and callers change them on the built graph.
+///
+/// The derive macro implements this for a struct with named fields and generates `<Name>Inputs`,
+/// a struct with the same field names: an [`Input<T>`](incremental_graph::Input) for a field of
+/// type `T`, and the nested `Inputs` for a field marked `#[parameter(nested)]`, whose type
+/// implements `Parameters` itself.
+///
+/// # Examples
+///
+/// ```
+/// use cc_system::{
+///     GraphBuilder,
+///     Parameters,
+///     derived,
+/// };
+///
+/// #[derive(Parameters)]
+/// struct Atom {
+///     g_factor: f64,
+///     spin: u32,
+/// }
+///
+/// #[derive(Parameters)]
+/// struct Params {
+///     b_field: f64,
+///     #[parameter(nested)]
+///     atom: Atom,
+/// }
+///
+/// let params = Params {
+///     b_field: 10.0,
+///     atom: Atom {
+///         g_factor: 2.0,
+///         spin: 1,
+///     },
+/// };
+///
+/// let mut builder = GraphBuilder::new();
+/// let inputs: ParamsInputs = params.add_inputs(&mut builder);
+/// let g_factor = inputs.atom.g_factor;
+/// let b_field = inputs.b_field;
+/// let zeeman = derived!(builder, |g_factor, b_field| *g_factor * *b_field);
+/// let mut graph = builder.build();
+///
+/// assert_eq!(*graph.get(zeeman), 20.0);
+/// graph.set(inputs.b_field, 5.0);
+/// assert_eq!(*graph.get(zeeman), 10.0);
+/// ```
+pub trait Parameters: Sized {
+    /// Handles of the inputs created by [`add_inputs`](Parameters::add_inputs).
+    type Inputs: Copy + Send + Sync + 'static;
 
-    const PARAM_COUNT: usize;
-
-    fn ids() -> Self::Ids {
-        Self::ids_at(0)
-    }
-
-    #[doc(hidden)]
-    fn ids_at(offset: usize) -> Self::Ids;
-    fn registry(&self) -> ParameterRegistry;
-}
-
-#[derive(Clone, Default)]
-pub struct ParameterRegistry(Vec<Box<dyn CloneAny>>);
-
-impl ParameterRegistry {
-    pub fn push<T: CloneAny>(&mut self, value: T) {
-        self.0.push(Box::new(value));
-    }
-
-    pub fn extend(&mut self, other: ParameterRegistry) {
-        self.0.extend(other.0);
-    }
-
-    pub fn modify<T: CloneAny + PartialEq>(&mut self, id: TypedParamId<T>, value: T) -> bool {
-        let value_old = self.get(id);
-        if value_old != &value {
-            self.0[id.0] = Box::new(value);
-            true
-        } else {
-            false
-        }
-    }
-
-    pub fn get<T: CloneAny>(&self, id: TypedParamId<T>) -> &T {
-        self.0[id.0]
-            .downcast_ref::<T>()
-            .unwrap_or_else(|| panic!("Could not get TypedParamId from ParameterRegistry: downcast error"))
-    }
-
-    pub fn get_mut<T: CloneAny>(&mut self, id: TypedParamId<T>) -> &mut T {
-        self.0[id.0]
-            .downcast_mut::<T>()
-            .unwrap_or_else(|| panic!("Could not get TypedParamId from ParameterRegistry: downcast error"))
-    }
-}
-
-pub struct TypedParamId<T>(pub usize, PhantomData<T>);
-
-impl<T> Eq for TypedParamId<T> {}
-impl<T> PartialEq for TypedParamId<T> {
-    fn eq(&self, other: &Self) -> bool {
-        self.0 == other.0 && self.1 == other.1
-    }
-}
-impl<T> std::fmt::Debug for TypedParamId<T> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("TypedParamId").field(&self.0).finish()
-    }
-}
-impl<T> Copy for TypedParamId<T> {}
-impl<T> Clone for TypedParamId<T> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<T> TypedParamId<T> {
-    pub fn new(id: usize) -> Self {
-        Self(id, PhantomData)
-    }
-
-    pub fn vanish(&self) -> ParamId {
-        ParamId(self.0)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ParamId(pub usize);
-
-pub struct ParamIds(SmallVec<[ParamId; 4]>);
-
-impl ParamIds {
-    pub fn new(vec: SmallVec<[ParamId; 4]>) -> Self {
-        Self(vec)
-    }
-
-    pub fn push(&mut self, value: ParamId) {
-        self.0.push(value)
-    }
-}
-
-impl std::ops::Deref for ParamIds {
-    type Target = [ParamId];
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-#[macro_export]
-macro_rules! param_ids {
-    [$($x:expr),*$(,)?] => {
-        $crate::parameters::ParamIds::new($crate::smallvec::smallvec!($($x),*))
-    };
+    /// Moves the values into new inputs of `builder` and returns their handles.
+    fn add_inputs(self, builder: &mut GraphBuilder) -> Self::Inputs;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[derive(Parameters, Clone)]
+    #[derive(Parameters)]
     struct AtomParams {
         name: String,
         g_e: f64,
     }
 
-    #[derive(Parameters, Clone)]
+    #[derive(Parameters)]
     struct Params {
         b_field: f64,
         #[parameter(nested)]
@@ -133,9 +81,8 @@ mod tests {
         atom_b: AtomParams,
     }
 
-    #[test]
-    pub fn test_parameters_derive() {
-        let params = Params {
+    fn params() -> Params {
+        Params {
             b_field: 100.,
             atom_a: AtomParams {
                 name: "Li".into(),
@@ -146,27 +93,29 @@ mod tests {
                 name: "Na".into(),
                 g_e: -2.002,
             },
-        };
+        }
+    }
 
-        let ids = Params::ids();
+    #[test]
+    fn test_parameters_derive() {
+        let mut builder = GraphBuilder::new();
+        let inputs = params().add_inputs(&mut builder);
+        let mut graph = builder.build();
 
-        assert_eq!(ids.b_field, TypedParamId::new(0));
+        assert_eq!(*graph.get(inputs.b_field), 100.0);
+        assert_eq!(*graph.get(inputs.e_field), None);
+        assert_eq!(*graph.get(inputs.atom_a.name), "Li");
+        assert_eq!(*graph.get(inputs.atom_a.g_e), -2.0);
+        assert_eq!(*graph.get(inputs.atom_b.name), "Na");
+        assert_eq!(*graph.get(inputs.atom_b.g_e), -2.002);
 
-        assert_eq!(ids.atom_a.name, TypedParamId::new(1));
-        assert_eq!(ids.atom_a.g_e, TypedParamId::new(2));
+        graph.set(inputs.atom_b.g_e, -2.5);
+        graph.set(inputs.e_field, Some(1.0));
 
-        assert_eq!(ids.e_field, TypedParamId::new(3));
-
-        assert_eq!(ids.atom_b.name, TypedParamId::new(4));
-        assert_eq!(ids.atom_b.g_e, TypedParamId::new(5));
-
-        let registry = params.registry();
-
-        assert_eq!(*registry.get(ids.b_field), 100.0);
-        assert_eq!(*registry.get(ids.e_field), None);
-        assert_eq!(registry.get(ids.atom_a.name), "Li");
-        assert_eq!(registry.get(ids.atom_b.name), "Na");
-        assert_eq!(*registry.get(ids.atom_a.g_e), -2.0);
-        assert_eq!(*registry.get(ids.atom_b.g_e), -2.002);
+        assert_eq!(*graph.get(inputs.b_field), 100.0);
+        assert_eq!(*graph.get(inputs.e_field), Some(1.0));
+        assert_eq!(*graph.get(inputs.atom_a.g_e), -2.0);
+        assert_eq!(*graph.get(inputs.atom_b.g_e), -2.5);
+        assert_eq!(*graph.get(inputs.atom_b.name), "Na");
     }
 }

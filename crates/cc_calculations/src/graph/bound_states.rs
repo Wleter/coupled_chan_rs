@@ -2,8 +2,10 @@ use anyhow::{
     Context,
     Result,
 };
-use cc_system::Coupling;
-use cc_system::graph::System;
+use cc_system::{
+    Coupling,
+    System,
+};
 use coupled_chan::bound::{
     BoundSearch,
     BoundSetup,

@@ -5,11 +5,11 @@ use anyhow::{
     Context,
     Result,
 };
-use cc_system::graph::{
+use atomic_systems::orbital::OrbitalRecipe;
+use cc_system::{
     Input,
     SystemInputs,
 };
-use cc_system::orbital_basis::OrbitalRecipe;
 use serde::de::DeserializeOwned;
 use serde_json::{
     Number,

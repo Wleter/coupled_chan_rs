@@ -8,6 +8,7 @@ pub mod atom_operators;
 pub mod diatom;
 pub mod interactions;
 pub mod operator_mel;
+pub mod orbital;
 pub mod rotor_atom;
 pub mod tram;
 

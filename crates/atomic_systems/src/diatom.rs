@@ -30,7 +30,7 @@
 //!     DiatomRecipe,
 //!     DiatomStructure,
 //! };
-//! use cc_system::orbital_basis::OrbitalRecipe;
+//! use atomic_systems::orbital::OrbitalRecipe;
 //! use hilbert_space::factor_space::FactorSpace;
 //! use spin_algebra::{
 //!     hi32,
@@ -62,7 +62,6 @@
 //! ```
 
 use cc_qol_utils::Pair;
-use cc_system::orbital_basis::OrbitalRecipe;
 use coupled_chan::DynInteraction;
 use coupled_chan::dispersion::PowerLaw;
 use hilbert_space::factor_operator::FactorOperator;
@@ -113,6 +112,7 @@ use crate::atom::{
     UncoupledAtom,
 };
 use crate::interactions::Interactions;
+use crate::orbital::OrbitalRecipe;
 
 /// Total electronic spin `(s_a s_b) S`.
 pub type SpinSTot = SpinPairMag<HalfU32, HalfU32>;

@@ -12,7 +12,7 @@ use atomic_systems::interactions::pes::{
     PesPolarizationScalings,
     PesPolarizations,
 };
-use cc_system::graph::Input;
+use cc_system::Input;
 use serde_json::Number;
 
 use crate::graph::{
@@ -96,10 +96,10 @@ mod tests {
     };
     use std::sync::Arc;
 
-    use cc_system::graph::{
+    use cc_system::{
         Channels,
         GraphBuilder,
-        GraphParameters,
+        Parameters,
         System,
         SystemBuilder,
     };
@@ -110,7 +110,7 @@ mod tests {
     use crate::calculations::dependence::ModifierLookup;
     use crate::graph::ModifierRegistry;
 
-    #[derive(GraphParameters)]
+    #[derive(Parameters)]
     struct Params {
         curves: PecPolarizations,
         scalings: PecPolarizationScalings,
