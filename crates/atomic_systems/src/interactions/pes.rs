@@ -3,18 +3,7 @@ use std::collections::{
     HashMap,
 };
 
-use cc_system::hamiltonian_spec::PotentialSpec;
-use cc_system::parameters::{
-    ParamIds,
-    ParameterRegistry,
-    TypedParamId,
-};
-use cc_system::{
-    Operator,
-    param_ids,
-};
 use coupled_chan::DynInteraction;
-use hilbert_space::space::BasisElementsRef;
 use serde::Deserialize;
 use spin_algebra::half_integer::HalfU32;
 use unit_systems::quantities::Scalar;
@@ -29,41 +18,6 @@ use crate::interactions::{
     SpinConfiguration,
     SwitchingRegion,
 };
-
-pub struct PesPolarizationSpec<Mask>
-where
-    Mask: Fn(BasisElementsRef) -> Operator,
-{
-    pub s_tot: HalfU32,
-    pub lambda: u32,
-    pub pes: TypedParamId<PesPolarizations>,
-    pub scalings: TypedParamId<PesPolarizationScalings>,
-    pub masking: Mask,
-}
-
-impl<Mask> PotentialSpec for PesPolarizationSpec<Mask>
-where
-    Mask: Fn(BasisElementsRef) -> Operator + Send + Sync,
-{
-    fn build_params(&self) -> ParamIds {
-        param_ids![]
-    }
-
-    fn coupling_masking(&self, elements: BasisElementsRef, _params: &ParameterRegistry) -> Operator {
-        (self.masking)(elements)
-    }
-
-    fn curve_params(&self) -> ParamIds {
-        param_ids![self.pes.vanish(), self.scalings.vanish()]
-    }
-
-    fn curve(&self, params: &ParameterRegistry) -> DynInteraction {
-        params
-            .get(self.pes)
-            .scaled_component(self.s_tot, self.lambda, params.get(self.scalings))
-            .unwrap_or_else(|| panic!("input does not have PES for S_tot = {}", self.s_tot))
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]

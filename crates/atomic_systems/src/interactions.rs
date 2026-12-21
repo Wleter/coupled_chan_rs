@@ -6,7 +6,6 @@ use std::fs::File;
 use std::path::PathBuf;
 
 use cc_qol_utils::Composite;
-use cc_system::Parameters;
 use coupled_chan::dispersion::{
     AnalyticInteraction,
     ExpLaw,
@@ -87,7 +86,7 @@ impl Exp {
 
 /// Analytic interaction component containing
 /// the product of power law interactions and exponential interactions
-#[derive(Clone, Default, Debug, PartialEq, Deserialize, Parameters, schemars::JsonSchema)]
+#[derive(Clone, Default, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 #[schemars(deny_unknown_fields)]
 pub struct Analytic {
