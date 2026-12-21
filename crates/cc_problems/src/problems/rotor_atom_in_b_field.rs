@@ -31,7 +31,7 @@ use atomic_systems::rotor_atom::{
     RotorAtomRecipe,
 };
 use atomic_systems::tram::TotalRotationRecipe;
-use cc_calculations::graph::{
+use cc_calculations::{
     Calculations,
     Inputs,
     ModifierRecipe,

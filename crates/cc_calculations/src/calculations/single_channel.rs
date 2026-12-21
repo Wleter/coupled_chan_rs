@@ -54,12 +54,12 @@ use crate::calculations::scattering::{
     ConstRefStep,
     LinearRefStep,
 };
+use crate::dependence::SingleCalc;
 use crate::graph::bound_states::{
     DependantSearch,
     set_parameter,
 };
-use crate::graph::dependence::SingleCalc;
-use crate::graph::modifier::{
+use crate::modifier::{
     ModifierRecipe,
     ModifierRegistry,
     Modify,
@@ -438,7 +438,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::graph::toy::{
+    use crate::toy::{
         Params,
         ParamsInputs,
         Toy,

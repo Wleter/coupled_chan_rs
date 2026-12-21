@@ -15,11 +15,11 @@ use crate::calculations::dependence::{
     DependenceData,
     ParallelExecutor,
 };
-use crate::graph::modifier::{
+use crate::modifier::{
     ModifierRegistry,
     Modify,
 };
-use crate::graph::problem::{
+use crate::problem::{
     Calc,
     Problem,
     ProblemInputs,
@@ -170,15 +170,15 @@ mod tests {
         ModifierLookup,
         NamedValue,
     };
-    use crate::graph::modifier::ModifierRecipe;
-    use crate::graph::toy::{
+    use crate::modifier::ModifierRecipe;
+    use crate::toy::{
         Params,
         ParamsInputs,
     };
 
-    /// The toy system ([`crate::graph::toy`]), whose asymptotic trace is `B Σ (l + 1)`.
+    /// The toy system ([`crate::toy`]), whose asymptotic trace is `B Σ (l + 1)`.
     fn toy(builds: Arc<AtomicUsize>) -> System<ParamsInputs> {
-        crate::graph::toy::toy(Params::default(), builds).system
+        crate::toy::toy(Params::default(), builds).system
     }
 
     #[derive(Clone, Default, Deserialize, schemars::JsonSchema)]

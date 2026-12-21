@@ -30,8 +30,8 @@ use crate::calculations::scattering::{
     SMatrixData,
     ScatteringCalcInput,
 };
-use crate::graph::dependence::SingleCalc;
-use crate::graph::modifier::{
+use crate::dependence::SingleCalc;
+use crate::modifier::{
     ModifierRecipe,
     ModifierRegistry,
 };
@@ -237,7 +237,7 @@ mod tests {
 
     use super::*;
     use crate::calculations::dependence::ModifierLookup;
-    use crate::graph::toy::{
+    use crate::toy::{
         Params,
         Toy,
         flip,

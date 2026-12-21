@@ -34,7 +34,7 @@ use atomic_systems::orbital::{
     OrbitalParity,
     OrbitalRecipe,
 };
-use cc_calculations::graph::{
+use cc_calculations::{
     Calculations,
     Inputs,
     ModifierRecipe,

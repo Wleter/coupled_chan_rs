@@ -6,7 +6,7 @@ pub mod single_chan;
 use std::collections::HashMap;
 
 use anyhow::Result;
-use cc_calculations::graph::GraphProblem;
+use cc_calculations::GraphProblem;
 use cc_calculations::problems::{
     DynProblem,
     ProblemInput,

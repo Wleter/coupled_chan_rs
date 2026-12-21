@@ -38,12 +38,12 @@ use crate::calculations::resonances::{
     refine_resonance,
 };
 use crate::calculations::scattering::CoupledChanPropagator;
+use crate::dependence::SingleCalc;
 use crate::graph::calculations::{
     ScatteringCalc,
     collision_w_matrix,
 };
-use crate::graph::dependence::SingleCalc;
-use crate::graph::modifier::{
+use crate::modifier::{
     ModifierRecipe,
     ModifierRegistry,
     Modify,
@@ -294,7 +294,7 @@ mod tests {
 
     use super::*;
     use crate::calculations::bound_states::BoundSearchMethod;
-    use crate::graph::toy::{
+    use crate::toy::{
         Params,
         ParamsInputs,
         Toy,

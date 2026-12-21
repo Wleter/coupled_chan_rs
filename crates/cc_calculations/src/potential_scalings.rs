@@ -15,7 +15,7 @@ use atomic_systems::interactions::pes::{
 use cc_system::Input;
 use serde_json::Number;
 
-use crate::graph::{
+use crate::modifier::{
     GridValue,
     ModifierRecipe,
 };
@@ -108,7 +108,7 @@ mod tests {
 
     use super::*;
     use crate::calculations::dependence::ModifierLookup;
-    use crate::graph::ModifierRegistry;
+    use crate::modifier::ModifierRegistry;
 
     #[derive(Parameters)]
     struct Params {

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use atomic_systems::atom_operators::AtomParamsInputs;
 use cc_calculations::calculations::bound_states::BoundStateCalcInput;
-use cc_calculations::graph::{
+use cc_calculations::{
     AdiabatsCalc,
     BoundStatesCalc,
     Calculations,

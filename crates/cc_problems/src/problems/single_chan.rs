@@ -1,7 +1,7 @@
 //! `single channel`: one channel of orbital angular momentum `l` with the potential curve `pec`.
 //!
 //! The system has the single state `|l⟩` and the radial term `pec` (masking `[[1]]`), so the
-//! calculations are those of [`cc_calculations::graph::single_channel`].
+//! calculations are those of [`cc_calculations::calculations::single_channel`].
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -11,7 +11,7 @@ use atomic_systems::interactions::pec::{
     PecScaling,
     PecScalingChange,
 };
-use cc_calculations::graph::single_channel::{
+use cc_calculations::calculations::single_channel::{
     PotentialValuesCalc,
     SingleChanBoundInput,
     SingleChanBoundStatesCalc,
@@ -21,7 +21,7 @@ use cc_calculations::graph::single_channel::{
     single_chan_bound_states_search_mods,
     single_chan_scattering_mods,
 };
-use cc_calculations::graph::{
+use cc_calculations::{
     Calculations,
     DependenceCalc,
     Inputs,
