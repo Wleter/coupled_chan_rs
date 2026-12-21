@@ -39,7 +39,7 @@ where a helper lives and what its visibility is.
 | cc_system | crates/cc_system | `System` on an `incremental_graph` graph: parameters as inputs (`Parameters` derive), asymptotic terms (angular blocks) and radial terms (masked curves) as derived nodes, built with `SystemBuilder`. |
 | atomic_systems | crates/atomic_systems | Atom, diatom, rotor–atom and TRAM structures on `FactorSpace`, their coefficient-free operators, orbital recipes, PEC/PES interactions. |
 | cc_calculations | crates/cc_calculations | `Problem`/`DynProblem` traits with schema-validated input, and calculations: scattering, bound states, levels, adiabats, resonances, parameter dependence grids, Hamiltonian terms, potential scalings. |
-| cc_problems | crates/cc_problems | Concrete problems (diatom in B field, rotor–atom in B field, single channel) and the `AvailableProblems` registry; re-exports the core crates. |
+| cc_problems | crates/cc_problems | Concrete problems (diatom in B field, rotor–atom in B field, molecule shielding, single channel) and the `AvailableProblems` registry; re-exports the core crates. |
 | coupled_chan_cli | crates/coupled_chan_cli | clap CLI: run problems from input files (JSON/JSON5/TOML), list problems, print input JSON schema. |
 | benches | benches | `diol` benchmarks of operator creation (`hilbert_space`, `spin_algebra`) and the propagators (`cc_propagator`). |
 

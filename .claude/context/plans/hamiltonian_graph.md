@@ -350,6 +350,19 @@ Status: `todo`, `in progress`, `done (<commit>)`.
      `FactorOperator::assemble_transformed_between`. Decided: P and Q are symmetrised selections
      of one dressed space (dressing `ñ_max` large enough for Q), cuts chosen by the problem;
      graph wiring in 7e
-   - 7e. the problem: inputs, graph, calculations, tests, comparison with the paper — todo
-   - open (asked, unanswered): monomer terms and spins; spin-free dressing; short-range
-     absorbing boundary; reference numbers
+   - 7e. the problem: inputs, graph, calculations, tests — in progress. Inputs (agreed): one
+     `rotor` for both molecules (always identical), `n_max` (dressing), `n_tilde_max_p:
+     Option<u32>` (absent: all dressed states, no Q)
+     (`n_tilde_max_q` in ii), `l`, `projection`, `l_parity`; params `electric_field`,
+     `red_mass`, `rot_const`, `dipole`, `long_range: Option<Interactions>`
+     - i: problem without Van Vleck (`Channels::of_transformed`, dressed monomer asymptotic
+       terms, `dipole_dipole` and `long_range` radial terms, `ScanProblem`, registered) — done
+       (01937a0)
+     - ii: Van Vleck `r⁻⁶` term (Q basis up to `n_tilde_max_q`, `h_p`, `h_q`, `v_pq`); test:
+       small P + Van Vleck vs large P adiabats at long range — todo
+     - iii: example input in the testing worktree `cmp/`, CLI sanity run (levels, adiabats) —
+       todo
+   - decided for 7e (2026-12-21): spin-free first (rotation + Stark; spins later); short-range
+     absorbing boundary is supplied by the author after 7e (not part of it); P/Q by per-molecule
+     `ñ` cuts (dressing `n_max`, Q up to `ñ_max_q`, P with both `ñ ≤ ñ_max_p`); internal checks
+     only, the author compares CaF shielding with the paper later
