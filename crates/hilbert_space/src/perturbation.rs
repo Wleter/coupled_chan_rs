@@ -27,7 +27,7 @@ pub const DEGENERACY_TOLERANCE: f64 = 1e-10;
 ///
 /// returned in the basis of `h_p` (rows and columns as in `h_p`), so the effective Hamiltonian is
 /// `h_p + M`. It is symmetric, and does not depend on the choice of eigenvectors within degenerate
-/// eigenvalues of `h_p` or `h_q`.
+/// eigenvalues of `h_p` or `h_q`. It is zero if `Q` has no states.
 ///
 /// For a coupling `λ v_pq` the correction scales as `λ²`, so for e.g. an `r⁻³` coupling it is the
 /// coefficient of an `r⁻⁶` term.
@@ -47,6 +47,11 @@ pub fn van_vleck(h_p: MatRef<f64>, h_q: MatRef<f64>, v_pq: MatRef<f64>) -> Mat<f
         (v_pq.nrows(), v_pq.ncols()) == (h_p.nrows(), h_q.nrows()),
         "v_pq is not |P| × |Q|"
     );
+    // without states in `P` or `Q` there is no coupling (and no eigendecomposition of an empty
+    // matrix, which `faer` does not support)
+    if h_p.nrows() == 0 || h_q.nrows() == 0 {
+        return Mat::zeros(h_p.nrows(), h_p.nrows());
+    }
 
     let (energies_p, u_p) = diagonalize(h_p);
     let (energies_q, u_q) = diagonalize(h_q);
@@ -151,6 +156,18 @@ mod tests {
         let h_q = Mat::from_fn(3, 3, |i, j| if i == j { [3.0, 0.9, 2.0][i] } else { 0.0 });
 
         van_vleck(h_p.as_ref(), h_q.as_ref(), v_pq.as_ref());
+    }
+
+    #[test]
+    fn test_van_vleck_empty_q() {
+        let (h_p, _, _) = hamiltonians();
+        let correction = van_vleck(
+            h_p.as_ref(),
+            Mat::<f64>::zeros(0, 0).as_ref(),
+            Mat::<f64>::zeros(2, 0).as_ref(),
+        );
+
+        assert_eq!(correction, Mat::<f64>::zeros(2, 2));
     }
 
     #[test]

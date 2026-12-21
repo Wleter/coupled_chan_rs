@@ -18,3 +18,6 @@ unit_systems = {workspace = true}
 
 cc_calculations = {path = "../cc_calculations"}
 atomic_systems = {path = "../atomic_systems"}
+
+[dev-dependencies]
+cc_math_utils = { path = "../cc_math_utils" }

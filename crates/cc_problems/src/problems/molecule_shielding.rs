@@ -16,6 +16,15 @@
 //! `dipole_dipole` and `long_range`). The molecules are spin-free: spins given in the rotor recipe
 //! are spectators, without terms of their own.
 //!
+//! If `ñ_max_q` is given, the excluded pair states `Q`, with both `ñ ≤ ñ_max_q` but not both
+//! `ñ ≤ ñ_max_p`, add the Van Vleck correction ([`van_vleck`]) of the dipole–dipole coupling
+//! between the channels and `Q`, the radial term `van_vleck` of `μ⁴ / r⁶`. `Q` is selected and
+//! symmetrised like the channels, with the same partial waves, projection and parity of `l`, so
+//! the correction accounts for the excluded dressed states only, not for higher partial waves.
+//! It is computed with the monomer energies alone as the unperturbed Hamiltonian, so it holds
+//! where the dipole–dipole coupling is small compared to the gaps between the channels and `Q`;
+//! it panics at fields where a pair energy of `Q` equals one of the channels.
+//!
 //! [`RotorRotation::dressing`]: atomic_systems::rotor::RotorRotation::dressing
 
 use std::sync::Arc;
@@ -56,7 +65,11 @@ use coupled_chan::DynInteraction;
 use coupled_chan::dispersion::PowerLaw;
 use coupled_chan::multi_channel::Matrix;
 use hilbert_space::factor_operator::FactorOperator;
-use hilbert_space::factor_space::FactorSpace;
+use hilbert_space::factor_space::{
+    FactorSpace,
+    ProductLabels,
+};
+use hilbert_space::perturbation::van_vleck;
 use hilbert_space::product_transform::{
     Symmetrised,
     TransformedBasis,
@@ -92,6 +105,10 @@ pub struct MoleculeShieldingBasis {
     /// absent
     #[serde(default)]
     pub n_tilde_max_p: Option<u32>,
+    /// largest `ñ` of the dressed states of each molecule in the excluded states that add the Van
+    /// Vleck term, no such term if absent; it has no states unless it exceeds `n_tilde_max_p`
+    #[serde(default)]
+    pub n_tilde_max_q: Option<u32>,
     /// partial waves of the relative motion
     pub l: OrbitalRecipe,
     /// total projection of the selected states, all if absent
@@ -124,8 +141,9 @@ pub struct MoleculeShieldingParams {
 
 type MoleculeShieldingInputs = ProblemInputs<MoleculeShieldingProblem>;
 
-/// Basis modifiers `l`, `n_max` and `n_tilde_max_p`; parameter modifiers `electric_field` and
-/// `red_mass`, both of which bound-state searches may vary; levels over `electric_field`.
+/// Basis modifiers `l`, `n_max`, `n_tilde_max_p` and `n_tilde_max_q`; parameter modifiers
+/// `electric_field` and `red_mass`, both of which bound-state searches may vary; levels over
+/// `electric_field`.
 impl ScanProblem for MoleculeShieldingProblem {
     fn basis_mods<C: 'static>() -> ModifierRegistry<MoleculeShieldingInputs, C> {
         ModifierRegistry::new()
@@ -138,6 +156,13 @@ impl ScanProblem for MoleculeShieldingProblem {
                 "n_tilde_max_p",
                 ModifierRecipe::update_input(
                     |i: &MoleculeShieldingInputs| i.basis.n_tilde_max_p,
+                    |n_tilde_max: &mut Option<u32>, n: &u32| *n_tilde_max = Some(*n),
+                ),
+            )
+            .with(
+                "n_tilde_max_q",
+                ModifierRecipe::update_input(
+                    |i: &MoleculeShieldingInputs| i.basis.n_tilde_max_q,
                     |n_tilde_max: &mut Option<u32>, n: &u32| *n_tilde_max = Some(*n),
                 ),
             )
@@ -186,6 +211,34 @@ fn monomer_hamiltonian(rotation: &RotorRotation, rot_const: f64, stark: f64) -> 
     rotation.rot_energy() * rot_const + rotation.stark_effect() * stark
 }
 
+/// Returns the sum of the monomer Hamiltonians ([`monomer_hamiltonian`]) of both rotors of `pair`.
+fn pair_hamiltonian(pair: &RotorRotor, rot_const: f64, stark: f64) -> FactorOperator {
+    monomer_hamiltonian(&pair.rotor_a.rot, rot_const, stark) + monomer_hamiltonian(&pair.rotor_b.rot, rot_const, stark)
+}
+
+/// Returns the states of the dressed pair `dressed` allowed by `filter`, of the total projection
+/// `projection` (any if `None`) and with `l` allowed by `l_parity`, symmetrised under the exchange
+/// and blocked by `l`.
+fn symmetrised_basis(
+    dressed: &DressedRotorRotor,
+    projection: Option<HalfI32>,
+    l_parity: &OrbitalParity,
+    filter: impl Fn(ProductLabels) -> bool,
+) -> TransformedBasis<u32, Symmetrised> {
+    let space = dressed.space();
+    let selected = space.select_unblocked(|x| {
+        projection.is_none_or(|m| dressed.projection(x) == m) && l_parity.allows(dressed.l(x)) && filter(x)
+    });
+    let states = dressed.symmetrised_states(&selected);
+
+    selected.transformed(states, |s| space.label(selected.element(s.state), dressed.l).l_value())
+}
+
+/// Returns the larger `ñ` of the two rotors in the dressed product state `labels`.
+fn larger_n_tilde(dressed: &DressedRotorRotor, labels: ProductLabels) -> u32 {
+    labels[dressed.n_a].n_tilde.max(labels[dressed.n_b].n_tilde)
+}
+
 type Nodes = (
     Node<Structure<RotorRotor>>,
     Node<DressedRotorRotor>,
@@ -228,6 +281,7 @@ impl Problem for MoleculeShieldingProblem {
                     rotor,
                     n_max,
                     n_tilde_max_p,
+                    n_tilde_max_q,
                     l,
                     projection,
                     l_parity,
@@ -257,33 +311,68 @@ impl Problem for MoleculeShieldingProblem {
 
         let rot_energy_factor = au_node(&mut graph, rot_const);
         let stark_factor = derived!(graph, |electric_field, dipole| au(&electric_field) * au(&dipole));
+        // `ñ ≤ n_max` keeps all dressed states
+        let n_tilde_max_p = derived!(graph, |n_max, n_tilde_max_p| n_tilde_max_p.unwrap_or(*n_max));
         let dressed = derived!(graph, no_eq, |structure,
                                               rot_energy_factor,
                                               stark_factor,
-                                              n_max,
-                                              n_tilde_max_p| {
+                                              n_tilde_max_p,
+                                              n_tilde_max_q| {
             let (space, pair) = &*structure;
             let hamiltonian = monomer_hamiltonian(&pair.rotor_a.rot, *rot_energy_factor, *stark_factor);
+            // the channels and the excluded states are selected from the same dressed states
+            let n_tilde_max = (*n_tilde_max_p).max(n_tilde_max_q.unwrap_or(0));
 
-            // the molecules are identical, so rotor `b` is dressed alike; `ñ ≤ n_max` keeps all
-            pair.dressed(space, &hamiltonian, None, n_tilde_max_p.unwrap_or(*n_max))
+            // the molecules are identical, so rotor `b` is dressed alike
+            pair.dressed(space, &hamiltonian, None, n_tilde_max)
         });
 
-        let basis = derived!(graph, no_eq, |dressed, projection, l_parity| {
-            let space = dressed.space();
-            let selected = space.select_unblocked(|x| {
-                projection.is_none_or(|m| dressed.projection(x) == m) && l_parity.allows(dressed.l(x))
-            });
-            let states = dressed.symmetrised_states(&selected);
-
-            selected.transformed(states, |s| space.label(selected.element(s.state), dressed.l).l_value())
+        let basis = derived!(graph, no_eq, |dressed, projection, l_parity, n_tilde_max_p| {
+            symmetrised_basis(&dressed, *projection, &l_parity, |x| {
+                larger_n_tilde(&dressed, x) <= *n_tilde_max_p
+            })
+        });
+        // the dressed states go up to `ñ_max_q` if it is given, so `Q` is the rest of them
+        let excluded_basis = derived!(graph, no_eq, |dressed, projection, l_parity, n_tilde_max_p, n_tilde_max_q| {
+            n_tilde_max_q.map(|_| {
+                symmetrised_basis(&dressed, *projection, &l_parity, |x| {
+                    larger_n_tilde(&dressed, x) > *n_tilde_max_p
+                })
+            })
         });
         let channels = derived!(graph, |basis| Channels::of_transformed(&basis, |&l| l));
         let red_mass = au_node(&mut graph, red_mass);
 
-        let dipole_dipole_masking = derived!(graph, no_eq, |structure, dressed, basis| {
+        let dressed_dipole_dipole = derived!(graph, no_eq, |structure, dressed| {
             let (_, pair) = &*structure;
-            dressed.operator(&pair.dipole_dipole()).assemble_transformed(&basis)
+            dressed.operator(&pair.dipole_dipole())
+        });
+        let dipole_dipole_masking = derived!(graph, no_eq, |dressed_dipole_dipole, basis| {
+            dressed_dipole_dipole.assemble_transformed(&basis)
+        });
+        // `V_PQ = μ² r⁻³ A_PQ` gives the correction `μ⁴ r⁻⁶ M` with `M` from the angular part `A`
+        let van_vleck_terms = derived!(graph, no_eq, |structure,
+                                                      dressed,
+                                                      basis,
+                                                      excluded_basis,
+                                                      dressed_dipole_dipole,
+                                                      rot_energy_factor,
+                                                      stark_factor,
+                                                      dipole| {
+            let Some(excluded_basis) = &*excluded_basis else {
+                return vec![];
+            };
+            let (_, pair) = &*structure;
+            let hamiltonian = dressed.operator(&pair_hamiltonian(pair, *rot_energy_factor, *stark_factor));
+            let h_p = hamiltonian.assemble_transformed(&basis);
+            let h_q = hamiltonian.assemble_transformed(excluded_basis);
+            let v_pq = dressed_dipole_dipole.assemble_transformed_between(&basis, excluded_basis);
+
+            vec![RadialTerm {
+                name: "van_vleck".into(),
+                masking: Arc::new(van_vleck(h_p.as_ref(), h_q.as_ref(), v_pq.as_ref())),
+                curve: DynInteraction::new(PowerLaw::new(au(&dipole).powi(4), -6)),
+            }]
         });
         let dipole_dipole = derived!(graph, no_eq, |dipole| {
             DynInteraction::new(PowerLaw::new(au(&dipole).powi(2), -3))
@@ -308,6 +397,7 @@ impl Problem for MoleculeShieldingProblem {
         });
 
         builder.radial_term("dipole_dipole", dipole_dipole_masking, dipole_dipole);
+        builder.radial_terms(van_vleck_terms);
         builder.radial_terms(long_range_terms);
 
         builder.build()
@@ -320,7 +410,11 @@ impl Problem for MoleculeShieldingProblem {
 
 #[cfg(test)]
 mod tests {
+    use cc_calculations::AdiabatsCalc;
+    use cc_calculations::calculations::adiabats::AdiabatsInput;
+    use cc_calculations::dependence::SingleCalc;
     use cc_calculations::modifier::ModifierLookup;
+    use cc_math_utils::assert_approx_eq;
     use hilbert_space::faer::Side;
     use serde_json::json;
 
@@ -450,6 +544,17 @@ mod tests {
         params.electric_field = serde_json::from_value(json!([30.0, "kV/cm"])).unwrap();
         assert_thresholds(&mut system, &params);
 
+        // the channels stay, the Van Vleck term is added
+        let sizes = system.channels().sizes().to_vec();
+        let n_tilde_max = MoleculeShieldingProblem::basis_mods::<()>()
+            .create("n_tilde_max_q", json!(2))
+            .unwrap();
+        n_tilde_max.apply(&mut system.inputs_mut(), &mut ());
+        assert_eq!(system.channels().sizes(), sizes);
+        let terms = system.radial_terms();
+        assert_eq!(&*terms[1].name, "van_vleck");
+        assert!(terms[1].masking.norm_max() > 0.0);
+
         let l = MoleculeShieldingProblem::basis_mods::<()>()
             .create("l", json!({ "single": 0 }))
             .unwrap();
@@ -475,5 +580,77 @@ mod tests {
         // `3 − |m|` dressed states per `m`, so 19 ordered pairs with `m_a + m_b = 0`, of which 3
         // pair a state with itself; (19 + 3) / 2 symmetric states
         assert_eq!(system.channels().sizes(), [11]);
+    }
+
+    /// Returns the lowest `count` adiabats of `system` at the distance `distance` in bohr.
+    fn lowest_adiabats(system: &mut System<MoleculeShieldingInputs>, distance: f64, count: usize) -> Vec<f64> {
+        let mut input = AdiabatsInput {
+            distance: serde_json::from_value(json!([distance, "bohr"])).unwrap(),
+            entrance: None,
+        };
+        let adiabats = AdiabatsCalc.calculate(system, &mut input).into_iter().next().unwrap();
+        let mut adiabats = adiabats.unwrap().0;
+        adiabats.sort_by(f64::total_cmp);
+        adiabats.truncate(count);
+
+        adiabats
+    }
+
+    /// The channels `ñ ≤ 1` with the Van Vleck correction from `ñ ≤ 4` against the channels
+    /// `ñ ≤ 4`: the lowest adiabats differ by the dipole–dipole coupling within `Q` and to third
+    /// order, `O(r⁻⁹)`, instead of `O(r⁻⁶)` without the correction.
+    #[test]
+    fn test_van_vleck() {
+        let (mut basis, params) = inputs(None);
+        let mut small = MoleculeShieldingProblem::system(basis.clone(), params.clone());
+        basis.n_tilde_max_q = Some(4);
+        let mut corrected = MoleculeShieldingProblem::system(basis.clone(), params.clone());
+        basis.n_tilde_max_p = Some(4);
+        basis.n_tilde_max_q = None;
+        let mut large = MoleculeShieldingProblem::system(basis, params.clone());
+
+        let size = small.channels().size();
+        assert_eq!(corrected.channels().size(), size);
+        let names: Vec<Box<str>> = corrected.radial_terms().iter().map(|term| term.name.clone()).collect();
+        assert_eq!(names, ["dipole_dipole", "van_vleck"].map(Box::<str>::from));
+
+        // largest difference of the lowest adiabats from those of `large`, in units of `B`
+        let rot_const = au(&params.rot_const);
+        let mut errors = |distance: f64| {
+            let reference = lowest_adiabats(&mut large, distance, size);
+            [&mut small, &mut corrected].map(|system| {
+                let adiabats = lowest_adiabats(system, distance, size);
+                let error = (adiabats.iter().zip(&reference)).fold(0.0, |max: f64, (a, b)| max.max((a - b).abs()));
+
+                error / rot_const
+            })
+        };
+        let [small_coarse, corrected_coarse] = errors(400.0);
+        let [small_fine, corrected_fine] = errors(800.0);
+
+        // at 400 bohr: 5.1e-5 without and 2.4e-8 with the correction; orders 5.96 and 8.81
+        assert!(
+            corrected_coarse < 1e-3 * small_coarse,
+            "{corrected_coarse:e} vs {small_coarse:e}"
+        );
+        assert_approx_eq!((small_coarse / small_fine).log2(), 6.0, 0.02, "order without the correction");
+        assert_approx_eq!(
+            (corrected_coarse / corrected_fine).log2(),
+            9.0,
+            0.03,
+            "order with the correction"
+        );
+    }
+
+    /// `Q` has no states if `ñ_max_q ≤ ñ_max_p`, so the correction vanishes.
+    #[test]
+    fn test_van_vleck_empty() {
+        let (mut basis, params) = inputs(None);
+        basis.n_tilde_max_q = Some(1);
+        let mut system = MoleculeShieldingProblem::system(basis, params);
+
+        let terms = system.radial_terms();
+        assert_eq!(&*terms[1].name, "van_vleck");
+        assert!(terms[1].masking.norm_max() == 0.0);
     }
 }

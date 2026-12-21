@@ -290,6 +290,7 @@ dependencies = [
  "anyhow",
  "atomic_systems",
  "cc_calculations",
+ "cc_math_utils",
  "cc_system",
  "coupled_chan",
  "hilbert_space",
