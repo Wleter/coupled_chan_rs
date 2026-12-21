@@ -1,4 +1,4 @@
-<!-- synced: 96a6f05 -->
+<!-- synced: d67768c -->
 # atomic_systems
 
 Physics building blocks for concrete systems: serde/schema *recipes* that push atom, diatom and
@@ -58,12 +58,31 @@ definitions), `cc_calculations` (`graph/potential_scalings.rs` uses the PEC/PES 
   `SingleWithProjections` (one `N`, all `M_N`), `UpTo`,
   `UpToAllProjections`), `max_value()`. Tests: each variant.
 
+### `src/rotor.rs` — rotor with spins and its field dressing
+- `RotorRecipe { name, s, i_a, i_b }` (`PartialEq`).
+- `RotorSpins { s, i_a, i_b }` — `push` (order `s_r, i_ra, i_rb`), nuclei selected by
+  `diatom::Atom`; `i(atom)`, `projection`, `hifi(atom)`, `zeeman_e`, `zeeman_n(atom)` (via an
+  `UncoupledAtom` view of `s` and `i`).
+- `RotorRotation { n: FactorId<Angular> }` — `push(space, n_max)` (`|n m_n⟩` ordered by `n`);
+  `rot_energy` (`n²`), `rot_energy_distortion` (`−n⁴`), `stark_effect` (`−cos θ`, field along
+  `z`); `dressing(space, hamiltonian, n_tilde_max) -> FactorTransform<DressedRotation>` —
+  `FactorTransform::eigen` per `m_n`, label `ñ = |m_n| + rank`, keeps `ñ ≤ n_tilde_max`, order
+  `m_n` then `ñ`; the caller passes the coefficient-full rotor Hamiltonian.
+- `DressedRotation { n_tilde, m }` — dressed label; not an angular momentum.
+- `Rotor { spins, rot }` — `push(space, recipe, n_max)`, `projection`, `spin_e_rot`,
+  `spin_n_rot(atom)`, `aniso_hifi(atom)` (uncoupled `n`).
+- Tests: Stark elements vs closed form, dressing labels/truncation at zero field, weak-field
+  energies vs second-order perturbation theory, `Rotor` operators equal element by element to
+  `RotorAtom` ones for `l = 0` and a spinless atom.
+
+### `src/rotor_rotor.rs` — stub for RM-1 7c
+- `RotorRotor { rot_a, rot_b: Rotor, l: FactorId<Angular> }`, no methods yet (dipole–dipole
+  goes here).
+
 ### `src/rotor_atom.rs` — RM-1 rotor + atom on `FactorSpace`
-- `RotorRecipe { name, s, i_a, i_b }`, `RotorAtomRecipe { rotor, atom, tram }` (`PartialEq`).
-- `Rotor { s, i_a, i_b }` — nuclei selected by `diatom::Atom`; `i(atom)`, `projection`,
-  `hifi(atom)`, `zeeman_e`, `zeeman_n(atom)` (via an `UncoupledAtom` view of `s` and `i`).
-- `RotorAtom { rotor, atom: UncoupledAtom, tram }` — `push` (factor order `s_r, s, i, i_ra,
-  i_rb, tram`), `projection`, `l` (block key); operators `rot_energy` (`n²`),
+- `RotorAtomRecipe { rotor: RotorRecipe, atom, tram }` (`PartialEq`).
+- `RotorAtom { rotor: RotorSpins, atom: UncoupledAtom, tram }` — `push` (factor order `s, i, s_r,
+  i_ra, i_rb, tram`), `projection`, `l` (block key); operators `rot_energy` (`n²`),
   `rot_energy_distortion` (`−n⁴`), `spin_e_rot`, `spin_n_rot(atom)`, `aniso_hifi(atom)`,
   `pes_legendre_component(λ, S)` (spin projector × `P_λ`), `second_order_so`.
 - Tests: states, rotation and spin–rotation spectra, `λ = 0` projectors sum to 1.
@@ -76,7 +95,8 @@ definitions), `cc_calculations` (`graph/potential_scalings.rs` uses the PEC/PES 
 ### `src/operator_mel.rs`
 - Matrix-element helpers: `dot_coupled` (`s₁·s₂` in a coupled pair, used by `atom`),
   `spin_sum_projection_uncoupled` (projector on a total spin of two uncoupled spins, used by
-  `rotor_atom`).
+  `rotor_atom`), `combined_projection` and `rank_two_spin_product` (`[s₁ ⊗ s₂]^(2)` of uncoupled
+  spins with `dot_product_separation`; used by `rotor`, `rotor_atom`).
 
 ### `src/interactions.rs`
 - Serde curve components → `coupled_chan` interactions: `C_N`, `Exp`, `Analytic`,

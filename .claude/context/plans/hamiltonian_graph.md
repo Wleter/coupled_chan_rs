@@ -336,7 +336,9 @@ Status: `todo`, `in progress`, `done (<commit>)`.
      parameters with monotonic phase integrals: field, full curve scaling) and `levels_mods`
      instead of `magnetic_field`; `scan_calculations`; searches also over `red_mass` — done (63b34d0)
    - 7b. `atomic_systems` molecule (rotor + spins): rotation, Stark, spin terms; dressed-rotor
-     transform (eigen per `m_n`, truncated) — todo
+     transform (eigen per `m_n`, truncated) — done (d67768c; `rotor.rs`: `Rotor`,
+     `RotorSpins`, `RotorRotation::dressing` → `DressedRotation`; `RotorAtom` reuses
+     `RotorSpins`); dressing on the rotation factor alone (spin-free)
    - 7c. `atomic_systems` molecule pair: two dressed molecules + `|l m_l⟩`, projection, exchange
      symmetrisation, dipole–dipole operator — todo
    - 7d. generic Van Vleck helper (P/Q bases, energies, coupling → `r⁻⁶` masking) — todo
