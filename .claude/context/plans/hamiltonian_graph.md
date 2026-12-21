@@ -330,8 +330,7 @@ Status: `todo`, `in progress`, `done (<commit>)`.
 7. Example problem: molecule shielding in a static electric field (CaF pair, Mukherjee, Frye,
    Hutson, PRR 2023): field-dressed rotors `|ñ m_ñ⟩` (`ñ ≤ ñ_max` from `n ≤ n_max`) with spins
    and symmetrised `|l m_l⟩`, dipole–dipole `r⁻³` and Van Vleck `r⁻⁶` terms (test of
-   generality) — in progress, `cc_problems/src/problems/molecule_shielding.rs` (now a copy of the
-   rotor problem):
+   generality) — done (63b34d0..6caf82c), `cc_problems/src/problems/molecule_shielding.rs`:
    - 7a. `cc_problems::common` `FieldProblem` → `ScanProblem` with `bound_search_mods` (only
      parameters with monotonic phase integrals: field, full curve scaling) and `levels_mods`
      instead of `magnetic_field`; `scan_calculations`; searches also over `red_mass` — done (63b34d0)
@@ -350,7 +349,7 @@ Status: `todo`, `in progress`, `done (<commit>)`.
      `FactorOperator::assemble_transformed_between`. Decided: P and Q are symmetrised selections
      of one dressed space (dressing `ñ_max` large enough for Q), cuts chosen by the problem;
      graph wiring in 7e
-   - 7e. the problem: inputs, graph, calculations, tests — in progress. Inputs (agreed): one
+   - 7e. the problem: inputs, graph, calculations, tests — done. Inputs (agreed): one
      `rotor` for both molecules (always identical), `n_max` (dressing), `n_tilde_max_p:
      Option<u32>` (absent: all dressed states, no Q)
      (`n_tilde_max_q` in ii), `l`, `projection`, `l_parity`; params `electric_field`,
@@ -366,7 +365,10 @@ Status: `todo`, `in progress`, `done (<commit>)`.
        10 kV/cm): lowest adiabats off by 2.4e-8 B instead of 5.1e-5 B at 400 bohr, error order
        in `r` 8.8 instead of 6.0
      - iii: example input in the testing worktree `cmp/`, CLI sanity run (levels, adiabats) —
-       todo
+       done (6caf82c): the author checked levels and adiabats with the CLI; the molecule recipe
+       is flattened into the basis recipe (`#[serde(flatten)]`)
+   - follow-ups outside RM-1: spins in the problem (RM-4), reactive short-range boundary (RM-5),
+     entrance channel by name (RM-6)
    - decided for 7e (2026-12-21): spin-free first (rotation + Stark; spins later); short-range
      absorbing boundary is supplied by the author after 7e (not part of it); P/Q by per-molecule
      `ñ` cuts (dressing `n_max`, Q up to `ñ_max_q`, P with both `ñ ≤ ñ_max_p`); internal checks

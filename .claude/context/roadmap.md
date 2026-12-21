@@ -23,3 +23,17 @@ whole; read a plan file only when working on it.
   preallocated scratch of the propagators (the blocker noted in `cc_matrix_utils.md`). Replaces the
   unused `MatrixLike`/`MatrixCreation` traits (MATU-3); `hilbert_space` is faer-only since RM-1
   6f-iv — idea
+- RM-4 **atomic_systems, cc_problems** — spins in `molecule shielding`: the rotor spins `s`, `i_a`,
+  `i_b` with their monomer terms (spin–rotation, hyperfine, Zeeman if a magnetic field is added)
+  instead of spectators; the dressing then has to act on the rotation and spin factors together
+  (only the total projection conserved), so `RotorRotation::dressing` and its `ñ` labelling by
+  rank per `m_n` need a generalisation (see RM-6 for the labelling) — idea
+- RM-5 **cc_propagator, cc_calculations, cc_problems** — reactive (absorbing) short-range boundary
+  condition, e.g. a fully absorbing log-derivative at `r_min` for loss in shielding, instead of
+  the classically forbidden start — idea
+- RM-6 **cc_system, cc_calculations, cc_problems** — entrance channel given by name (labels of the
+  dressed monomer states and `|l m_l⟩`: `|f1 m_f1⟩|f2 m_f2⟩|l m_l⟩` for diatoms,
+  `|ñ1 m_n1⟩|ñ2 m_n2⟩|l m_l⟩` for molecule pairs) instead of an index. Open: naming eigenstates
+  of coupled monomer Hamiltonians (rotation + spins + fields), where no quantum number but the
+  projection is exact — e.g. rank within a conserved-projection block correlated to a reference
+  limit (as `ñ` now), or largest overlap with a chosen reference coupling scheme — idea

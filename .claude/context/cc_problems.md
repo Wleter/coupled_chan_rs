@@ -1,4 +1,4 @@
-<!-- synced: 245f199 -->
+<!-- synced: 6caf82c -->
 # cc_problems
 
 Concrete problem definitions run by the CLI: each implements `cc_calculations::Problem`
@@ -65,7 +65,7 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
 
 ### `src/problems/molecule_shielding.rs` — `"molecule shielding"` (graph, RM-1 7e)
 - Two identical spin-free polar molecules in a static electric field (Mukherjee, Frye, Hutson
-  PRR 2023). `MoleculeShieldingBasis` (one `rotor: RotorRecipe` for both, `n_max` of the
+  PRR 2023). `MoleculeShieldingBasis` (one `rotor: RotorRecipe` for both, `#[serde(flatten)]`: its fields at the top level of the basis, `n_max` of the
   dressing, `n_tilde_max_p: Option<u32>` (absent: all `ñ ≤ n_max`), `n_tilde_max_q: Option<u32>` (Van Vleck `Q`, absent: no term), `l: OrbitalRecipe`, `projection`, `l_parity`);
   `MoleculeShieldingParams` (`electric_field`, `red_mass`, `rot_const`, `dipole`,
   `long_range: Option<Interactions>`).
