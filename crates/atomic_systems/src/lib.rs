@@ -9,7 +9,9 @@ pub mod diatom;
 pub mod interactions;
 pub mod operator_mel;
 pub mod orbital;
+pub mod rotor;
 pub mod rotor_atom;
+pub mod rotor_rotor;
 pub mod tram;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]

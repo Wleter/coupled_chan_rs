@@ -4,10 +4,10 @@
 //! [`RotorAtom::push`] pushes the factors
 //!
 //! ```text
-//! |s_r m⟩|s m⟩|i m⟩|i_ra m⟩|i_rb m⟩|(n l) N M_N⟩
+//! |s m⟩|i m⟩|s_r m⟩|i_ra m⟩|i_rb m⟩|(n l) N M_N⟩
 //! ```
 //!
-//! of the rotor electronic spin `s_r`, the atom spins `s`, `i`, the nuclear spins `i_ra`, `i_rb` of
+//! of the atom spins `s`, `i`, the rotor electronic spin `s_r`, the nuclear spins `i_ra`, `i_rb` of
 //! the rotor atoms and the total rotation ([`TRAMRecipe`]). Its methods give the operators of the
 //! internal structure and the angular parts of the interaction, without coupling constants or
 //! radial curves.
@@ -18,7 +18,6 @@ use hilbert_space::factor_space::{
     FactorSpace,
     ProductLabels,
 };
-use hilbert_space::operator::Braket;
 use hilbert_space::{
     factor_diag_mel,
     factor_mel,
@@ -35,7 +34,6 @@ use spin_algebra::ops::{
     red_reduced_harmonics_mel,
     red_second_subsystem_mel_factor,
     red_spin_mel,
-    tensor_product_separation,
     wigner_eckart_dot_product_factor,
     wigner_eckart_factor,
 };
@@ -43,7 +41,6 @@ use spin_algebra::{
     Spin,
     SpinLike,
     SpinMagLike,
-    get_spin_basis,
     spin,
 };
 
@@ -53,32 +50,19 @@ use crate::atom::{
     UncoupledAtom,
 };
 use crate::diatom::Atom;
-use crate::operator_mel::spin_sum_projection_uncoupled;
+use crate::operator_mel::{
+    combined_projection,
+    rank_two_spin_product,
+    spin_sum_projection_uncoupled,
+};
+use crate::rotor::{
+    RotorRecipe,
+    RotorSpins,
+};
 use crate::tram::{
     AngularCoupled,
     TRAMRecipe,
 };
-
-/// The spins of a diatomic rotor.
-#[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
-#[schemars(deny_unknown_fields)]
-pub struct RotorRecipe {
-    /// name of the rotor
-    #[schemars(length(min = 1))]
-    pub name: Box<str>,
-
-    /// spin of the rotor
-    #[schemars(with = "crate::HalfU32Scheme")]
-    pub s: HalfU32,
-
-    /// nuclear spin of the first atom
-    #[schemars(with = "crate::HalfU32Scheme")]
-    pub i_a: HalfU32,
-
-    /// nuclear spin of the second atom
-    #[schemars(with = "crate::HalfU32Scheme")]
-    pub i_b: HalfU32,
-}
 
 /// A rotor, an atom and their total rotation.
 #[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
@@ -89,58 +73,10 @@ pub struct RotorAtomRecipe {
     pub tram: TRAMRecipe,
 }
 
-/// The spins of a rotor in the uncoupled states `|s_r m⟩|i_ra m⟩|i_rb m⟩`.
-///
-/// The nuclei are those of the rotor atoms [`Atom::A`] and [`Atom::B`].
-#[derive(Debug, Clone, Copy)]
-pub struct Rotor {
-    pub s: FactorId<Spin>,
-    pub i_a: FactorId<Spin>,
-    pub i_b: FactorId<Spin>,
-}
-
-impl Rotor {
-    /// Returns the nuclear spin of `atom`.
-    pub fn i(&self, atom: Atom) -> FactorId<Spin> {
-        match atom {
-            Atom::A => self.i_a,
-            Atom::B => self.i_b,
-        }
-    }
-
-    /// Returns the projection `m_s + m_ia + m_ib` of the rotor spins in the product state `labels`.
-    pub fn projection(&self, labels: ProductLabels) -> HalfI32 {
-        labels[self.s].m + labels[self.i_a].m + labels[self.i_b].m
-    }
-
-    /// Returns the hyperfine operator `s_r · i` of the nucleus of `atom`.
-    pub fn hifi(&self, atom: Atom) -> FactorOperator {
-        self.spin_pair(atom).hifi()
-    }
-
-    /// Returns the electronic Zeeman operator `−s_rz`.
-    pub fn zeeman_e(&self) -> FactorOperator {
-        factor_diag_mel!([self.s], |[s]| -s.m.value())
-    }
-
-    /// Returns the nuclear Zeeman operator `−i_z` of the nucleus of `atom`.
-    pub fn zeeman_n(&self, atom: Atom) -> FactorOperator {
-        self.spin_pair(atom).zeeman_n()
-    }
-
-    /// Returns the electronic spin and the nuclear spin of `atom` as an uncoupled atom.
-    fn spin_pair(&self, atom: Atom) -> UncoupledAtom {
-        UncoupledAtom {
-            s: self.s,
-            i: self.i(atom),
-        }
-    }
-}
-
-/// A rotor and an atom in the states `|s_r m⟩|s m⟩|i m⟩|i_ra m⟩|i_rb m⟩|(n l) N M_N⟩`.
+/// A rotor and an atom in the states `|s m⟩|i m⟩|s_r m⟩|i_ra m⟩|i_rb m⟩|(n l) N M_N⟩`.
 #[derive(Debug, Clone, Copy)]
 pub struct RotorAtom {
-    pub rotor: Rotor,
+    pub rotor: RotorSpins,
     pub atom: UncoupledAtom,
     pub tram: FactorId<AngularCoupled>,
 }
@@ -148,17 +84,11 @@ pub struct RotorAtom {
 impl RotorAtom {
     /// Pushes the factors of `recipe` into `space`.
     pub fn push(space: &mut FactorSpace, recipe: &RotorAtomRecipe) -> Self {
-        let s_r = space.push_factor(get_spin_basis(recipe.rotor.s));
         let atom = UncoupledAtom::push(space, &recipe.atom);
-        let i_a = space.push_factor(get_spin_basis(recipe.rotor.i_a));
-        let i_b = space.push_factor(get_spin_basis(recipe.rotor.i_b));
+        let rotor = RotorSpins::push(space, &recipe.rotor);
         let tram = space.push_factor(recipe.tram.basis());
 
-        Self {
-            rotor: Rotor { s: s_r, i_a, i_b },
-            atom,
-            tram,
-        }
+        Self { rotor, atom, tram }
     }
 
     /// Returns the total projection, of the spins and `N`, in the product state `labels`.
@@ -253,28 +183,6 @@ impl RotorAtom {
                 )
         })
     }
-}
-
-/// Returns the spin `s_1 + s_2` with projection `m_1 + m_2`, which carries the projections of two
-/// uncoupled spins through [`dot_product_separation`].
-fn combined_projection(s_1: Braket<Spin>, s_2: Braket<Spin>) -> Braket<Spin> {
-    Braket {
-        bra: spin!(s_1.bra.s + s_2.bra.s, s_1.bra.m + s_2.bra.m),
-        ket: spin!(s_1.ket.s + s_2.ket.s, s_1.ket.m + s_2.ket.m),
-    }
-}
-
-/// Returns the element of the component `q` of `[s_1 ⊗ s_2]^(2)` between uncoupled spins.
-fn rank_two_spin_product(s_1: Braket<Spin>, s_2: Braket<Spin>, q: HalfI32) -> f64 {
-    tensor_product_separation(
-        s_1,
-        s_2,
-        1,
-        1,
-        spin!(2, q),
-        |q| wigner_eckart_factor(s_1, spin!(1, q)) * red_spin_mel(s_1.bra),
-        |q| wigner_eckart_factor(s_2, spin!(1, q)) * red_spin_mel(s_2.bra),
-    )
 }
 
 /// Returns `s · n` of the spin `s` and the rotor rotation `n` in the factor `tram`.
