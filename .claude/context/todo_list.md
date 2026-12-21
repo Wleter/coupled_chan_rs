@@ -18,7 +18,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 
 ## Logic / numerical / soundness
 
-- CALC-1 **cc_calculations** — `scalar_from_f64_inplace` panics for a nonzero value in a scalar with unit `""`
 - MATU-1 **cc_matrix_utils** — unpivoted LDLᵀ on indefinite matrices (possible)
 - QOL-1 **cc_qol_utils** — `HashVec::extend_sep` wrong start index
 - QOL-2 **cc_qol_utils** — `HashVec::from_hashmap` order is random per run (possible)
@@ -32,7 +31,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - PROP-18 **cc_propagator** — inward propagation from `psi = 0` counts the start as a node
 - CC-2 **coupled_chan** — `asymptote_dep` is `todo!()` for `Composite`, `Diagonal`
 - ATOM-2 **atomic_systems** — `dipole_dipole_tram_mel` wrong 3j for `N' ≠ N`
-- CALC-4 **cc_calculations** — dependence `sort_by` comparator not a total order
 - CALC-5 **cc_calculations** — integer `num_linspace` runs past `end` when `|end - start| < n - 1`
 - CALC-13 **cc_calculations** — `refine_resonance` samples at the fitted pole; a NaN fit counts as converged
 - CALC-15 **cc_calculations** — `refine_resonance` rejects broad resonances: fixed ±50·`err` window around the bound-state crossing
@@ -63,8 +61,7 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - ATOM-4 **atomic_systems** — `Spline` scaling assert messages swapped
 - ATOM-5 **atomic_systems** — unused/duplicated operator code, naming
 - CALC-8 **cc_calculations** — resonances dependant only for `System` changes (by design), `energy` registered needlessly
-- CALC-9 **cc_calculations** — duplicated rebuild code, `println!`
-- CALC-10 **cc_calculations** — parameter changes leak between grid points of a thread (possible)
+- CALC-9 **cc_calculations** — `ParallelExecutor::par_execute` swallows per-point errors
 - CLI-1 **coupled_chan_cli** — panicking `parse_input`, unused items
 - PRB-3 **cc_problems** — reusable graph-problem helpers live in the application crate `cc_problems::common`
 

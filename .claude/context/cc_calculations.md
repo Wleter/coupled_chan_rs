@@ -1,15 +1,16 @@
-<!-- synced: 849147a -->
+<!-- synced: 5adae63 -->
 # cc_calculations
 
-Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
-typed input → calculation, with parameter-dependence grids, parallel execution, and JSON-lines
-output. It provides the concrete calculations (levels, adiabats, Hamiltonian terms, scattering,
-bound states, resonances) and the modifiers that change a parameter/basis/calc input between
-grid points. Problems themselves are defined in `cc_problems`. The framework on
-`cc_system::graph::System` (RM-1) is built in `graph` next to the old one, which goes away in
-subtask 6.
+Generic calculation framework over `cc_system::graph::System` (in `graph`): JSON problem input →
+schema validation → typed input → calculation, with parameter-dependence grids, parallel
+execution, and JSON-lines output. It provides the concrete calculations (levels, adiabats,
+Hamiltonian terms, scattering, bound states, resonances, single channel) and the modifiers that
+change a system or calc input between grid points. Problems themselves are defined in
+`cc_problems`. `problems.rs` and `calculations/` hold the problem-independent parts (problem
+input and schema, grids, executor, calc input/output types, bound-state and resonance helpers)
+used by `graph`; they move into the graph modules in RM-1 6f-v.
 
-**Depends on (internal):** `cc_system` (`System`, registry, `ParamModifications`), `coupled_chan`
+**Depends on (internal):** `cc_system` (`graph`), `coupled_chan`
 (`CollisionWMatrix`, `Asymptote`, `SMatrix`, `bound`, propagators via `cc_propagator` re-export),
 `atomic_systems` (PEC/PES scaling types), `hilbert_space[faer]`, `cc_math_utils` (only tests use
 it, though it is a normal dependency), `cc_qol_utils` (`DataSaver`, `JsonFormat`, `FileAccess`),
@@ -27,70 +28,38 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 - `ProblemInput` — raw JSON input (`problem_name`, `basis_recipe`, `parameters`, `calculation`,
   `calculation_parameters`, `worker`, `workers`).
 - `TypedProblemInput<B, P, I>` — the same, deserialized.
-- `Problem` (trait) — `BasisRecipe`, `Params`, `NAME`, `build(basis, params) ->
-  HamiltonianSpec`, `calculations()` (name → `Box<dyn DynCalc>`).
-- `DynProblem` (trait, blanket for `Problem`) — `name`, `schema()`, `run(ProblemInput)`
-  (validates with `jsonschema`, then dispatches).
-- `pub(crate)` helpers shared with `graph::GraphProblem`: `problem_schema::<B, P>(name,
-  description, calc_subschemas)`, `parse_input::<B, P>` (validate + deserialize basis and
+- `DynProblem` (trait) — `name`, `schema()`, `run(ProblemInput)`; implemented by
+  `graph::GraphProblem`.
+- `pub(crate)` helpers of `graph::GraphProblem`: `problem_schema::<B, P>(name, description,
+  calc_subschemas)`, `parse_input::<B, P>` (validate with `jsonschema` + deserialize basis and
   params), `validate_calc_parameters`, `unknown_calculation` (sorted names).
 - `ValidationError`/`ValidationErrors` — readable `path: message` list.
 - `mat_as_nested_vec(MatRef)`.
 
-### `src/calculations.rs`
-- `Calc` (trait) — top-level calculation: `CalcInput`, `schema`, `validate_input`, `run`.
-- `DynCalc<P>` (trait, blanket for `Calc`) — object-safe form taking `Value` calc parameters.
-- `SingleCalc` (trait) — one evaluation on a `Modified`: `CalcInput`, `Data`, `calculate`.
-- `Modified<'a, P, C>` — mutable view: `system`, `basis`, `params`, `calc_input`.
-
-### `src/calculations/modifications.rs`
-- `ModifyParam` (trait) — `prep_modify(&mut Modified) -> ModificationAction`, `modify`,
-  `as_number`/`mut_number` (grid value ↔ modifier, atomic units for scalars).
-- `ModificationAction` — `BasisChange`, `ParamModify(DynParamModifications)`, `CalcChange`.
-- `ModifyRegistry<P, C>` (name → `ModifyParamRecipe`); `modify_recipe!(|v| …)` (exported macro).
-- Modifiers: `ScalarParamMod`, `ScalarCalcMod`, `OrbitalRecipeMod`, `NumberCalcMod`,
-  `FloatCalcMod`.
-- `scalar_from_f64_inplace(&mut Scalar, au_value)` — keeps the scalar's unit, also for zero
-  (CALC-1).
-
-### `src/potential_scalings.rs`
-- `PecPolarizationScalingMod`, `PesPolarizationScalingMod` (`ModifyParam`) — set a PEC/PES
-  scaling for one or all spin configurations (via `PecPolarizationScalings::apply` /
-  `PesPolarizationScalings::apply`); unused since RM-1 6d.
+### `src/calculations.rs` — module declarations only
 
 ### `src/calculations/dependence.rs`
-- `DependenceCalc<C: SingleCalc>` (`Calc`) — runs a `SingleCalc` once or over a `grid`,
-  applying modifiers per point; saves `DependenceData { index, parameter, data }`.
-- `DependenceCalcInput<C>` — `save_filepath`, `save_option`, flattened `calc`, `grid`,
-  `parallelism`.
+- `DependenceCalcInput<C>` — `save_filepath`, `save_option` (default `Append`), flattened
+  `calc`, `grid`, `parallelism`; `DependenceData { index, parameter, data }`.
 - `GridParams` (serde, tag `type`) — `Cartesian`, `Line`, `Linear`, `Log`, `Points`, `Sum`;
   `get(index, lookup) -> Result<GridPoint<L::Modifier>>`, `validate_grid(lookup)` (creates the
   modifier of every leaf value; Linear/Log limits must name the same modifier); generic over
-  `ModifierLookup`, shared by the old and the graph framework. Private `interval`.
-- `GridModifier` (trait) — `as_number() -> Result<Number>`, `set_number(Number) -> Result`;
-  forwarding impl for `dyn ModifyParam<P, C>`.
-- `ModifierLookup` (trait) — `Modifier: GridModifier + ?Sized`, `create(name, value) -> Result<Box<_>>`;
-  impl for `ModifyRegistry` (unknown name → error with sorted names).
+  `ModifierLookup`. Private `interval`. Test with a mock lookup.
+- `GridModifier` (trait) — `as_number() -> Result<Number>`, `set_number(Number) -> Result`.
+- `ModifierLookup` (trait) — `Modifier: GridModifier + ?Sized`, `create(name, value) -> Result<Box<_>>`
+  (impl: `graph::ModifierRegistry`).
 - `GridPoint<M: ?Sized> { numbers, modifiers: SmallVec<Box<M>> }`; `num_linspace`, `num_logspace`.
 - `ParallelExecutor<T>` — rayon (per-task clone) or sequential, optional progress bar;
   `Parallelism` (`Rayon(n)`, `Seq`), `Indicator`.
 - `NamedValue` — single-key object `{name: value}`.
 
-### `src/calculations/levels.rs`
-- `EnergyLevelsCalc<P>` — eigenvalues of `System::angular_blocks()`; `EnergyLevelsData`.
-
-### `src/calculations/adiabats.rs`
-- `AdiabatsCalc<P> { mass }`, `AdiabatsInput { distance, entrance }` — eigenvalues of
-  `−W(r)/2m`; `adiabats_calc_mods()`.
-
-### `src/calculations/hamiltonian_terms.rs`
-- `HamiltonianTermsCalc<P>`, `HamiltonianTermsInput { term_name, distance }` — operator
-  matrices + factors, or potential maskings + curve values; `OperatorData { pub matrix, pub coupling }` (also used by `graph`).
-- `hamiltonian_terms_calc()` — boxed `DependenceCalc` with a `distance` modifier.
+### `src/calculations/levels.rs`, `adiabats.rs`, `hamiltonian_terms.rs`
+- `EnergyLevelsData(Vec<f64>)`; `AdiabatsInput { distance, entrance }`;
+  `HamiltonianTermsInput { term_name, distance }`, `OperatorData { matrix, coupling }`.
 
 ### `src/calculations/scattering.rs`
 - `ScatteringCalcInput` — `scattering(w_matrix)` propagates outwards from `r_min` (all channels
-  closed) and returns `SMatrixData`; `scattering_calc_mods()`.
+  closed) and returns `SMatrixData`.
 - `SMatrixData { s_matrix_vec, momenta, entrance_nr, s_length }`.
 - `CoupledChanPropagator` (serde) — `JohnsonLogDeriv`, `ManolopoulosLogDeriv`,
   `QuasiAdiabaticLogDeriv`, `AiryLogDeriv`; implements `LogDerivMethod` (delegating to the
@@ -101,40 +70,31 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   its `scale_step` scales `tolerance` by `scaling³`.
 - `Boundary` (serde, with units) — `VanishingWkb` or `Set { value, derivative }`; `condition()`
   → `cc_propagator::BoundaryCondition` in atomic units. Also used by `graph::single_channel`.
-- `ScatteringCalc<P> { mass }` (`SingleCalc`).
 
 ### `src/calculations/bound_states.rs`
 Serde front end of `coupled_chan::bound`; the search and matching live there.
 - `BoundStateCalcInput` — energy, `dependant: RegionParams`, radii, `boundaries`, propagators,
   output options, flattened `search: BoundSearchSettings`; `setup()` →
   `BoundSetup<CoupledChanPropagator>`.
+- `RegionParams { min, max, err }` (`NamedValue`s), `is_compatible()`.
 - `bound_region([r_min, r_match, r_max], boundaries)` → `BoundRegion` (atomic units).
-- `bound_states_calc_mods()`, `bound_states_calc_search_mods()`.
 - `BoundSearchSettings { node_monotony, node_range, search_method }` — `search(range, tolerance)`
   → `BoundSearch`; `NodeMonotony`, `BoundSearchMethod` (`Brent(max_iter)`, `Bisection`),
   `NodeRangeTarget` convert (`From`) to `StateOrder`, `SearchMethod`, `NodeRange`.
-- `dependant_search(registry, dependant, settings)` — search over the dependant range to within
-  `|err|`, plus the dependant modifier; `locate_states(prepared, mismatch, data)` — lazy iterator
-  over the states, both closures sharing one context (`Rc<RefCell>`); an error in `prepared` is
-  the only item. `locate_states` reused by `graph`; `dependant_search` only by the old
-  `BoundStateCalc` (graph has its own `DependantSearch`).
+- `locate_states(prepared, mismatch, data)` — lazy iterator over the states, both closures
+  sharing one context (`Rc<RefCell>`); an error in `prepared` is the only item. Used by `graph`.
 - `StateOutputs { occupations, wave_function }` — `of(input)`, `data(state, wave_function)` →
   `BoundStateData` (calls the wave-function closure only if an output is requested; `None` →
-  error). Shared with `graph::BoundStatesCalc`.
-- `BoundStateCalc<P> { mass, registry }` (`SingleCalc`) — the setup is built once per
-  `calculate` (a dependant changing radii/propagators does not affect it); private `Evaluator`
-  sets the dependant and builds `W`. Optional wave function and occupations.
-- `BoundStateData`, `WaveFunctionData<T>` (serde form of `bound::WaveFunction<T>`, `From`);
-  `modify_from_f64`, `modify_to_f64`.
+  error). Used by `graph::BoundStatesCalc`.
+- `BoundStateData`, `WaveFunctionData<T>` (serde form of `bound::WaveFunction<T>`, `From`).
 
 ### `src/calculations/resonances.rs`
-- `ResonancesCalc<P> { scattering, bound }`, `ResonancesInput` — locates resonances from bound
-  states in the dependant parameter, refined by fitting `a(p) = a_bg (1 − Δ/(p − p_res))` to
-  scattering lengths; `ResonancesData { parameter_res, a_bg, width, decay_width }`.
+- `ResonancesInput { scattering_input, bound_input, t_min, t_max, eps, max_iter }`;
+  `ResonancesData { parameter_res, a_bg, width, decay_width }`.
 - `ResonanceFit { t_min, t_max, eps, max_iter }` (`ResonancesInput::fit()`);
-  `refine_resonance(fit, p_bound, p_err, s_length)` — the fit loop, searching within `|p_err|`
-  of the bound-state parameter; shared with `graph::ResonancesCalc` (CALC-13). Unit-tested on a
-  model scattering length.
+  `refine_resonance(fit, p_bound, p_err, s_length)` — fits `a(p) = a_bg (1 − Δ/(p − p_res))`
+  to scattering lengths within `|p_err|` of the bound-state parameter; used by
+  `graph::ResonancesCalc` (CALC-13). Unit-tested on a model scattering length.
 
 ### `src/graph.rs` (+ `src/graph/`) — framework on `cc_system::graph::System`
 - `graph/problem.rs`: `Inputs<B, P> { basis, params }` (Copy), `ProblemInputs<P>`;
@@ -164,10 +124,9 @@ Serde front end of `coupled_chan::bound`; the search and matching live there.
   unknown term name → error), `ScatteringCalc` (`ScatteringCalcInput::scattering`); `TermsData`
   (ordered, serialized as a JSON object in term order); registries `adiabats_mods`
   (`distance`), `hamiltonian_terms_mods` (`distance`), `scattering_mods` (`energy`, `r_min`,
-  `r_max`, `step_scaling`). Reuses the old input/data types.
+  `r_max`, `step_scaling`). Input/data types from `calculations/`.
 - `graph/bound_states.rs`: `BoundStatesCalc<I> { registry }` (`SingleCalc`, reuses
-  `BoundStateCalcInput`/`BoundStateData`, `dependant_search`-like `pub(crate)`
-  `DependantSearch<I, C>` (`new(registry, dependant, settings)`, generic over the bound input;
+  `BoundStateCalcInput`/`BoundStateData`, `pub(crate)` `DependantSearch<I, C>` (`new(registry, dependant, settings)`, generic over the bound input;
   search, dependant modifier, `|err|`; probes the modifier at the range midpoint), private
   `Evaluator` setting the dependant and building `W` via `collision_w_matrix`, then
   `locate_states`/`StateOutputs`); `ResonancesCalc<I> { bound }` (`SingleCalc`, `ResonancesInput`,
@@ -204,13 +163,11 @@ Serde front end of `coupled_chan::bound`; the search and matching live there.
 
 - All calc inputs are in physical units (`Scalar`) and converted with the global atomic-units
   converter at use (WS-2).
-- A problem exposes most calculations as `DependenceCalc<SingleCalc>` with a `ModifyRegistry`
-  whose keys are the names allowed in `grid`/`dependant` inputs.
-- Within a grid point modifiers apply basis changes first, then parameter, then calc changes;
-  `BasisChange` rebuilds the `System` via `P::build`, reusing the current registry.
+- A problem exposes its calculations as `graph::DependenceCalc<SingleCalc>` with a
+  `graph::ModifierRegistry` whose keys are the names allowed in `grid`/`dependant` inputs.
 - Node count for bound states = propagator nodes + negative eigenvalues of the log-derivative
   mismatch at `r_match`.
 - `W` follows `coupled_chan`: positive eigenvalues = locally open channels.
 - Output is JSON lines through `DataSaver`; distributed runs split the grid by
   `worker`/`workers` (indices `worker, worker + workers, …`). Per-point errors are printed, not
-  returned.
+  returned (CALC-9).

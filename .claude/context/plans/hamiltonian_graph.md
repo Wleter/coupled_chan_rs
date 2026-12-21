@@ -303,9 +303,17 @@ Status: `todo`, `in progress`, `done (<commit>)`.
        pec scan with `l = 2` and scalings, scattering over mass and over `l` × short-range
        scaling (Johnson, Airy), bound states by Brent / bisection / over `pec_scaling` with wave
        functions): all outputs bit-identical
-   - 6f. remove the old API (old `cc_calculations` framework, `cc_system` `HamiltonianSpec`/
-     `System`/registry/`Parameters`, old `atomic_systems` specs and bases, unused old
-     `hilbert_space` items); move `OrbitalRecipe`/`OrbitalParity` out of `cc_system` (into
-     `atomic_systems`, so it no longer depends on `cc_system`); rename `GraphParameters` →
-     `Parameters`, `graph` modules up a level — todo
+   - 6f. remove the old API, one commit per step (PRB-3 later, separately):
+     - i: `cc_calculations` old framework (`Problem`, `Calc`/`DynCalc`/`SingleCalc`/`Modified`,
+       `modifications.rs`, old calcs and registries, old `potential_scalings.rs`,
+       `dependant_search`); shared parts kept in place (fixes CALC-1, CALC-4, CALC-10) — done
+       (5adae63);
+     - ii: `atomic_systems` old bases/specs/`operator_mel`/old `Parameters` derives; move
+       `OrbitalRecipe`/`OrbitalParity` in from `cc_system` — todo;
+     - iii: `cc_system` old `System`/`hamiltonian_spec`/registry/`param_modifications`/
+       `orbital_basis`, `cc_derive` `Parameters`; rename `GraphParameters` → `Parameters`;
+       `graph` up a level — todo;
+     - iv: unused `hilbert_space` `space`/`operator` items (keep what `spin_algebra` needs) —
+       todo;
+     - v: `cc_calculations` `graph` up a level, merged with the remaining shared modules — todo
 7. Example problem: field-dressed rotors with Van Vleck terms (test of generality) — todo
