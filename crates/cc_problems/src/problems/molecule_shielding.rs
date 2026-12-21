@@ -97,6 +97,7 @@ use crate::problems::common::{
 #[schemars(deny_unknown_fields)]
 pub struct MoleculeShieldingBasis {
     /// the molecule, the same for both of the pair
+    #[serde(flatten)]
     pub rotor: RotorRecipe,
     /// largest rotational quantum number `n` of the field-free states the dressed states are made
     /// of
@@ -424,7 +425,10 @@ mod tests {
     /// `ñ ≤ 1`, `l ≤ 2` with all projections, total projection 0.
     fn inputs(long_range: Option<serde_json::Value>) -> (MoleculeShieldingBasis, MoleculeShieldingParams) {
         let basis = json!({
-            "rotor": { "name": "M", "s": 0.0, "i_a": 0.0, "i_b": 0.0 },
+            "name": "M",
+            "s": 0.0,
+            "i_a": 0.0,
+            "i_b": 0.0,
             "n_max": 6,
             "n_tilde_max_p": 1,
             "l": { "l_max_projections": 2 },
