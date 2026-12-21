@@ -2,6 +2,7 @@ use hilbert_space::operator::Braket;
 use spin_algebra::half_integer::HalfI32;
 use spin_algebra::ops::{
     clebsch_gordan_coef,
+    red_reduced_harmonics_mel,
     red_spin_mel,
     tensor_product_separation,
     triangle_condition,
@@ -61,4 +62,10 @@ pub fn rank_two_spin_product(s_1: Braket<impl SpinLike>, s_2: Braket<impl SpinLi
         |q| wigner_eckart_factor(s_1, spin!(1, q)) * red_spin_mel(s_1.bra),
         |q| wigner_eckart_factor(s_2, spin!(1, q)) * red_spin_mel(s_2.bra),
     )
+}
+
+/// Returns `⟨l' m'|C^(k)_q|l m⟩`, the element of the component `q` of the reduced spherical
+/// harmonic `C^(k)` between angular states.
+pub fn harmonic_component(l: Braket<impl SpinLike>, k: u32, q: HalfI32) -> f64 {
+    wigner_eckart_factor(l, spin!(k, q)) * red_reduced_harmonics_mel(l, k)
 }

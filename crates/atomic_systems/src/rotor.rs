@@ -35,15 +35,12 @@ use spin_algebra::half_integer::{
 use spin_algebra::ops::{
     dot,
     dot_product_separation,
-    red_reduced_harmonics_mel,
-    wigner_eckart_factor,
 };
 use spin_algebra::{
     Spin,
     SpinMagLike,
     get_spin_basis,
     get_spin_basis_iter,
-    spin,
 };
 
 use crate::atom::{
@@ -53,6 +50,7 @@ use crate::atom::{
 use crate::diatom::Atom;
 use crate::operator_mel::{
     combined_projection,
+    harmonic_component,
     rank_two_spin_product,
 };
 
@@ -75,6 +73,14 @@ pub struct RotorRecipe {
     /// nuclear spin of the second atom
     #[schemars(with = "crate::HalfU32Scheme")]
     pub i_b: HalfU32,
+}
+
+impl RotorRecipe {
+    /// Returns whether the rotor is a fermion: its total spin, from `s`, `i_a`, `i_b` and the
+    /// integer rotation, is half-integer.
+    pub fn is_fermion(&self) -> bool {
+        !(self.s.double_value() + self.i_a.double_value() + self.i_b.double_value()).is_multiple_of(2)
+    }
 }
 
 /// The spins of a rotor in the uncoupled states `|s_r m⟩|i_ra m⟩|i_rb m⟩`.
@@ -165,8 +171,13 @@ impl RotorRotation {
     /// The Stark Hamiltonian of a rotor with the dipole moment `μ` in the field `E` is
     /// `μ E (−cos θ)`; it conserves `m_n` and couples `n` to `n ± 1`.
     pub fn stark_effect(&self) -> FactorOperator {
-        factor_mel!([self.n], |[n]| -wigner_eckart_factor(n, spin!(1, 0))
-            * red_reduced_harmonics_mel(n, 1))
+        self.axis(0) * -1.0
+    }
+
+    /// Returns the spherical component `C^(1)_q(r̂)` of the rotor axis `r̂`, the dipole moment
+    /// operator in units of the dipole moment.
+    pub fn axis(&self, q: i32) -> FactorOperator {
+        factor_mel!([self.n], |[n]| harmonic_component(n, 1, q.into()))
     }
 
     /// Returns the transform of the rotation factor to the eigenstates `|ñ m_n⟩` of `hamiltonian`
@@ -262,7 +273,7 @@ impl Rotor {
                     n,
                     2,
                     |q| rank_two_spin_product(s, i, q),
-                    |q| wigner_eckart_factor(n, spin!(2, q)) * red_reduced_harmonics_mel(n, 2),
+                    |q| harmonic_component(n, 2, q),
                 )
         })
     }

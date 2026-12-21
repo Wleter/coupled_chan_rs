@@ -24,6 +24,29 @@ pub enum Parity {
     Odd,
 }
 
+/// The symmetry of the states of a pair under their exchange
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExchangeSymmetry {
+    /// Distinguishable pair, without exchange symmetry.
+    Distinguishable,
+    /// Identical bosons, in states symmetric under the exchange.
+    Bosons,
+    /// Identical fermions, in states antisymmetric under the exchange.
+    Fermions,
+}
+
+impl ExchangeSymmetry {
+    /// Returns the eigenvalue of the exchange in the allowed states, `None` for distinguishable
+    /// pair.
+    pub fn sign(self) -> Option<i32> {
+        match self {
+            Self::Distinguishable => None,
+            Self::Bosons => Some(1),
+            Self::Fermions => Some(-1),
+        }
+    }
+}
+
 #[derive(schemars::JsonSchema)]
 #[allow(unused)]
 pub struct HalfU32Scheme(#[schemars(extend("multipleOf" = 0.5), range(min = 0))] f64);
