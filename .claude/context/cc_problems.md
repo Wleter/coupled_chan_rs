@@ -1,9 +1,9 @@
-<!-- synced: 74cd1b9 -->
+<!-- synced: 849147a -->
 # cc_problems
 
-Concrete problem definitions run by the CLI: each implements `cc_calculations::Problem` (input
-types, Hamiltonian construction from `atomic_systems` building blocks, and a name → calculation
-map with allowed grid modifiers). Re-exports the crates a problem user needs.
+Concrete problem definitions run by the CLI: each implements `cc_calculations::graph::Problem`
+(input types, system construction from `atomic_systems` building blocks, and a name →
+calculation map with allowed grid modifiers). Re-exports the crates a problem user needs.
 
 **Depends on (internal):** `cc_calculations`, `atomic_systems`, `cc_system`, `coupled_chan`,
 `hilbert_space`, `spin_algebra`, `unit_systems` ·
@@ -15,8 +15,7 @@ map with allowed grid modifiers). Re-exports the crates a problem user needs.
 - `pub mod problems`; re-exports `atomic_systems`, `cc_calculations`, `cc_system`, `coupled_chan`, `hilbert_space`, `spin_algebra`, `unit_systems`.
 
 ### `src/problems.rs`
-- `available_problems()` — registers the three problems below (the two B-field ones as
-  `GraphProblem`).
+- `available_problems()` — registers the three problems below, all as `GraphProblem`.
 - `AvailableProblems` — name → `Box<dyn DynProblem>`; `insert(impl DynProblem)`, `run`,
   `problems`, `scheme_for`.
 
@@ -60,20 +59,20 @@ map with allowed grid modifiers). Re-exports the crates a problem user needs.
   `spin_rot_coupling`.
 - Tests: `validate`, system layout and the `l_max` modifier.
 
-### `src/problems/single_chan.rs` — `"single channel"`
-- `SingleChanBasis`, `SingleChanParams` — `build` gives a one-element basis with no operators or potentials.
-- Calculations `pec scan`, `scattering scan`, `bound states scan`, with local input/output types.
-- `SingleChanPropagator` (serde: `JohnsonLogDeriv`, `AiryLogDeriv`) implements
-  `SingleChanLogDerivMethod`; boundaries are `cc_calculations` `scattering::Boundary`.
-- Bound states: local `BoundStateCalcInput` (`setup()` → `single_chan::bound::BoundSetup`) and
-  `BoundStateCalc` on `cc_calculations` `dependant_search` / `locate_states` / `bound_region` /
-  `BoundSearchSettings` / `WaveFunctionData`.
+### `src/problems/single_chan.rs` — `"single channel"` (graph, RM-1 6e)
+- `SingleChanBasis { l }`, `SingleChanParams { mass, pec, pec_scaling }` — `GraphParameters`,
+  same JSON as before.
+- `build` — one channel `|l⟩` (one-factor space), reduced mass `mass`, radial term `pec`
+  (masking `[[1]]`, `pec.scaled_interactions(pec_scaling)`).
+- Calculations from `cc_calculations::graph::single_channel`: `pec scan` (`distance`),
+  `scattering scan`, `bound states scan` (grid: basis + params + calc mods; search: params +
+  `energy`). Private `basis_mods` (`l`), `params_mods` (`mass`, `pec_scaling` as
+  `PecScalingChange` via `update_input`).
+- Test: system layout, `l` and `pec_scaling` modifiers. CLI outputs bit-identical to `21883f0`.
 
 ## Conventions and invariants
 
 - Calculation and modifier names are the user-facing strings in input JSON; `schema()`
   advertises them.
-- Old-API problems: `Problem::build` must be a pure function of `(basis_recipe, params)`; it is
-  re-run on basis changes within a grid. Graph problems build once; changes go through inputs.
-- `single channel` bypasses `System` apart from the registry: calculations build a
-  `single_chan::CollisionWFunction` from the PEC directly.
+- All problems are graph `Problem`s registered as `GraphProblem`: they build once; changes go
+  through inputs.

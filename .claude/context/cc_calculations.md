@@ -1,4 +1,4 @@
-<!-- synced: b3915a8 -->
+<!-- synced: 849147a -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -100,7 +100,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   `damp_towards_origin` of `ErrorEstimated` defaults to `true` (scattering on atomic potentials);
   its `scale_step` scales `tolerance` by `scaling³`.
 - `Boundary` (serde, with units) — `VanishingWkb` or `Set { value, derivative }`; `condition()`
-  → `cc_propagator::BoundaryCondition` in atomic units. Also used by `cc_problems` single channel.
+  → `cc_propagator::BoundaryCondition` in atomic units. Also used by `graph::single_channel`.
 - `ScatteringCalc<P> { mass }` (`SingleCalc`).
 
 ### `src/calculations/bound_states.rs`
@@ -116,7 +116,8 @@ Serde front end of `coupled_chan::bound`; the search and matching live there.
 - `dependant_search(registry, dependant, settings)` — search over the dependant range to within
   `|err|`, plus the dependant modifier; `locate_states(prepared, mismatch, data)` — lazy iterator
   over the states, both closures sharing one context (`Rc<RefCell>`); an error in `prepared` is
-  the only item. Both reused by `cc_problems` single channel and `graph`.
+  the only item. `locate_states` reused by `graph`; `dependant_search` only by the old
+  `BoundStateCalc` (graph has its own `DependantSearch`).
 - `StateOutputs { occupations, wave_function }` — `of(input)`, `data(state, wave_function)` →
   `BoundStateData` (calls the wave-function closure only if an output is requested; `None` →
   error). Shared with `graph::BoundStatesCalc`.
@@ -187,7 +188,7 @@ Serde front end of `coupled_chan::bound`; the search and matching live there.
   `step_scaling`), `single_chan_bound_states_search_mods` (`energy`). Tested on the toy with one
   state (constant potential): potential, hard-sphere scattering, box states over energy / depth,
   two-channel error.
-- `graph/potential_scalings.rs`: `GridValue` for `PecPolarizationScaling` and
+- `graph/potential_scalings.rs`: `GridValue` for `PecScalingChange`, `PecPolarizationScaling` and
   `PesPolarizationScaling` (number = scaling); `pec_scaling_recipe` / `pes_scaling_recipe`
   (`select` gives the (curves, scalings) inputs) — apply `Pec…`/`PesPolarizationScalings::apply`.
   Tested on a minimal system.

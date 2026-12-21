@@ -1,4 +1,4 @@
-<!-- synced: 27d8bab -->
+<!-- synced: 849147a -->
 # atomic_systems
 
 Physics building blocks for concrete systems: serde/schema *recipes* that insert atom, diatom and
@@ -131,8 +131,9 @@ elements), `unit_systems` (`Scalar`, converter, `CODATA_2022`), `cc_qol_utils` (
   `PecPolarizationScalings` (`S → PecScaling`; `apply(scaling, curves)` — one or all
   configurations of `curves`); both `PartialEq`, like all `Interactions` types (graph inputs).
 - `PecPolarizationSpec<Mask>` (`PotentialSpec`) — scaled curve for one `S` via `scaled_curve`.
-- `PecScaling { short_range, long_range, full }`, `PecScalingType`; `PecPolarizationScaling`
-  (input record).
+- `PecScaling { short_range, long_range, full }` (`new`, `modify(value, type)`),
+  `PecScalingType`; modifier values `PecScalingChange { scaling, scaling_type }` (one curve) and
+  `PecPolarizationScaling` (plus optional `configuration`).
 
 ### `src/interactions/pes.rs`
 - `PesInteractions` — `LegendreComponents(λ → Interactions)` or `Transition` of two PES;

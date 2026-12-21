@@ -299,7 +299,10 @@ Status: `todo`, `in progress`, `done (<commit>)`.
        states), graph `DependantSearch` generic over the bound input; tested on the toy — done
        (b3915a8);
      - ii: the problem as a thin graph `Problem` (one channel, radial term `pec`), same JSON;
-       CLI comparison with `cmp/single_*` — todo
+       `PecScalingChange` modifier value — done (849147a). CLI vs `21883f0` (`cmp/single_*`:
+       pec scan with `l = 2` and scalings, scattering over mass and over `l` × short-range
+       scaling (Johnson, Airy), bound states by Brent / bisection / over `pec_scaling` with wave
+       functions): all outputs bit-identical
    - 6f. remove the old API (old `cc_calculations` framework, `cc_system` `HamiltonianSpec`/
      `System`/registry/`Parameters`, old `atomic_systems` specs and bases, unused old
      `hilbert_space` items); move `OrbitalRecipe`/`OrbitalParity` out of `cc_system` (into
