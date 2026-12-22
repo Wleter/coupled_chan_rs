@@ -35,6 +35,9 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - CALC-13 **cc_calculations** — `refine_resonance` samples at the fitted pole; a NaN fit counts as converged
 - CALC-15 **cc_calculations** — `refine_resonance` rejects broad resonances: fixed ±50·`err` window around the bound-state crossing
 - MATH-4 **cc_math_utils** — `brent_root_method` needs > 30 iterations on a kinked root function (possible)
+- CALC-16 **cc_calculations** — reactive scattering: no flux-conservation check; connection product may lose precision (possible)
+- CALC-17 **cc_calculations** — reactive cross sections lack the identical-particle factor (possible)
+- PRB-4 **cc_problems, hilbert_space** — shielding Van Vleck: dense 11335² `H_Q` (1.8 GB) and 5785² EVD (28 s) per field point, though `H` is diagonal
 
 ## Style / structure
 
@@ -60,6 +63,9 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - CALC-8 **cc_calculations** — resonances dependant only for `System` changes (by design), `energy` registered needlessly
 - CALC-9 **cc_calculations** — `ParallelExecutor::par_execute` swallows per-point errors
 - CLI-1 **coupled_chan_cli** — panicking `parse_input`, unused items
+- CALC-18 **cc_calculations** — `RegularSolutionInit` allocates an `N×N` matrix per step
+- CALC-19 **cc_calculations** — reactive scattering duplicates `TwoSegmentPropagator::propagate_to` and `SMatrix::from_log_deriv`
+- CALC-20 **cc_calculations** — reactive scattering small style issues (wrapper, `Default`, fmt, dead code)
 - PRB-3 **cc_problems** — reusable graph-problem helpers live in the application crate `cc_problems::common`
 
 ## Test coverage

@@ -114,6 +114,15 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 - `Boundary` (serde, with units) — `VanishingWkb` or `Set { value, derivative }`; `condition()`
   → `cc_propagator::BoundaryCondition` in atomic units. Also used by `single_channel`.
 
+### `src/calculations/reactive_scattering.rs` (RM-5)
+- Absorbing boundary at `r_min` (Janssen, NH thesis): `ReactiveScatteringCalcInput` (as
+  `ScatteringCalcInput` without `boundary`), `reactive_scattering_mods` (+ `entrance`),
+  `ReactiveScatteringCalc` → `ReactiveSMatrixData` (open-channel `S`, `|S_0|²` per entrance into
+  the locally open channels at `r_min`, cross sections, `s_length`).
+- Private `regular_solutions` — Neumann solutions `f'(start) = 0`, `f'(end) = 1` from the
+  log-derivative and the product of step connections (`RegularSolutionInit`, a
+  `ConnectionWatcher`); copies the segment switch of `TwoSegmentPropagator` (CALC-16–20).
+
 ### `src/calculations/bound_states.rs`
 Serde front end of `coupled_chan::bound`; the search and matching live there.
 - `BoundStateCalcInput` — energy, `dependant: RegionParams`, radii, `boundaries`, propagators,
