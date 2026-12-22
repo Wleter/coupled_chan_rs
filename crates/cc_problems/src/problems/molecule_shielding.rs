@@ -17,13 +17,14 @@
 //! are spectators, without terms of their own.
 //!
 //! If `ñ_max_q` is given, the excluded pair states `Q`, with both `ñ ≤ ñ_max_q` but not both
-//! `ñ ≤ ñ_max_p`, add the Van Vleck correction ([`van_vleck`]) of the dipole–dipole coupling
-//! between the channels and `Q`, the radial term `van_vleck` of `μ⁴ / r⁶`. `Q` is selected and
-//! symmetrised like the channels, with the same partial waves, projection and parity of `l`, so
-//! the correction accounts for the excluded dressed states only, not for higher partial waves.
-//! It is computed with the monomer energies alone as the unperturbed Hamiltonian, so it holds
-//! where the dipole–dipole coupling is small compared to the gaps between the channels and `Q`;
-//! it panics at fields where a pair energy of `Q` equals one of the channels.
+//! `ñ ≤ ñ_max_p`, add the Van Vleck correction ([`van_vleck_in_eigenbases`]) of the
+//! dipole–dipole coupling between the channels and `Q`, the radial term `van_vleck` of
+//! `μ⁴ / r⁶`. `Q` is selected and symmetrised like the channels, with the same partial waves,
+//! projection and parity of `l`, so the correction accounts for the excluded dressed states only,
+//! not for higher partial waves. It is computed with the monomer energies alone as the
+//! unperturbed Hamiltonian, whose eigenstates the dressed pair states are, so it holds where the
+//! dipole–dipole coupling is small compared to the gaps between the channels and `Q`; it panics
+//! at fields where a pair energy of `Q` equals one of the channels.
 //!
 //! [`RotorRotation::dressing`]: atomic_systems::rotor::RotorRotation::dressing
 
@@ -69,7 +70,7 @@ use hilbert_space::factor_space::{
     FactorSpace,
     ProductLabels,
 };
-use hilbert_space::perturbation::van_vleck;
+use hilbert_space::perturbation::van_vleck_in_eigenbases;
 use hilbert_space::product_transform::{
     Symmetrised,
     TransformedBasis,
@@ -212,9 +213,32 @@ fn monomer_hamiltonian(rotation: &RotorRotation, rot_const: f64, stark: f64) -> 
     rotation.rot_energy() * rot_const + rotation.stark_effect() * stark
 }
 
-/// Returns the sum of the monomer Hamiltonians ([`monomer_hamiltonian`]) of both rotors of `pair`.
-fn pair_hamiltonian(pair: &RotorRotor, rot_const: f64, stark: f64) -> FactorOperator {
-    monomer_hamiltonian(&pair.rotor_a.rot, rot_const, stark) + monomer_hamiltonian(&pair.rotor_b.rot, rot_const, stark)
+/// Returns the energies of the states of `basis`, states of the dressed pair `dressed`, under the
+/// sum of the monomer Hamiltonians ([`monomer_hamiltonian`]) of both rotors of `pair`.
+///
+/// The dressed states are eigenstates of the monomer Hamiltonians, so a product state has the sum
+/// of the dressed energies of its rotors, and the Hamiltonian is diagonal in `basis`: the product
+/// states of a symmetrised state differ only by the exchange and have equal energies.
+fn pair_energies(
+    pair: &RotorRotor,
+    dressed: &DressedRotorRotor,
+    basis: &TransformedBasis<u32, Symmetrised>,
+    rot_const: f64,
+    stark: f64,
+) -> Vec<f64> {
+    let monomer = dressed.operator(&monomer_hamiltonian(&pair.rotor_a.rot, rot_const, stark));
+    // rotor `b` is dressed by the same transform, so these are the dressed energies of both rotors
+    let energies = monomer.factor_matrix(dressed.space(), dressed.n_a.erase());
+
+    basis
+        .states()
+        .map(|state| {
+            let element = &basis.elements()[state.terms[0].0];
+
+            energies[(element[dressed.n_a.index()], element[dressed.n_a.index()])]
+                + energies[(element[dressed.n_b.index()], element[dressed.n_b.index()])]
+        })
+        .collect()
 }
 
 /// Returns the states of the dressed pair `dressed` allowed by `filter`, of the total projection
@@ -364,14 +388,15 @@ impl Problem for MoleculeShieldingProblem {
                 return vec![];
             };
             let (_, pair) = &*structure;
-            let hamiltonian = dressed.operator(&pair_hamiltonian(pair, *rot_energy_factor, *stark_factor));
-            let h_p = hamiltonian.assemble_transformed(&basis);
-            let h_q = hamiltonian.assemble_transformed(excluded_basis);
+            // the channels and `Q` are eigenstates of the monomer Hamiltonians, so only their
+            // energies are needed, not the (large, diagonal) matrices
+            let energies_p = pair_energies(pair, &dressed, &basis, *rot_energy_factor, *stark_factor);
+            let energies_q = pair_energies(pair, &dressed, excluded_basis, *rot_energy_factor, *stark_factor);
             let v_pq = dressed_dipole_dipole.assemble_transformed_between(&basis, excluded_basis);
 
             vec![RadialTerm {
                 name: "van_vleck".into(),
-                masking: Arc::new(van_vleck(h_p.as_ref(), h_q.as_ref(), v_pq.as_ref())),
+                masking: Arc::new(van_vleck_in_eigenbases(&energies_p, &energies_q, v_pq.as_ref())),
                 curve: DynInteraction::new(PowerLaw::new(au(&dipole).powi(4), -6)),
             }]
         });

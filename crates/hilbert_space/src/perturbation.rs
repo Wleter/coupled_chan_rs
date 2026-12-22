@@ -2,7 +2,8 @@
 //!
 //! A space is split into the states `P` kept in a calculation and the excluded states `Q`.
 //! [`van_vleck`] gives the second-order correction that the couplings between `P` and `Q` add to
-//! the Hamiltonian in `P`.
+//! the Hamiltonian in `P`; [`van_vleck_in_eigenbases`] gives the same when `P` and `Q` are
+//! already given in eigenbases of their Hamiltonians.
 
 use cc_matrix_utils::faer::diagonalize;
 use faer::{
@@ -32,7 +33,8 @@ pub const DEGENERACY_TOLERANCE: f64 = 1e-10;
 /// For a coupling `λ v_pq` the correction scales as `λ²`, so for e.g. an `r⁻³` coupling it is the
 /// coefficient of an `r⁻⁶` term.
 ///
-/// Both Hamiltonians are diagonalised densely, `O(|P|³ + |Q|³)`.
+/// Both Hamiltonians are diagonalised densely, `O(|P|³ + |Q|³)`; if they are known to be
+/// diagonal, [`van_vleck_in_eigenbases`] skips this and needs only their energies.
 ///
 /// # Panics
 ///
@@ -56,10 +58,31 @@ pub fn van_vleck(h_p: MatRef<f64>, h_q: MatRef<f64>, v_pq: MatRef<f64>) -> Mat<f
     let (energies_p, u_p) = diagonalize(h_p);
     let (energies_q, u_q) = diagonalize(h_q);
     let v = u_p.transpose() * v_pq * &u_q;
+    let correction = van_vleck_in_eigenbases(&energies_p, &energies_q, v.as_ref());
 
-    let scale = (energies_p.iter().chain(&energies_q)).fold(0.0, |max: f64, e| max.max(e.abs()));
+    &u_p * correction * u_p.transpose()
+}
+
+/// Returns the second-order (Van Vleck) correction of [`van_vleck`] for `P` and `Q` given in
+/// eigenbases of their Hamiltonians, with the energies `energies_p` and `energies_q`.
+///
+/// `v_pq` is the coupling in these eigenbases, rows in `P` and columns in `Q`, and the correction
+/// `M` is returned in the eigenbasis of `P`. Nothing is diagonalised, so the cost is that of the
+/// sum, `O(|P|² |Q|)`. It is zero if `Q` has no states.
+///
+/// # Panics
+///
+/// Panics if `v_pq` is not `|P| × |Q|`, or an energy of `P` and one of `Q` differ by at most
+/// [`DEGENERACY_TOLERANCE`] times the largest absolute energy.
+pub fn van_vleck_in_eigenbases(energies_p: &[f64], energies_q: &[f64], v_pq: MatRef<f64>) -> Mat<f64> {
+    assert!(
+        (v_pq.nrows(), v_pq.ncols()) == (energies_p.len(), energies_q.len()),
+        "v_pq is not |P| × |Q|"
+    );
+
+    let scale = (energies_p.iter().chain(energies_q)).fold(0.0, |max: f64, e| max.max(e.abs()));
     // a_ik = V_ik / (ε_i − ε_k), so M = ½ (A Vᵀ + V Aᵀ) = ½ (A Vᵀ + (A Vᵀ)ᵀ)
-    let a = Mat::from_fn(v.nrows(), v.ncols(), |i, k| {
+    let a = Mat::from_fn(v_pq.nrows(), v_pq.ncols(), |i, k| {
         let gap = energies_p[i] - energies_q[k];
         assert!(
             gap.abs() > DEGENERACY_TOLERANCE * scale,
@@ -68,12 +91,11 @@ pub fn van_vleck(h_p: MatRef<f64>, h_q: MatRef<f64>, v_pq: MatRef<f64>) -> Mat<f
             energies_q[k]
         );
 
-        v[(i, k)] / gap
+        v_pq[(i, k)] / gap
     });
-    let a_vt = &a * v.transpose();
-    let correction = Mat::from_fn(a_vt.nrows(), a_vt.ncols(), |i, j| 0.5 * (a_vt[(i, j)] + a_vt[(j, i)]));
+    let a_vt = &a * v_pq.transpose();
 
-    &u_p * correction * u_p.transpose()
+    Mat::from_fn(a_vt.nrows(), a_vt.ncols(), |i, j| 0.5 * (a_vt[(i, j)] + a_vt[(j, i)]))
 }
 
 #[cfg(test)]
@@ -123,6 +145,36 @@ mod tests {
         let (coarse, fine) = (error(0.1), error(0.05));
         assert!(coarse < 1e-5, "error {coarse:e} at λ = 0.1");
         assert_approx_eq!((coarse / fine).log2(), 4.0, 0.05, "order of the error");
+    }
+
+    #[test]
+    fn test_van_vleck_in_eigenbases_against_exact() {
+        // diagonal Hamiltonians: the eigenvalues of diag(ε_P) + λ² M approach the exact P energies
+        // (the two between -2 and 3) as λ⁴
+        let (energies_p, energies_q) = ([1.0, 1.1], [3.0, 4.0, -2.0]);
+        let diagonal = |e: &[f64]| Mat::from_fn(e.len(), e.len(), |i, j| if i == j { e[i] } else { 0.0 });
+        let (h_p, h_q) = (diagonal(&energies_p), diagonal(&energies_q));
+        let (_, _, v_pq) = hamiltonians();
+        let correction = van_vleck_in_eigenbases(&energies_p, &energies_q, v_pq.as_ref());
+
+        let error = |lambda: f64| {
+            let effective = &h_p + &correction * faer::Scale(lambda * lambda);
+            let approximate = diagonalize(effective.as_ref()).0;
+            let exact = exact_energies(&h_p, &h_q, &v_pq, lambda);
+
+            (approximate[0] - exact[1]).abs().max((approximate[1] - exact[2]).abs())
+        };
+
+        let (coarse, fine) = (error(0.1), error(0.05));
+        assert!(coarse < 1e-5, "error {coarse:e} at λ = 0.1");
+        assert_approx_eq!((coarse / fine).log2(), 4.0, 0.05, "order of the error");
+    }
+
+    #[test]
+    fn test_van_vleck_in_eigenbases_empty_q() {
+        let correction = van_vleck_in_eigenbases(&[1.0, 1.1], &[], Mat::<f64>::zeros(2, 0).as_ref());
+
+        assert_eq!(correction, Mat::<f64>::zeros(2, 2));
     }
 
     #[test]
