@@ -1,4 +1,4 @@
-<!-- synced: 245f199 -->
+<!-- synced: afc2ee8 -->
 # hilbert_space
 
 Foundation for writing Hamiltonian matrix elements on product spaces. A `FactorSpace` is an
@@ -77,7 +77,7 @@ Product-level transforms (no product structure afterwards; operators assembled u
 - `Symmetrised` (pub `state` = first partner's basis index, `sign` = ±1).
 
 ### `src/perturbation.rs`
-- `van_vleck(h_p, h_q, v_pq) -> Mat` — second-order Van Vleck correction `M_ij = ½ Σ_k V_ik V_kj [1/(ε_i − ε_k) + 1/(ε_j − ε_k)]` in the basis of `h_p`: both Hamiltonians diagonalised densely (`diagonalize`), formula in the eigenbases, back-transformed with `U_P`; zero if P or Q is empty (skips `faer`'s empty eigendecomposition, MATU-4); panics on shape mismatch or a P–Q gap ≤ `DEGENERACY_TOLERANCE` (1e-10) × largest |ε|. Matrix-level: callers assemble `h_p`, `h_q`, `v_pq` (e.g. `assemble_transformed(_between)`). Tests: eigenvalues of `h_p + λ² M` vs exact diagonalisation (error ∝ λ⁴, 2e-6 at λ = 0.1), covariance under rotations of P and Q, empty Q, panics.
+- `van_vleck(h_p, h_q, v_pq) -> Mat` — second-order Van Vleck correction `M_ij = ½ Σ_k V_ik V_kj [1/(ε_i − ε_k) + 1/(ε_j − ε_k)]` in the basis of `h_p`: both Hamiltonians diagonalised densely (`diagonalize`), formula in the eigenbases, back-transformed with `U_P`; the formula alone is `van_vleck_in_eigenbases(energies_p, energies_q, v_pq)` (no diagonalisation, `O(|P|² |Q|)`, for Hamiltonians known to be diagonal); zero if P or Q is empty (skips `faer`'s empty eigendecomposition, MATU-4); panics on shape mismatch or a P–Q gap ≤ `DEGENERACY_TOLERANCE` (1e-10) × largest |ε|. Matrix-level: callers assemble `h_p`, `h_q`, `v_pq` (e.g. `assemble_transformed(_between)`). Tests: eigenvalues of `h_p + λ² M` (also for `van_vleck_in_eigenbases` with diagonal `h`) vs exact diagonalisation (error ∝ λ⁴, 2e-6 at λ = 0.1), covariance under rotations of P and Q, empty Q, panics.
 
 ## Conventions and invariants
 

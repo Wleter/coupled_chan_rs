@@ -1,4 +1,4 @@
-<!-- synced: 6caf82c -->
+<!-- synced: afc2ee8 -->
 # cc_problems
 
 Concrete problem definitions run by the CLI: each implements `cc_calculations::Problem`
@@ -81,8 +81,8 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
   Dressing cut `max(ñ_max_p, ñ_max_q)`; channels = states with both `ñ ≤ ñ_max_p`, `Q` = the rest
   (same projection/parity/`l`, symmetrised; private `symmetrised_basis(dressed, projection, l_parity,
   filter)`, `larger_n_tilde`); radial `van_vleck` (if `ñ_max_q` given): masking
-  `hilbert_space::perturbation::van_vleck(h_p, h_q, A_PQ)` with `h` = dressed `pair_hamiltonian`
-  (monomer terms) and `A` the dressed dipole–dipole angular part, curve `μ⁴/r⁶`; zero if `Q` empty;
+  `hilbert_space::perturbation::van_vleck_in_eigenbases(ε_P, ε_Q, A_PQ)`, `ε` from private `pair_energies`
+  (sum of the dressed monomer energies, diagonal of `factor_matrix` on `n_a`; P and Q are eigenstates, no dense `H_Q`) and `A` the dressed dipole–dipole angular part, curve `μ⁴/r⁶`; zero if `Q` empty;
   panics on P–Q degeneracy (e.g. zero field with `ñ_max_p ≥ 2`).
 - Tests: layout and channel count, thresholds = sums of dressed monomer energies (diagonalised
   independently per `m_n`, 1e-12·B), dipole–dipole masking symmetric and parity-conserving,

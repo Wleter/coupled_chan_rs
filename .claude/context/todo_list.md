@@ -37,7 +37,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - MATH-4 **cc_math_utils** — `brent_root_method` needs > 30 iterations on a kinked root function (possible)
 - CALC-16 **cc_calculations** — reactive scattering: no flux-conservation check; connection product may lose precision (possible)
 - CALC-17 **cc_calculations** — reactive cross sections lack the identical-particle factor (possible)
-- PRB-4 **cc_problems, hilbert_space** — shielding Van Vleck: dense 11335² `H_Q` (1.8 GB) and 5785² EVD (28 s) per field point, though `H` is diagonal
 
 ## Style / structure
 
