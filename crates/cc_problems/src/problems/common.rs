@@ -6,6 +6,10 @@ use std::sync::Arc;
 
 use atomic_systems::atom_operators::AtomParamsInputs;
 use cc_calculations::calculations::bound_states::BoundStateCalcInput;
+use cc_calculations::calculations::reactive_scattering::{
+    ReactiveScatteringCalc,
+    reactive_scattering_mods,
+};
 use cc_calculations::{
     AdiabatsCalc,
     BoundStatesCalc,
@@ -97,6 +101,13 @@ pub fn scan_calculations<P: ScanProblem>() -> Calculations<P> {
             Box::new(DependenceCalc::new(
                 ScatteringCalc,
                 P::basis_mods().extend(P::params_mods()).extend(scattering_mods()),
+            )) as _,
+        ),
+        (
+            "reactive scattering scan".into(),
+            Box::new(DependenceCalc::new(
+                ReactiveScatteringCalc::new(),
+                P::basis_mods().extend(P::params_mods()).extend(reactive_scattering_mods()),
             )) as _,
         ),
         (
