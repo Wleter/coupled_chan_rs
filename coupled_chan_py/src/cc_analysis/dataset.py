@@ -26,6 +26,9 @@ _END_MARK = b"\xff\xff\xff\xff\x00\x00\x00\x00"
 #: Inputs that do not change the result of a point.
 _IGNORED_INPUTS = ("worker", "workers", *(f"calculation_parameters.{x}" for x in ("save_filepath", "grid", "parallelism")))
 
+#: Columns of `read_scattering` that are not parameters.
+SCATTERING_RESULTS = ["total_energy", "reduced_mass", "flux_defect", "s_matrix", "error"]
+
 #: Relative difference below which two values of a parameter are the same.
 _PARAMETER_TOLERANCE = 1e-10
 
@@ -138,9 +141,7 @@ def read_scattering(path: str | Path) -> pd.DataFrame:
     if "s_matrix" not in parts[0].results:
         raise ValueError(f"{path} is not a scattering dataset, use read_dataset")
 
-    results = ["total_energy", "reduced_mass", "flux_defect", "s_matrix", "error"]
-
-    return _join(parts, _scattering_row, results, compared=["s_matrix"], single_row=True)
+    return _join(parts, _scattering_row, SCATTERING_RESULTS, compared=["s_matrix"], single_row=True)
 
 
 @dataclass(frozen=True, eq=False)
