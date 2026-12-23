@@ -32,15 +32,14 @@ whole; read a plan file only when working on it.
   condition, e.g. a fully absorbing log-derivative at `r_min` for loss in shielding, instead of
   the classically forbidden start — in progress (branch `experimental`; calculation in
   `cc_calculations::calculations::reactive_scattering`, open CALC-18–20)
-- RM-6 **cc_system, cc_calculations, cc_problems** — entrance channel given by name (labels of the
-  dressed monomer states and `|l m_l⟩`: `|f1 m_f1⟩|f2 m_f2⟩|l m_l⟩` for diatoms,
-  `|ñ1 m_n1⟩|ñ2 m_n2⟩|l m_l⟩` for molecule pairs) instead of an index. Open: naming eigenstates
-  of coupled monomer Hamiltonians (rotation + spins + fields), where no quantum number but the
-  projection is exact — e.g. rank within a conserved-projection block correlated to a reference
-  limit (as `ñ` now), or largest overlap with a chosen reference coupling scheme — idea;
-  also needed by RM-7 (labels and fixed phases of channels, see its plan)
+- RM-6 **cc_system, coupled_chan, cc_calculations, cc_problems, coupled_chan_py** — entrance channel given by
+  name (labels of the dressed monomer states and `|l m_l⟩`) instead of an index, labels and fixed
+  phases of channels in the datasets, differential cross sections; includes subtasks 5 and 6 of
+  RM-7. Open: naming eigenstates of coupled monomer Hamiltonians — designing (new branch from
+  `experimental`) — plans/named_channels.md
 - RM-7 **cc_dataset, coupled_chan, cc_calculations, coupled_chan_py** — scattering output usable for
   totals over many points: one file per writer with a header (Arrow stream), points
-  identified by parameter values, channel table with full `S`, reader with rates in `cc_analysis`;
-  shares named channels with RM-6 — in progress (branch `save_format`) —
-  plans/scattering_output.md
+  identified by parameter values, channel table with full `S`, reader with rates in `cc_analysis` —
+  done — plans/scattering_output.md
+- RM-8 **cc_dataset, cc_calculations, coupled_chan_py** — resume scans: skip points already in the
+  dataset; merge a dataset into one Parquet file (subtask 7 of RM-7) — idea

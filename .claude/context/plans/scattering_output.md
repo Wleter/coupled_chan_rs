@@ -1,7 +1,7 @@
 # RM-7: usable output of scattering and reactive scattering scans
 
-Status: in progress (branches `save_format`, `save_format_context`); reviewed at code commit afc2ee8. Closely tied to RM-6
-(named channels).
+Status: done (3bc5235). Named channels with fixed phases and differential cross sections are part of RM-6
+(`named_channels.md`), resuming scans and merging datasets of RM-8.
 
 ## Goal
 
@@ -44,16 +44,9 @@ monomer state (every `l`, `m_l`):
   `error`.
 - Order (proposed): saving format first, then named channels, see "Order".
 
-## Still open
+## Limits
 
-- **Labels**: channels have `l`, threshold and state number, but no `m_l` or name of the state (5).
-- **Channel numbers are not stable**: closed channels are dropped, so positions shift when a
-  threshold opens; `index` and `state` follow the order of the thresholds, and the input `entrance`
-  changes state at a level crossing (5).
-- **Phases and degenerate channels are arbitrary** (CC-5). Eigenvectors of the asymptotic
-  Hamiltonian have an arbitrary sign, separately in each `l` block, and equal-energy channels
-  (e.g. different `m_l`) are arbitrary mixtures. Totals over a state do not depend on this, but
-  differential cross sections interfere different `l`, so the saved full `S` is not enough for them (5).
+See "Why" in `named_channels.md` (RM-6).
 
 ## File format
 
@@ -78,7 +71,7 @@ its own header, so there is no shared file to keep consistent. The reader joins 
   `reduced_mass`, `channels` (list of `index`, `state`, `l`, `threshold`, `momentum`),
   `entrance_channel`, `s_matrix`, `s_0_matrix` (null without absorption), `flux_defect`, `error`. The
   collision energy is that of the entrance channel, `k²/2μ`. Scattering lengths and cross sections are
-  left to the reader. `m_l`, the state label and a header entry for fixed channel phases come with 5;
+  left to the reader. `m_l`, the state label and a header entry for fixed channel phases come with RM-6;
   without the entry the phases are arbitrary.
 
 ### Identity of a point
@@ -89,7 +82,7 @@ The values of its parameters, both the scanned ones and those in the header. `in
   join without `projection` being scanned, and a denser scan is just another file.
 - Values are compared with a small relative tolerance, as grids of different density round the
   same point differently. Duplicates: the newest is kept, with a warning if the data disagree.
-- Later: a scan can read the existing files first and skip points already done (resume).
+- Later (RM-8): a scan can read the existing files first and skip points already done (resume).
 
 ### Choice of format
 
@@ -126,26 +119,13 @@ network file systems and writers on different nodes are untested.
   point costs ~450 bytes on top of the data, ~850 with the default 64-byte alignment.
 - Time per write: 0.2 ms for `N` = 100, 1.6 ms for 455. The new crates take ~50 s to build once.
 
-## Channels (with RM-6)
-
-Totals need only `l` and the threshold. Differential cross sections need channels
-`|monomer states⟩|l m_l⟩` with fixed phases:
-
-- diagonalise the *monomer* Hamiltonian once and use the same eigenvectors for every `l m_l`,
-  instead of each `l` block of the pair; this removes the mixing of `m_l` and makes signs agree
-  between `l` blocks;
-- fix the remaining sign as `FactorTransform` already does (largest component positive); a sign
-  common to all `l m_l` of a state cancels in `|f|²`;
-- the label is then that of the monomer state plus `l m_l`, which is the naming RM-6 needs, and
-  `entrance` can be given by the same name.
-
 ## Subtasks
 
 1. [x] `cc_dataset`: writer with one file per process and a header, on the Arrow stream.
 2. [x] `coupled_chan`: channel table in `SMatrix`; one definition of partial elastic / inelastic /
    reactive probabilities; shared asymptotic matching (`coupled_chan::asymptotic`).
    States are told apart by threshold only (`AsymptoticChannel::state`), so different states of equal
-   energy, such as `±m` in an electric field, count as one until 5.
+   energy, such as `±m` in an electric field, count as one until RM-6.
 3. `cc_calculations`:
    - [x] 3a: the reactive calculation returns an `SMatrix` with `S_0` (`with_short_range`).
    - [x] 3b: both scattering scans write a dataset (`ScatteringData`): `save_filepath` is a
@@ -159,14 +139,14 @@ Totals need only `l` and the threshold. Differential cross sections need channel
    - [x] 4b: `cc_analysis.rates`: `cross_sections` (`σ`, `K` with `g`), `sum_over` (e.g. `M`; NaN if a term is
      missing, error if the entrance thresholds differ, as `entrance` can be another state at another `M`),
      `thermal_average` (`K` linear in `√E` between the energies, constant outside, warning above 1% of the
-     distribution). `K` counts collisions, not lost particles. States of equal threshold are summed until 5.
+     distribution). `K` counts collisions, not lost particles. States of equal threshold are summed until RM-6.
    - [x] 4c: `dataset.read_dataset`, all other scans, one row per result; joining, names and duplicates shared with
      `read_scattering`. A duplicate is all rows of a point in one file, a finished file is preferred, as an interrupted
      one can lack some states. Grid parameters are recognised from the grid in the header, so records of external
      problems need no change of the reader. A point repeated within one grid keeps all its rows.
-5. [ ] Named channels with fixed phases (RM-6, CC-5); labels in the channel table.
-6. [ ] `cc_analysis`: differential cross sections. Test: their integral gives `σ`.
-7. [ ] Optional: skip points already done; merge a dataset into one Parquet file.
+5. Named channels with fixed phases, labels in the channel table: moved to RM-6.
+6. `cc_analysis`: differential cross sections: moved to RM-6.
+7. Skip points already done, merge a dataset into one Parquet file: moved to RM-8.
 8. [x] Tracked examples: `example_inputs/2li6`, `example_analysis/li2.py` (jupytext `%` script), `example_analysis/README.md`
    on how to obtain the data; `example_analysis/outputs` ignored.
 
@@ -182,7 +162,3 @@ Format (1–3) before named channels (5):
 
 1–4 give totals and rates. `S` written before 5 is not usable for differential cross sections, so
 5 should be done before large production runs meant for them.
-
-## Open questions
-
-None blocking subtask 1.
