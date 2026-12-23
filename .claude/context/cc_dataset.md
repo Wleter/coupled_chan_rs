@@ -1,27 +1,32 @@
-<!-- synced: e0de0c6 -->
+<!-- synced: b1b3558 -->
 # cc_dataset
 
 Datasets of calculation results written by many processes at once (RM-7): a directory of part files,
-one per writer, each an Arrow IPC stream with a header. Prototype, not used by any crate yet.
+one per writer, each an Arrow IPC stream with a header.
 
-**Depends on (internal):** none · **Used by:** nobody yet (planned: `cc_calculations`).
+**Depends on (internal):** none · **Used by:** `cc_calculations`.
 
-External: `arrow-array`, `arrow-schema` (both re-exported), `arrow-ipc`, `thiserror`.
+External: `arrow-array`, `arrow-schema` (both re-exported), `arrow-buffer`, `arrow-ipc`, `thiserror`.
 
 ## Files
 
 ### `src/part.rs`
-- `create_part(dir, columns, header) -> Result<PartWriter<File>>` — new file
+- `create_part(dir, columns, header) -> Result<PartWriter<SyncedFile>>` — new file
   `<unix seconds>-<random hex>.arrows` with `create_new`; random number from `RandomState`.
 - `PartWriter<W: Write>` — `new` (writes schema and header, adds `format_version`),
   `write(&RecordBatch)` (checks columns, flushes every call), `finish() -> W` (end mark).
 - `DatasetError` (`Create { path, source }`, `Write(ArrowError)`), `FORMAT_VERSION`,
   `PART_EXTENSION`.
 
+### `src/synced_file.rs`, `src/list.rs`
+- `SyncedFile` — `Write` for `File` whose `flush` forces data to disk (`sync_data`) at most every
+  `SYNC_INTERVAL` (5 s); `sync()` forces it now (call after `finish`).
+- `list_type(item)`, `list_row(values)` — type and one row of a list column without null items.
+
 ## Conventions and invariants
 
 - A part is written by one writer only and never reopened.
 - Header values are strings; structured ones are JSON.
-- `write` hands data to the operating system but does not `fsync`: rows survive a killed process,
-  not necessarily a crash of the node.
+- `write` flushes every call, so rows survive a killed process; with `SyncedFile` a crash of the node
+  loses the rows since the last sync (≥ 5 s, more if no later row triggers the next one).
 - 8-byte buffer alignment instead of the default 64, for the size of one-row batches.

@@ -31,7 +31,7 @@ whole; read a plan file only when working on it.
 - RM-5 **cc_propagator, cc_calculations, cc_problems** — reactive (absorbing) short-range boundary
   condition, e.g. a fully absorbing log-derivative at `r_min` for loss in shielding, instead of
   the classically forbidden start — in progress (branch `experimental`; calculation in
-  `cc_calculations::calculations::reactive_scattering`, open CALC-16–20)
+  `cc_calculations::calculations::reactive_scattering`, open CALC-18–20)
 - RM-6 **cc_system, cc_calculations, cc_problems** — entrance channel given by name (labels of the
   dressed monomer states and `|l m_l⟩`: `|f1 m_f1⟩|f2 m_f2⟩|l m_l⟩` for diatoms,
   `|ñ1 m_n1⟩|ñ2 m_n2⟩|l m_l⟩` for molecule pairs) instead of an index. Open: naming eigenstates

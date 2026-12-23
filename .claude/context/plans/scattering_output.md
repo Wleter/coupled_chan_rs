@@ -41,59 +41,19 @@ monomer state (every `l`, `m_l`):
   not put a buffer or a growing queue in front of it.
 - Order (proposed): saving format first, then named channels, see "Order".
 
-## Current state
+## Still open
 
-One JSON line per point, `{index, parameter, data}`, `data` with `s_matrix_vec`, `momenta`,
-`entrance_nr`, `s_length`; the reactive scan adds `reactive_s_matrix_norm_sqr` (per open
-entrance), `cross_sects_to`, `inelastic_cross_sect`, `reactive_cross_sect`.
-
-### Pros
-
-- Full open-channel `S` (and `|S_0|²` per entrance): new totals need no new propagation, for any
-  entrance channel; all partial waves of the entrance state are in one `S`.
-- JSON lines are streamed while running and readable by anything; numbers in full precision.
-
-### Cons
-
-Wrong or misleading totals:
-
-1. **"Inelastic" includes elastic `l`-changing** (fixed in the reactive scan by subtask 3a): all channels but `entrance_nr` are
-   summed, also those of the same monomer state.
-2. **Only one entrance channel is summed**: partial cross sections with names that suggest
-   totals. The `entrance` modifier repeats the propagation, though the first `S` had them all.
-3. **No identical-particle factor** (CALC-17); it depends on whether both molecules are in the
-   same state.
-
-Channels:
-
-4. **No labels**: no `l`, threshold or state. The same state can be guessed only by comparing
-   momenta, equal only to roundoff (KAg s+d: 1.8535855124780898e-4 and 1.8535855123231578e-4).
-5. **Numbers are not stable**: closed channels are dropped, so `entrance_nr` and columns shift
-   when a threshold opens (KAg s+d field scan: 5 open channels in 5000 points, 7 in one). The
-   input `entrance` changes state at a level crossing.
-6. **Phases and degenerate channels are arbitrary** (CC-5). Eigenvectors of the asymptotic
-   Hamiltonian have an arbitrary sign, separately in each `l` block, and equal-energy channels
-   (e.g. different `m_l`) are arbitrary mixtures. Totals over a state do not depend on this, but
-   differential cross sections interfere different `l`, so **the saved full `S` is not enough
-   for them today**.
-
-Points and files:
-
-7. **`index` is only a position in one grid.** Adding denser points gives new points the numbers
-   of old ones, and renumbers the points that were already there. It also cannot tell a rerun from
-   a new point.
-8. **Several processes writing one file corrupt it** (QOL-9), although `worker`/`workers` with the
-   same input do exactly this. Measured with 4 processes: readable lines 794 of 800 for 5
-   channels, 503 of 800 for 20, 427 of 800 for 100 (1 process: all).
-9. **No header**: nothing says which system, basis, entrance or energy was calculated. Without the
-   reduced mass and energy there are no rates; `parameter` has no names or units.
-10. **Size**: ~47 bytes per element of `S`, against 16 in binary; 9.8 MB per point for 455 open
-    channels, against 3.3 MB.
-11. **Appending by default** mixes results of different inputs in one file.
-12. **Failed points are only printed** (CALC-9).
-13. **Each `M` is a separate input and file**, with no record of which is which.
-14. **No reader** (removed in f17a22d) and no common definition of observables: `SMatrix` has its
-    own unused ones, where `inelastic_cross_sect = 1 − |S_jj|²` would include reactive loss.
+- **Labels**: channels have `l`, threshold and state number, but no `m_l` or name of the state (5).
+- **Channel numbers are not stable**: closed channels are dropped, so positions shift when a
+  threshold opens; `index` and `state` follow the order of the thresholds, and the input `entrance`
+  changes state at a level crossing (5).
+- **Phases and degenerate channels are arbitrary** (CC-5). Eigenvectors of the asymptotic
+  Hamiltonian have an arbitrary sign, separately in each `l` block, and equal-energy channels
+  (e.g. different `m_l`) are arbitrary mixtures. Totals over a state do not depend on this, but
+  differential cross sections interfere different `l`, so the saved full `S` is not enough for them (5).
+- **No reader** and no `σ`, `K`, factor `g` and sum over `M` (4).
+- **The other scans** append to one JSON-lines file, which several processes corrupt (QOL-9), without a
+  header, and identify points by `index` (3c).
 
 ## File format
 
@@ -112,11 +72,14 @@ its own header, so there is no shared file to keep consistent. The reader joins 
 
 ### Contents
 
-- **Header**, once per file: format version, calculation name, the full resolved input (JSON), code
-  version, units, reduced mass if not scanned.
-- **Record**, one per point: one named column per scanned parameter, then `energy`, `red_mass`,
-  channel table (`id`, `l`, `m_l`, state label, threshold, momentum), `S` as raw `f64` pairs,
-  `S_0` as raw `f64` pairs (reactive), flux defect (CALC-16), or `error` for a failed point.
+- **Header**, once per file, strings: `format_version`, `input` (the problem input, JSON, defaults of
+  missing fields not filled in), `worker`, `workers`, `code_version` (crate version, no commit), `units`.
+- **Record**, one per point: a `Float64` column per scanned parameter (atomic units), `total_energy`,
+  `reduced_mass`, `channels` (list of `index`, `state`, `l`, `threshold`, `momentum`),
+  `entrance_channel`, `s_matrix`, `s_0_matrix` (null without absorption), `flux_defect`, `error`. The
+  collision energy is that of the entrance channel, `k²/2μ`. Scattering lengths and cross sections are
+  left to the reader. `m_l`, the state label and a header entry for fixed channel phases come with 5;
+  without the entry the phases are arbitrary.
 
 ### Identity of a point
 
@@ -181,17 +144,18 @@ Totals need only `l` and the threshold. Differential cross sections need channel
 ## Subtasks
 
 1. [x] `cc_dataset`: writer with one file per process and a header, on the Arrow stream. QOL-9 is fixed
-   for users only when 3 switches the scans to it.
+   for the scattering scans by 3b, for the others by 3c.
 2. [x] `coupled_chan`: channel table in `SMatrix`; one definition of partial elastic / inelastic /
    reactive probabilities; shared asymptotic matching (`coupled_chan::asymptotic`).
    States are told apart by threshold only (`AsymptoticChannel::state`), so different states of equal
    energy, such as `±m` in an electric field, count as one until 5.
 3. `cc_calculations`:
    - [x] 3a: the reactive calculation returns an `SMatrix` with `S_0` (`with_short_range`).
-   - [ ] 3b: both scattering scans write the record above, with header and named parameters, no `index`,
-     failed points recorded (CALC-9, CALC-16, QOL-9).
+   - [x] 3b: both scattering scans write a dataset (`DatasetCalc`, `ScatteringData`): `save_filepath` is a
+     directory, no `save_option`; failed points are rows with `error` and make the run return an error at
+     its end; disk sync at most every 5 s.
    - [ ] 3c: the other scans get the same layout and header, as JSON lines.
-4. [ ] `cc_analysis`: reader (joins files, old JSON lines too), totals, `σ`, `K` with `g`, sum over
+4. [ ] `cc_analysis`: reader (joins files), totals, `σ`, `K` with `g`, sum over
    `M`, thermal average. Test: constant `K(E)` gives `K(T) = K`.
 5. [ ] Named channels with fixed phases (RM-6, CC-5); labels in the channel table.
 6. [ ] `cc_analysis`: differential cross sections. Test: their integral gives `σ`.

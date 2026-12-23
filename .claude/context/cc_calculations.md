@@ -1,9 +1,9 @@
-<!-- synced: 2a226f0 -->
+<!-- synced: b1b3558 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
-typed input → calculation, with parameter-dependence grids, parallel execution, and JSON-lines
-output. It provides the concrete calculations (levels, adiabats, Hamiltonian terms, scattering,
+typed input → calculation, with parameter-dependence grids, parallel execution, and output as JSON
+lines or datasets (`cc_dataset`). It provides the concrete calculations (levels, adiabats, Hamiltonian terms, scattering,
 bound states, resonances, single channel) and the modifiers that change a system or calc input
 between grid points. Problems themselves are defined in `cc_problems`. Framework modules sit at
 the crate root; each calculation (input/output types, `SingleCalc`, modifier registry) lives in
@@ -12,7 +12,7 @@ one file under `calculations/`. The most-used items are re-exported at the root.
 **Depends on (internal):** `cc_system`, `coupled_chan`
 (`CollisionWMatrix`, `Asymptote`, `SMatrix`, `bound`, propagators via `cc_propagator` re-export),
 `atomic_systems` (PEC/PES scaling types, `OrbitalRecipe`), `hilbert_space`, `cc_math_utils` (only tests use
-it, though it is a normal dependency), `cc_qol_utils` (`DataSaver`, `JsonFormat`, `FileAccess`),
+it, though it is a normal dependency), `cc_qol_utils` (`DataSaver`, `JsonFormat`, `FileAccess`), `cc_dataset`,
 `unit_systems`, `spin_algebra` (declared) · **Used by:** `cc_problems`, `coupled_chan_cli`.
 
 External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), `smallvec`,
@@ -23,16 +23,17 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 ### `src/lib.rs`
 - Crate doc (framework overview); `InputData` (trait, blanket) — `DeserializeOwned + Clone +
   JsonSchema + Send + Sync`.
-- Public modules `calculations`, `dependence`, `grid`, `modifier`, `problem`; private
+- Public modules `calculations`, `dataset`, `dependence`, `grid`, `modifier`, `problem`; private
   `potential_scalings`, `toy` (`cfg(test)`). Root re-exports: the calcs and registries of
-  `calculations::*`, `collision_w_matrix`, `DependenceCalc`, `SingleCalc`, `GridValue`,
+  `calculations::*`, `collision_w_matrix`, `DatasetCalc`, `Record`, `DependenceCalc`, `SingleCalc`, `GridValue`,
   `ModifierRecipe`, `ModifierRegistry`, `Modify`, `pec_scaling_recipe`, `pes_scaling_recipe`,
   `Calc`, `Calculations`, `DynCalc`, `DynProblem`, `Inputs`, `Problem`, `ProblemInput`,
   `ProblemInputs`.
 
 ### `src/problem.rs`
 - `ProblemInput` — raw JSON input (`problem_name`, `basis_recipe`, `parameters`, `calculation`,
-  `calculation_parameters`, `worker`, `workers`); `TypedProblemInput<B, P, I>` — deserialized.
+  `calculation_parameters`, `worker`, `workers`); `TypedProblemInput<B, P, I>` — deserialized,
+  with the raw input (`source`, for headers) and `execution(parallelism)`.
 - `Inputs<B, P> { basis, params }` (Copy), `ProblemInputs<P>`.
 - `Problem` (trait) — `BasisRecipe`/`Params: InputData + Parameters`, `NAME`, `DESCRIPTION`,
   provided `validate(basis, params) -> Result` (called by `run` before the calculation,
@@ -50,19 +51,32 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 ### `src/dependence.rs`
 - `SingleCalc<I>` (trait: `Input`, `Data`, `validate_input`, `calculate(&mut System<I>, &mut
   Input)`); `DependenceCalc<I, S>` (`new(single, registry)`, `Calc<P>` for `I =
-  ProblemInputs<P>`); private `evaluate` copies the system and calc input per point, applies all
-  modifiers, then calculates.
+  ProblemInputs<P>` and `Data: Serialize`, JSON lines).
+- `DependenceCalc::scan(system, calc, grid, execution, save) -> Result<usize>` (`pub(crate)`) — the
+  grid loop shared with `DatasetCalc`: calls `save(index, point, Result<Data, &Error>)`, prints and
+  counts failed results; an error of `save` or an invalid point stops it. Private `evaluate` copies
+  the system and calc input per point, applies all modifiers, then calculates.
+- `Execution { parallelism, worker, workers }`, `check_failed(n)` (error if any failed).
 - `DependenceCalcInput<C>` — `save_filepath`, `save_option` (default `Append`), flattened
   `calc`, `grid`, `parallelism`; `DependenceData { index, parameter, data }`.
-- `ParallelExecutor<T>` — rayon (per-task clone) or sequential, optional progress bar;
-  `Parallelism` (`Rayon(n)`, `Seq`), `Indicator`, `default_progress_style`.
+- `ParallelExecutor<T>` — rayon (per-task clone) or sequential, optional progress bar, stops at the
+  first error; `Parallelism` (`Rayon(n)`, `Seq`), `Indicator`, `default_progress_style`.
+
+### `src/dataset.rs`
+- `Record` (trait: `columns()`, `row()`) — a result as one row; `DatasetCalc<I, S>` (`new` panics if a
+  modifier has the name of a result column; `Calc<P>` for `Data: Record`) — writes one part of a
+  `cc_dataset` per run: a `Float64` column per grid parameter (atomic units), the record, `error`.
+  Header: `input`, `worker`, `workers`, `code_version`, `units`. Rows are written directly from the
+  calculating threads under a mutex. Private `write_part` is generic over the output (tests: `Vec`).
+- `DatasetCalcInput<C>` — `save_filepath` (a directory; `.jsonl` is rejected), flattened `calc`,
+  `grid`, `parallelism`.
 
 ### `src/grid.rs`
 - `GridParams` (serde, tag `type`) — `Cartesian`, `Line`, `Linear`, `Log`, `Points`, `Sum`;
-  `size`, `get(index, lookup) -> Result<GridPoint<L::Modifier>>`, `validate_grid(lookup)`
+  `size`, `names()` (each once, error on two values of one parameter at a point), `get(index, lookup) -> Result<GridPoint<L::Modifier>>`, `validate_grid(lookup)`
   (creates the modifier of every leaf value; Linear/Log limits must name the same modifier);
   generic over `ModifierLookup`. Private `interval`.
-- `GridPoint<M: ?Sized> { numbers, modifiers: SmallVec<Box<M>> }`; `num_linspace`, `num_logspace`.
+- `GridPoint<M: ?Sized> { names, numbers, modifiers: SmallVec<Box<M>> }`; `num_linspace`, `num_logspace`.
 - `NamedValue` — single-key object `{name: value}`. Test with a mock lookup.
 
 ### `src/modifier.rs`
@@ -101,9 +115,11 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 
 ### `src/calculations/scattering.rs`
 - `ScatteringCalcInput` — `scattering(w_matrix)` propagates outwards from `r_min` (all channels
-  closed) and returns `SMatrixData`; `ScatteringCalc`, `scattering_mods` (`energy`, `r_min`,
+  closed) and returns `ScatteringData`; `ScatteringCalc`, `scattering_mods` (`energy`, `r_min`,
   `r_max`, `step_scaling`).
-- `SMatrixData { s_matrix_vec, momenta, entrance_nr, s_length }`.
+- `ScatteringData { s_matrix, total_energy, red_mass }` — `Record` of both scattering calculations
+  (columns `total_energy`, `reduced_mass`, `channels`, `entrance_channel`, `s_matrix`, `s_0_matrix`,
+  `flux_defect`; matrices row-major as re, im pairs).
 - `CoupledChanPropagator` (serde) — `JohnsonLogDeriv`, `ManolopoulosLogDeriv`,
   `QuasiAdiabaticLogDeriv`, `AiryLogDeriv`; implements `LogDerivMethod` (delegating to the
   `cc_propagator` `…Method` structs); `transfer_propagator`, `scale_step`.
@@ -117,13 +133,12 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 ### `src/calculations/reactive_scattering.rs` (RM-5)
 - Absorbing boundary at `r_min` (Janssen, NH thesis): `ReactiveScatteringCalcInput` (as
   `ScatteringCalcInput` without `boundary`), `reactive_scattering_mods` (+ `entrance`),
-  `ReactiveScatteringCalc` → builds an `SMatrix` with short-range block → `ReactiveSMatrixData::new`
-  (open-channel `S`, `S_0` into the locally open channels at `r_min`, its `Σ_i |S_0,ij|²`, cross sections
-  of the entrance channel, `s_length`). Tested against free waves absorbed at `r_min` (closed form) and
+  `ReactiveScatteringCalc` → `ScatteringData` with the short-range block `S_0`
+  into the locally open channels at `r_min`. Tested against free waves absorbed at `r_min` (closed form) and
   for unitarity of `(S, S_0)`.
 - Private `regular_solutions` — Neumann solutions `f'(start) = 0`, `f'(end) = 1` from the
   log-derivative and the product of step connections (`RegularSolutionInit`, a
-  `ConnectionWatcher`); copies the segment switch of `TwoSegmentPropagator` (CALC-16–20).
+  `ConnectionWatcher`); copies the segment switch of `TwoSegmentPropagator` (CALC-18–20).
 
 ### `src/calculations/bound_states.rs`
 Serde front end of `coupled_chan::bound`; the search and matching live there.
@@ -188,6 +203,7 @@ Calculations on any one-channel `System<I>`.
 - Node count for bound states = propagator nodes + negative eigenvalues of the log-derivative
   mismatch at `r_match`.
 - `W` follows `coupled_chan`: positive eigenvalues = locally open channels.
-- Output is JSON lines through `DataSaver`; distributed runs split the grid by
-  `worker`/`workers` (indices `worker, worker + workers, …`). Per-point errors are printed, not
-  returned (CALC-9).
+- Output is a dataset for the scattering scans, JSON lines through `DataSaver` for the others;
+  distributed runs split the grid by `worker`/`workers` (indices `worker, worker + workers, …`).
+  Failed points are printed (and written as `error` rows to datasets), the others are calculated, and
+  the run returns an error at the end.
