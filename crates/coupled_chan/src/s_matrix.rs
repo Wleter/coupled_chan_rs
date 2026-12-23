@@ -55,7 +55,7 @@ pub struct SMatrix {
     s_matrix: Mat<c64>,
     channels: Vec<AsymptoticChannel>,
     entrance: usize,
-    reactive: Option<Vec<f64>>,
+    short_range: Option<Mat<c64>>,
 }
 
 impl SMatrix {
@@ -76,23 +76,24 @@ impl SMatrix {
             s_matrix,
             channels,
             entrance,
-            reactive: None,
+            short_range: None,
         }
     }
 
-    /// Adds the probabilities `reactive` of the loss at short range for collisions starting in each
-    /// channel.
+    /// Adds the block `S_0` of the S matrix into the channels open at short range, where the flux
+    /// is absorbed: `S_0,ij` is the amplitude from the open channel `j` to the short-range channel
+    /// `i`.
     ///
     /// # Panics
     ///
-    /// Panics if the number of probabilities differs from the number of channels.
-    pub fn with_reaction(mut self, reactive: Vec<f64>) -> Self {
+    /// Panics if the number of columns of `short_range` differs from the number of channels.
+    pub fn with_short_range(mut self, short_range: Mat<c64>) -> Self {
         assert_eq!(
-            reactive.len(),
+            short_range.ncols(),
             self.channels.len(),
-            "reaction probabilities and number of open channels should be the same"
+            "columns of the short-range block and number of open channels should be the same"
         );
-        self.reactive = Some(reactive);
+        self.short_range = Some(short_range);
 
         self
     }
@@ -200,10 +201,24 @@ impl SMatrix {
         self.channels.iter().map(|x| x.momentum).collect()
     }
 
-    /// Returns the probabilities of the reactive loss for collisions starting in each channel,
-    /// `None` if the S matrix is of a collision without a reaction.
-    pub fn reactive(&self) -> Option<&[f64]> {
-        self.reactive.as_deref()
+    /// Returns the block `S_0` of the S matrix into the channels open at short range, `None` if no
+    /// flux is absorbed there.
+    ///
+    /// The S matrix on all open channels, asymptotic and short-range, is unitary and, by
+    /// time-reversal symmetry, symmetric. Its other off-diagonal block, the amplitudes from the
+    /// short-range channels to the asymptotic ones, is therefore the transpose of `S_0`:
+    /// `|S_0,ij|²` is the probability of the reaction from `j` into `i` and also that of the
+    /// relaxation from `i` into `j`.
+    pub fn short_range(&self) -> Option<MatRef<'_, c64>> {
+        self.short_range.as_ref().map(|x| x.as_ref())
+    }
+
+    /// Returns the probability `Σ_i |S_0,ij|²` of the absorption at short range of a collision
+    /// starting in the channel `j = channel`, 0 if no flux is absorbed.
+    pub fn reactive_probability(&self, channel: usize) -> f64 {
+        self.short_range
+            .as_ref()
+            .map_or(0.0, |x| x.col(channel).iter().map(|s| s.norm_sqr()).sum())
     }
 
     /// Returns the probabilities of the outcomes of a collision starting in `channel`.
@@ -213,7 +228,7 @@ impl SMatrix {
             channel: start,
             elastic: 0.0,
             inelastic: 0.0,
-            reactive: self.reactive.as_ref().map_or(0.0, |x| x[channel]),
+            reactive: self.reactive_probability(channel),
         };
 
         for (i, end) in self.channels.iter().enumerate() {
@@ -248,9 +263,8 @@ impl SMatrix {
         (0..self.channels.len())
             .map(|j| {
                 let outgoing: f64 = (0..self.channels.len()).map(|i| self.s_matrix[(i, j)].norm_sqr()).sum();
-                let reactive = self.reactive.as_ref().map_or(0.0, |x| x[j]);
 
-                (outgoing + reactive - 1.0).abs()
+                (outgoing + self.reactive_probability(j) - 1.0).abs()
             })
             .fold(0.0, f64::max)
     }
@@ -496,7 +510,11 @@ mod tests {
         let s_matrix = plane(2, a) * plane(1, b) * plane(2, a);
         let s_matrix = Mat::from_fn(3, 3, |i, j| eta * s_matrix[(i, j)]);
 
-        SMatrix::new(s_matrix, channels.to_vec(), 0).with_reaction(vec![1.0 - eta * eta; 3])
+        // two short-range channels per open one, which share the loss
+        let loss = (0.5 * (1.0 - eta * eta)).sqrt();
+        let short_range = Mat::from_fn(6, 3, |i, j| if i / 2 == j { c64::new(0.0, loss) } else { c64::from(0.0) });
+
+        SMatrix::new(s_matrix, channels.to_vec(), 0).with_short_range(short_range)
     }
 
     #[test]

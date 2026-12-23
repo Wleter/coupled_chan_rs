@@ -17,6 +17,7 @@ use coupled_chan::multi_channel::{
     Matrix,
     WMatrix,
 };
+use coupled_chan::s_matrix::SMatrix;
 use hilbert_space::faer::complex::Complex64;
 use hilbert_space::faer::diag::Diag;
 use hilbert_space::faer::linalg::solvers::DenseSolveCore;
@@ -212,51 +213,18 @@ impl<I> SingleCalc<I> for ReactiveScatteringCalc {
 
         let s_0_matrix = -g_o_terms * &f_0 * (&influx_deriv_n + &outflux_deriv_n * &s_n_matrix);
 
-        let red_s_n_matrix = channels.open_block(s_n_matrix.as_ref());
-        let red_s_0_norm_sqr: Vec<f64> = (channels.open().iter())
-            .map(|&j| {
-                (0..size)
-                    .filter(|&i| is_open_channel_0[i])
-                    .map(|i| s_0_matrix[(i, j)].norm_sqr())
-                    .sum()
-            })
-            .collect();
+        let open_0: Vec<usize> = (0..size).filter(|&i| is_open_channel_0[i]).collect();
+        let open_n = channels.open();
+        let short_range = Mat::from_fn(open_0.len(), open_n.len(), |i, j| s_0_matrix[(open_0[i], open_n[j])]);
 
-        let entrance_red = channels.open_entrance();
-        let momenta_red: Vec<f64> = channels.open_channels().iter().map(|x| x.momentum).collect();
-        let momentum_entrance = momenta_red[entrance_red];
+        let s_matrix = SMatrix::new(
+            channels.open_block(s_n_matrix.as_ref()),
+            channels.open_channels(),
+            channels.open_entrance(),
+        )
+        .with_short_range(short_range);
 
-        let s_entrance = red_s_n_matrix[(entrance_red, entrance_red)];
-        let s_length = 1. / Complex64::new(0., momentum_entrance) * (1. - s_entrance) / (1. + s_entrance);
-        let cross_sects_to: Vec<f64> = (0..channels.open().len())
-            .into_iter()
-            .map(|i| {
-                if i == entrance_red {
-                    PI / momentum_entrance.powi(2) * (1.0 - s_entrance).norm_sqr()
-                } else {
-                    PI / momentum_entrance.powi(2) * (red_s_n_matrix[(i, entrance_red)]).norm_sqr()
-                }
-            })
-            .collect();
-        let inelastic_cross_sect = cross_sects_to
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| *i != entrance_red)
-            .map(|(_, x)| x)
-            .sum();
-
-        let reactive_cross_sect = PI / momentum_entrance.powi(2) * red_s_0_norm_sqr[entrance_red];
-
-        let s_matrix_data = ReactiveSMatrixData {
-            s_matrix_vec: calculations::mat_as_nested_vec(red_s_n_matrix.as_ref()),
-            reactive_s_matrix_norm_sqr: red_s_0_norm_sqr,
-            momenta: momenta_red,
-            entrance_nr: entrance_red,
-            cross_sects_to,
-            inelastic_cross_sect,
-            reactive_cross_sect,
-            s_length,
-        };
+        let s_matrix_data = ReactiveSMatrixData::new(&s_matrix);
 
         [Ok(s_matrix_data)]
     }
@@ -265,14 +233,41 @@ impl<I> SingleCalc<I> for ReactiveScatteringCalc {
 #[derive(Debug, Clone, Serialize)]
 pub struct ReactiveSMatrixData {
     pub s_matrix_vec: Vec<Vec<Complex64>>,
+    /// `S_0,ij` from the open channel `j` to the channel `i` open at `r_min`, see
+    /// [`SMatrix::short_range`]. Empty if no channel is open there.
+    pub reactive_s_matrix_vec: Vec<Vec<Complex64>>,
     pub reactive_s_matrix_norm_sqr: Vec<f64>,
     pub momenta: Vec<f64>,
     pub entrance_nr: usize,
 
     pub cross_sects_to: Vec<f64>,
+    /// `π/k² Σ_i |S_ij|²` of the entrance channel `j` over the channels `i` of other states.
     pub inelastic_cross_sect: f64,
     pub reactive_cross_sect: f64,
     pub s_length: Complex64,
+}
+
+impl ReactiveSMatrixData {
+    /// Creates the data of `s_matrix`; the cross sections are those of its entrance channel only.
+    pub fn new(s_matrix: &SMatrix) -> Self {
+        let entrance = s_matrix.entrance_number();
+        let probabilities = s_matrix.probabilities_from(entrance);
+        let unit_cross_sect = PI / s_matrix.entrance_momentum().powi(2);
+
+        Self {
+            s_matrix_vec: calculations::mat_as_nested_vec(s_matrix.s_matrix()),
+            reactive_s_matrix_vec: s_matrix.short_range().map_or(vec![], calculations::mat_as_nested_vec),
+            reactive_s_matrix_norm_sqr: (0..s_matrix.channels().len())
+                .map(|j| s_matrix.reactive_probability(j))
+                .collect(),
+            momenta: s_matrix.momenta(),
+            entrance_nr: entrance,
+            cross_sects_to: s_matrix.cross_sects_entrance(),
+            inelastic_cross_sect: unit_cross_sect * probabilities.inelastic,
+            reactive_cross_sect: unit_cross_sect * probabilities.reactive,
+            s_length: s_matrix.scattering_length(),
+        }
+    }
 }
 
 fn regular_solutions(
@@ -354,5 +349,92 @@ impl RegularSolutionInit {
 impl ConnectionWatcher<Matrix> for RegularSolutionInit {
     fn connection_at(&mut self, _r: f64, connection: &Matrix) {
         self.f_start = &self.f_start * connection
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use cc_math_utils::assert_approx_eq;
+    use coupled_chan::asymptotic::AsymptoticChannels;
+    use serde_json::json;
+
+    use super::*;
+    use crate::toy::{
+        Params,
+        single,
+        toy,
+    };
+
+    const ENERGY: f64 = 2.2;
+    const R_MIN: f64 = 3.0;
+
+    fn input(entrance: usize) -> ReactiveScatteringCalcInput {
+        serde_json::from_value(json!({
+            "entrance": entrance,
+            "energy": [ENERGY, "au"],
+            "r_min": [R_MIN, "bohr"],
+            "r_max": [8.0, "bohr"],
+            "propagator": { "type": "johnson_log_deriv", "step": { "type": "fixed", "dr": [2e-3, "bohr"] } }
+        }))
+        .unwrap()
+    }
+
+    fn calculate(params: Params, entrance: usize) -> ReactiveSMatrixData {
+        let mut system = toy(params, Default::default()).system;
+
+        single(ReactiveScatteringCalc::new().calculate(&mut system, &mut input(entrance))).unwrap()
+    }
+
+    /// Free waves absorbed at `r_min`, where the wave of a channel with `W(r_min) = k_0²` goes over
+    /// to `exp(-i k_0 r)`: the S matrix is diagonal and known in closed form.
+    #[test]
+    fn test_free_absorption() {
+        let params = || Params {
+            depth: 0.0,
+            ..Default::default()
+        };
+        let mut system = toy(params(), Default::default()).system;
+        let w_matrix = crate::collision_w_matrix(&mut system, ENERGY, 0);
+        let channels = AsymptoticChannels::new(w_matrix.asymptote()).open_channels();
+        assert_eq!(channels.iter().map(|x| x.l).collect::<Vec<_>>(), [0, 0, 0, 1]);
+
+        let data = calculate(params(), 0);
+        for (j, channel) in channels.iter().enumerate() {
+            let k = channel.momentum;
+            // ĵ_l + i n̂_l = i^(l+1) e^{-ix} (1 - i l / x) for l = 0, 1
+            let l = channel.l as f64;
+            let x = k * R_MIN;
+            let phase = c64::i().powu(channel.l + 1) * c64::from_polar(1.0, -x);
+            let influx = phase * c64::new(1.0, -l / x);
+            let influx_deriv = k * phase * (c64::new(0.0, l / (x * x)) - c64::i() * c64::new(1.0, -l / x));
+            let y = c64::new(0.0, -(k * k - l * (l + 1.0) / (R_MIN * R_MIN)).sqrt());
+            let expected = -(y * influx - influx_deriv) / (y * influx.conj() - influx_deriv.conj());
+
+            for (i, row) in data.s_matrix_vec.iter().enumerate() {
+                let expected = if i == j { expected } else { c64::from(0.0) };
+                let error = (row[j] - expected).norm();
+                assert!(error < 1e-8, "({i}, {j}): {} != {expected}", row[j]);
+            }
+            assert_approx_eq!(data.reactive_s_matrix_norm_sqr[j], 1.0 - expected.norm_sqr(), 1e-8);
+        }
+    }
+
+    /// `S` and `S_0` are the columns of a unitary matrix also with coupled channels.
+    #[test]
+    fn test_unitarity() {
+        let data = calculate(Params::default(), 0);
+        let (s, s_0) = (&data.s_matrix_vec, &data.reactive_s_matrix_vec);
+        let n = s.len();
+        assert!(s_0.len() > 1);
+        assert!(s[0][1].norm() > 1e-3, "channels not coupled");
+
+        for j in 0..n {
+            for k in 0..n {
+                let product: c64 = s.iter().chain(s_0).map(|row| row[j].conj() * row[k]).sum();
+                let expected = if j == k { 1.0 } else { 0.0 };
+                assert!((product - expected).norm() < 1e-9, "({j}, {k}): {product}");
+                assert!((s[j][k] - s[k][j]).norm() < 1e-9, "S not symmetric at ({j}, {k})");
+            }
+        }
     }
 }
