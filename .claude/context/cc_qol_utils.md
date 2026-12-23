@@ -1,4 +1,4 @@
-<!-- synced: 1cd20ef -->
+<!-- synced: 695cbd5 -->
 # cc_qol_utils
 
 Foundation crate of small non-numerical helpers: generic containers `Composite`/`Pair`, the
@@ -25,9 +25,6 @@ External: `anyhow`, `serde`, `dyn-clone`, `downcast-rs`. No features.
 
 ### `src/potential_loader.rs`
 - `PotentialLoader<P>` — legacy, unused.
-
-### `src/problem_selector.rs`
-- Legacy, unused (`ProblemSelector`, `problems_impl!`, `get_args`); superseded by `cc_problems::AvailableProblems`.
 
 ## Conventions and invariants
 

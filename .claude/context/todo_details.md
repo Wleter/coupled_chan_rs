@@ -56,7 +56,7 @@ Line format: `- <ID>: **<crate>** `<file>` (`<symbol>`) — <issue>. <failing ca
 
 - MATU-3: **cc_matrix_utils** `src/lib.rs` (`MatrixLike`, `MatrixCreation`), `src/nalgebra.rs`, `src/ndarray.rs` — no users: the only one, the generic `hilbert_space::Operator<M>`, was removed in RM-1 6f-iv, so the traits and the `nalgebra`/`ndarray` modules (untested, compiled only with `--all-features`) are dead code. Remove them, or replace them with the backend-agnostic matrix type of RM-3. (found: 3eb8131)
 
-- QOL-4: **cc_qol_utils** — legacy, unused public items: `problem_selector` module (`get_args`, `ProblemSelector`, `problems_impl!`), `make_cache!`/`cache_function!`, `params::Params`, `PotentialLoader`, `HashVec::extend_sep`; since RM-1 6f-iii also the whole `HashVec` and `CloneAny` (their only user, the old `cc_system` registry and `System`, is gone). Candidates for removal, at the author's discretion. (found: 3eb8131)
+- QOL-4: **cc_qol_utils** — legacy, unused public items: `make_cache!`/`cache_function!`, `params::Params`, `PotentialLoader`, `HashVec::extend_sep`; since RM-1 6f-iii also the whole `HashVec` and `CloneAny` (their only user, the old `cc_system` registry and `System`, is gone). Candidates for removal, at the author's discretion. (found: 3eb8131)
 
 - QOL-5: **cc_qol_utils** `src/hash_vec.rs` (`HashVec` fields `map`, `vec`) — `pub`, so callers can break the index invariant (currently no callers, see QOL-4). Consider accessor methods (`values()`, `values_mut()`, `iter()`). (found: 3eb8131)
 
