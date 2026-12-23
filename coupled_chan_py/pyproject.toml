@@ -19,11 +19,13 @@ dependencies = [
     "numpy>=2.3",
     "pandas>=2.3",
     "matplotlib>=3.10",
+    "pyarrow>=23",
 ]
 
 [project.optional-dependencies]
 dev = [
   "pytest>=8.4",
+  "jupytext>=1.17",
   "coverage",
   "flake8",
   # other dev tools
