@@ -435,9 +435,7 @@ dependencies = [
  "anyhow",
  "downcast-rs",
  "dyn-clone",
- "schemars",
  "serde",
- "serde_json",
 ]
 
 [[package]]
