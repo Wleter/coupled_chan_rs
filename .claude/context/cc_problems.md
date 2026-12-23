@@ -1,4 +1,4 @@
-<!-- synced: b1b3558 -->
+<!-- synced: 1cd20ef -->
 # cc_problems
 
 Concrete problem definitions run by the CLI: each implements `cc_calculations::Problem`
@@ -24,8 +24,8 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
 - `ScanProblem: Problem` (trait) — `basis_mods<C>`, `params_mods<C>`, `bound_search_mods<C>`
   (parameters with monotonic phase integrals; bound states and resonances search over them plus
   `energy`), `levels_mods<C>`; `scan_calculations::<P>()` — the calculations (terms, levels,
-  adiabats, scattering, reactive scattering, bound states, resonances) from them; both scattering scans
-  are `DatasetCalc`s, the others `DependenceCalc`s.
+  adiabats, scattering, reactive scattering, bound states, resonances) from them, all
+  `DependenceCalc`s.
 - Public helpers (for problems outside the workspace too; final home: PRB-3): `au`,
   `au_node(graph, input)`, `zeeman_node(graph, b, g)`, `Structure<S>` =
   `(Arc<FactorSpace>, S)`, `operator_term(builder, name, factor, (structure, basis), op)` (blocks

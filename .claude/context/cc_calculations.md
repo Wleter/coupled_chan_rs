@@ -1,9 +1,9 @@
-<!-- synced: b1b3558 -->
+<!-- synced: 1cd20ef -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
-typed input → calculation, with parameter-dependence grids, parallel execution, and output as JSON
-lines or datasets (`cc_dataset`). It provides the concrete calculations (levels, adiabats, Hamiltonian terms, scattering,
+typed input → calculation, with parameter-dependence grids, parallel execution, and output as
+datasets (`cc_dataset`). It provides the concrete calculations (levels, adiabats, Hamiltonian terms, scattering,
 bound states, resonances, single channel) and the modifiers that change a system or calc input
 between grid points. Problems themselves are defined in `cc_problems`. Framework modules sit at
 the crate root; each calculation (input/output types, `SingleCalc`, modifier registry) lives in
@@ -12,7 +12,7 @@ one file under `calculations/`. The most-used items are re-exported at the root.
 **Depends on (internal):** `cc_system`, `coupled_chan`
 (`CollisionWMatrix`, `Asymptote`, `SMatrix`, `bound`, propagators via `cc_propagator` re-export),
 `atomic_systems` (PEC/PES scaling types, `OrbitalRecipe`), `hilbert_space`, `cc_math_utils` (only tests use
-it, though it is a normal dependency), `cc_qol_utils` (`DataSaver`, `JsonFormat`, `FileAccess`), `cc_dataset`,
+it, though it is a normal dependency), `cc_dataset`,
 `unit_systems`, `spin_algebra` (declared) · **Used by:** `cc_problems`, `coupled_chan_cli`.
 
 External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), `smallvec`,
@@ -23,9 +23,9 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 ### `src/lib.rs`
 - Crate doc (framework overview); `InputData` (trait, blanket) — `DeserializeOwned + Clone +
   JsonSchema + Send + Sync`.
-- Public modules `calculations`, `dataset`, `dependence`, `grid`, `modifier`, `problem`; private
+- Public modules `calculations`, `dependence`, `grid`, `modifier`, `problem`, `record`; private
   `potential_scalings`, `toy` (`cfg(test)`). Root re-exports: the calcs and registries of
-  `calculations::*`, `collision_w_matrix`, `DatasetCalc`, `Record`, `DependenceCalc`, `SingleCalc`, `GridValue`,
+  `calculations::*`, `collision_w_matrix`, `Record`, `DependenceCalc`, `SingleCalc`, `GridValue`,
   `ModifierRecipe`, `ModifierRegistry`, `Modify`, `pec_scaling_recipe`, `pes_scaling_recipe`,
   `Calc`, `Calculations`, `DynCalc`, `DynProblem`, `Inputs`, `Problem`, `ProblemInput`,
   `ProblemInputs`.
@@ -33,7 +33,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 ### `src/problem.rs`
 - `ProblemInput` — raw JSON input (`problem_name`, `basis_recipe`, `parameters`, `calculation`,
   `calculation_parameters`, `worker`, `workers`); `TypedProblemInput<B, P, I>` — deserialized,
-  with the raw input (`source`, for headers) and `execution(parallelism)`.
+  with the raw input (`source`), `execution(parallelism)` and `header()` (of the part: `input`, `worker`, `workers`, `code_version`, `units`).
 - `Inputs<B, P> { basis, params }` (Copy), `ProblemInputs<P>`.
 - `Problem` (trait) — `BasisRecipe`/`Params: InputData + Parameters`, `NAME`, `DESCRIPTION`,
   provided `validate(basis, params) -> Result` (called by `run` before the calculation,
@@ -49,27 +49,24 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   `schema_validate`. `ValidationError`/`ValidationErrors` — readable `path: message` list.
 
 ### `src/dependence.rs`
-- `SingleCalc<I>` (trait: `Input`, `Data`, `validate_input`, `calculate(&mut System<I>, &mut
-  Input)`); `DependenceCalc<I, S>` (`new(single, registry)`, `Calc<P>` for `I =
-  ProblemInputs<P>` and `Data: Serialize`, JSON lines).
-- `DependenceCalc::scan(system, calc, grid, execution, save) -> Result<usize>` (`pub(crate)`) — the
-  grid loop shared with `DatasetCalc`: calls `save(index, point, Result<Data, &Error>)`, prints and
-  counts failed results; an error of `save` or an invalid point stops it. Private `evaluate` copies
-  the system and calc input per point, applies all modifiers, then calculates.
+- `SingleCalc<I>` (trait: `Input`, `Data: Record`, `validate_input`, `calculate(&mut System<I>, &mut
+  Input)`); `DependenceCalc<I, S>` (`new(single, registry)`, panics if a modifier has the name of a
+  result column; `Calc<P>` for `I = ProblemInputs<P>`) — writes one part of a `cc_dataset` per run: a
+  `Float64` column per grid parameter (atomic units), the record, `error`; a row per result, one of
+  nulls for a point without results. Rows are written directly from the calculating threads under a
+  mutex. Private `write_part` is generic over the output (tests: `Vec`), `scan` is the grid loop
+  (failed results are printed and counted; an invalid point or a failed write stops it), `evaluate`
+  copies the system and calc input per point, applies all modifiers, then calculates; `validate`
+  rejects a `.jsonl` `save_filepath`.
 - `Execution { parallelism, worker, workers }`, `check_failed(n)` (error if any failed).
-- `DependenceCalcInput<C>` — `save_filepath`, `save_option` (default `Append`), flattened
-  `calc`, `grid`, `parallelism`; `DependenceData { index, parameter, data }`.
+- `DependenceCalcInput<C>` — `save_filepath` (a directory), flattened `calc`,
+  `grid`, `parallelism`.
 - `ParallelExecutor<T>` — rayon (per-task clone) or sequential, optional progress bar, stops at the
   first error; `Parallelism` (`Rayon(n)`, `Seq`), `Indicator`, `default_progress_style`.
 
-### `src/dataset.rs`
-- `Record` (trait: `columns()`, `row()`) — a result as one row; `DatasetCalc<I, S>` (`new` panics if a
-  modifier has the name of a result column; `Calc<P>` for `Data: Record`) — writes one part of a
-  `cc_dataset` per run: a `Float64` column per grid parameter (atomic units), the record, `error`.
-  Header: `input`, `worker`, `workers`, `code_version`, `units`. Rows are written directly from the
-  calculating threads under a mutex. Private `write_part` is generic over the output (tests: `Vec`).
-- `DatasetCalcInput<C>` — `save_filepath` (a directory; `.jsonl` is rejected), flattened `calc`,
-  `grid`, `parallelism`.
+### `src/record.rs`
+- `Record` (trait: `columns()`, `row()`) — a result as one row; `float_row`, `float_list_row` (null for
+  `None`) build its values; `test_utils` (`cfg(test)`: `record_batch`, `list`).
 
 ### `src/grid.rs`
 - `GridParams` (serde, tag `type`) — `Cartesian`, `Line`, `Linear`, `Log`, `Points`, `Sum`;
@@ -106,12 +103,12 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   `mat_as_nested_vec(MatRef)`.
 
 ### `src/calculations/levels.rs`, `adiabats.rs`, `hamiltonian_terms.rs`
-- `EnergyLevelsData(Vec<f64>)`, `EnergyLevelsCalc` (input `()`).
+- `EnergyLevelsData(Vec<f64>)` (column `energies`), `EnergyLevelsCalc` (input `()`).
 - `AdiabatsInput { distance, entrance }`, `AdiabatsCalc` (entrance `None` → measured from
   zero), `adiabats_mods` (`distance`).
 - `HamiltonianTermsInput { term_name, distance }`, `OperatorData { matrix, coupling }`,
-  `HamiltonianTermsCalc` (registration order, unknown term name → error), `TermsData` (ordered,
-  serialized as a JSON object in term order), `hamiltonian_terms_mods` (`distance`).
+  `HamiltonianTermsCalc` (registration order, unknown term name → error), `TermsData` (ordered;
+  columns `names`, `couplings`, `matrices` flat, term after term), `hamiltonian_terms_mods` (`distance`).
 
 ### `src/calculations/scattering.rs`
 - `ScatteringCalcInput` — `scattering(w_matrix)` propagates outwards from `r_min` (all channels
@@ -155,7 +152,8 @@ Serde front end of `coupled_chan::bound`; the search and matching live there.
 - `StateOutputs { occupations, wave_function }` — `of(input)`, `data(state, wave_function)` →
   `BoundStateData` (calls the wave-function closure only if an output is requested; `None` →
   error).
-- `BoundStateData`, `WaveFunctionData<T>` (serde form of `bound::WaveFunction<T>`, `From`).
+- `BoundStateData` — `Record` with columns `nodes`, `parameter`, `occupations`, `distances`,
+  `wave_function` (flat, all channels of one distance after another).
 - `BoundStatesCalc<I> { registry }` (`SingleCalc`); `pub(crate)` `DependantSearch<I, C>`
   (`new(registry, dependant, settings)`, generic over the bound input; search, dependant
   modifier, `|err|`; probes the modifier at the range midpoint); `pub(crate) set_parameter(modifier,
@@ -183,7 +181,7 @@ Calculations on any one-channel `System<I>`.
 - `PotentialValuesCalc` (`PotentialInput { distance }` → `EnergyLevelsData` with
   `V + l(l+1)/2μr²`), `SingleChanScatteringCalc` (`SingleChanScatteringInput` → `SValueData`),
   `SingleChanBoundStatesCalc<I> { registry }` (`SingleChanBoundInput` with flattened
-  `BoundSearchSettings`, `setup()`; → `SingleChanBoundData { nodes, parameter, wave_function }`;
+  `BoundSearchSettings`, `setup()`; → `SingleChanBoundData { nodes, parameter, wave_function }`, a `Record`;
   private `Evaluator`, uses `DependantSearch`/`set_parameter`).
 - Registries `potential_mods`, `single_chan_scattering_mods`, `single_chan_bound_states_mods`
   (energy, radii incl. `r_match`, `step_scaling`), `single_chan_bound_states_search_mods`
@@ -203,7 +201,7 @@ Calculations on any one-channel `System<I>`.
 - Node count for bound states = propagator nodes + negative eigenvalues of the log-derivative
   mismatch at `r_match`.
 - `W` follows `coupled_chan`: positive eigenvalues = locally open channels.
-- Output is a dataset for the scattering scans, JSON lines through `DataSaver` for the others;
+- Output of every calculation is a dataset;
   distributed runs split the grid by `worker`/`workers` (indices `worker, worker + workers, …`).
-  Failed points are printed (and written as `error` rows to datasets), the others are calculated, and
+  Failed points are printed and written as rows with `error`, the others are calculated, and
   the run returns an error at the end.

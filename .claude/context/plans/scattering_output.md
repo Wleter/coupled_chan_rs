@@ -39,6 +39,9 @@ monomer state (every `l`, `m_l`):
 - Every point is written as soon as it is calculated, never collected into batches, so that a job
   stopped by a time limit keeps all finished points. `PartWriter::write` does this; the scans (3) must
   not put a buffer or a growing queue in front of it.
+- Arrow for all scans, not only scattering: one reader, interrupted parts recognisable, compact wave
+  functions. A point without results (no bound state in the range) is a row with null results and null
+  `error`.
 - Order (proposed): saving format first, then named channels, see "Order".
 
 ## Still open
@@ -52,8 +55,6 @@ monomer state (every `l`, `m_l`):
   (e.g. different `m_l`) are arbitrary mixtures. Totals over a state do not depend on this, but
   differential cross sections interfere different `l`, so the saved full `S` is not enough for them (5).
 - **No** `σ`, `K`, factor `g` and sum over `M` in the reader (4b).
-- **The other scans** append to one JSON-lines file, which several processes corrupt (QOL-9), without a
-  header, and identify points by `index` (3c).
 
 ## File format
 
@@ -112,8 +113,6 @@ but size. SQLite is ruled out, as the writers run on different nodes.
 File names need a random part and must be created exclusively (`create_new`): process ids and
 start times can coincide on different nodes.
 
-Small results (levels, bound states, adiabats) can stay JSON lines, with the same layout and header.
-
 ### Prototype (`cc_dataset`)
 
 Measured with one row per point (`S`, `l`, momenta, one parameter), read with `pyarrow` 23, on btrfs;
@@ -143,23 +142,24 @@ Totals need only `l` and the threshold. Differential cross sections need channel
 
 ## Subtasks
 
-1. [x] `cc_dataset`: writer with one file per process and a header, on the Arrow stream. QOL-9 is fixed
-   for the scattering scans by 3b, for the others by 3c.
+1. [x] `cc_dataset`: writer with one file per process and a header, on the Arrow stream.
 2. [x] `coupled_chan`: channel table in `SMatrix`; one definition of partial elastic / inelastic /
    reactive probabilities; shared asymptotic matching (`coupled_chan::asymptotic`).
    States are told apart by threshold only (`AsymptoticChannel::state`), so different states of equal
    energy, such as `±m` in an electric field, count as one until 5.
 3. `cc_calculations`:
    - [x] 3a: the reactive calculation returns an `SMatrix` with `S_0` (`with_short_range`).
-   - [x] 3b: both scattering scans write a dataset (`DatasetCalc`, `ScatteringData`): `save_filepath` is a
+   - [x] 3b: both scattering scans write a dataset (`ScatteringData`): `save_filepath` is a
      directory, no `save_option`; failed points are rows with `error` and make the run return an error at
      its end; disk sync at most every 5 s.
-   - [ ] 3c: the other scans get the same layout and header, as JSON lines.
+   - [x] 3c: all scans share the layout, header and input (`DependenceCalcInput`, no `save_option`); all
+     results are `Record`s, written by `DependenceCalc`; a row of nulls for points without results.
 4. `cc_analysis`:
    - [x] 4a: `dataset.read_scattering` (joins parts, drops duplicates), `SMatrix` with scattering length and
      elastic / inelastic / reactive totals. Example data: `inputs/2li6/reactive_scattering.json5` (`r_min` = 6 bohr: singlet open, triplet closed).
    - [ ] 4b: `σ`, `K` with `g`, sum over `M`, thermal average. Test: constant `K(E)` gives `K(T) = K`.
-   - [ ] 4c: reader of the JSON-lines output of 3c (after 3c).
+   - [ ] 4c: reader of the other scans (after 3c); joining, names and duplicates shared with `read_scattering`.
+     Several rows per point for bound states: a duplicate is the whole point, not a row.
 5. [ ] Named channels with fixed phases (RM-6, CC-5); labels in the channel table.
 6. [ ] `cc_analysis`: differential cross sections. Test: their integral gives `σ`.
 7. [ ] Optional: skip points already done; merge a dataset into one Parquet file.
@@ -170,7 +170,7 @@ Totals need only `l` and the threshold. Differential cross sections need channel
 
 Format (1–3) before named channels (5):
 
-- QOL-9 loses results of cluster runs now; the fix does not depend on channel names.
+- Several processes appending to one file lose results of cluster runs; the fix does not depend on channel names.
 - 1–3 are well defined, while naming eigenstates of coupled monomer Hamiltonians is still open in
   RM-6.
 - Names fit in later without breaking files: `m_l` and the state label are nullable columns, and the

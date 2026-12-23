@@ -22,7 +22,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - MATU-4 **cc_matrix_utils** — `diagonalize` panics on an empty matrix
 - QOL-1 **cc_qol_utils** — `HashVec::extend_sep` wrong start index
 - QOL-2 **cc_qol_utils** — `HashVec::from_hashmap` order is random per run (possible)
-- QOL-3 **cc_qol_utils** — `DataSaver` writer-thread failure gives opaque panic
 - CC-1 **coupled_chan** — size-0 coupling makes a 0×0 `W` (possible)
 - PROP-3 **cc_propagator** — constant-reference node count wrong for steps over `λ/2` (possible, unrealistic steps)
 - PROP-4 **cc_propagator** — multi Numerov LDLᵀ drops asymmetry of `R` (possible)
@@ -36,7 +35,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - CALC-15 **cc_calculations** — `refine_resonance` rejects broad resonances: fixed ±50·`err` window around the bound-state crossing
 - MATH-4 **cc_math_utils** — `brent_root_method` needs > 30 iterations on a kinked root function (possible)
 - CC-5 **coupled_chan** — sign and degenerate mixing of asymptotic eigenvectors not fixed: saved `S` unusable for differential cross sections
-- QOL-9 **cc_qol_utils** — several processes appending to one file corrupt `DataSaver` output
 
 ## Style / structure
 
@@ -52,8 +50,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - QOL-4 **cc_qol_utils** — legacy unused public items
 - QOL-5 **cc_qol_utils** — `HashVec` fields are `pub`
 - QOL-6 **cc_qol_utils** — `HashVec` impl bounds too strict, double `into_iter`
-- QOL-7 **cc_qol_utils** — `DataSaver` small style issues
-- QOL-8 **cc_qol_utils** — `DatFormat` impls duplicate a loop
 - SPIN-1 **spin_algebra** — `From<Spin> for Angular` panics
 - CC-4 **coupled_chan** — `transform` duplicates `hilbert_space`
 - ATOM-3 **atomic_systems** — `LenardJones` misspelling
