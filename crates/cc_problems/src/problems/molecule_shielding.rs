@@ -1,6 +1,7 @@
 //! `molecule shielding`: two identical polar molecules in a static electric field, coupled by
 //! the dipole–dipole interaction of their dipole moments along the molecular axes (Mukherjee,
-//! Frye, Hutson, Phys. Rev. Research 5, 023102 (2023)).
+//! Frye, Le Sueur, Tarbutt, Hutson, Phys. Rev. Research 5, 033097 (2023),
+//! <https://doi.org/10.1103/PhysRevResearch.5.033097>).
 //!
 //! Each molecule is a rigid rotor with rotational constant `B` and dipole moment `μ` in the field
 //! `F` along `z`, with the Hamiltonian `B n² − μ F cos θ`. Its rotational states `n ≤ n_max` are

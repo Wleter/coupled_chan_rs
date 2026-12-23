@@ -326,18 +326,23 @@ fn test_replace() {
     assert!(names.iter().all(|x| !earlier.contains(x)));
 }
 
-/// The schema in `example_inputs`, used by editors, is that of the problem.
+/// The schemas in `example_inputs`, used by editors, are those of the problems.
 #[test]
-fn test_example_schema() {
-    let dir = empty_dir("schema");
-    run(&dir, &["scheme", "-p", "diatom in B field", "-s", "schema.json"]);
-
+fn test_example_schemas() {
+    let dir = empty_dir("schemas");
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../example_inputs/schemes");
     let read = |path: PathBuf| -> Value { serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap() };
 
-    assert_eq!(
-        read(dir.join("schema.json")),
-        read(examples.join("diatom_in_b_field_scheme.json")),
-        "regenerate it with the `scheme` command"
-    );
+    for (problem, file) in [
+        ("diatom in B field", "diatom_in_b_field_scheme.json"),
+        ("molecule shielding", "molecule_shielding_scheme.json"),
+    ] {
+        run(&dir, &["scheme", "-p", problem, "-s", file]);
+
+        assert_eq!(
+            read(dir.join(file)),
+            read(examples.join(file)),
+            "{file}: regenerate it with the `scheme` command"
+        );
+    }
 }

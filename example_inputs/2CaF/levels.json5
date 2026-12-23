@@ -1,0 +1,26 @@
+// Thresholds of all projections. They do not depend on the partial wave, so l = 0 is enough.
+{
+  $schema: "../schemes/molecule_shielding_scheme.json",
+  defaults: "CaF_no_spins.json5",
+  calculation: "levels scan",
+  basis_recipe: {
+    n_tilde_max_q: null,
+    l: {
+      l_max_projections: 0
+    },
+    projection: null
+  },
+  calculation_parameters: {
+    grid: {
+      type: "linear",
+      start: {
+        electric_field: [0, "kV/cm"]
+      },
+      end: {
+        electric_field: [50, "kV/cm"]
+      },
+      n: 2001
+    },
+    save_filepath: "./example_analysis/outputs/caf_2/levels",
+  }
+}

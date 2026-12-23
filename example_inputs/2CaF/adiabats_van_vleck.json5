@@ -1,0 +1,9 @@
+// Adiabats of the basis of the scattering calculation: channels ñ <= 2, Van Vleck transformation for ñ <= 5.
+{
+  $schema: "../schemes/molecule_shielding_scheme.json",
+  defaults: ["CaF_no_spins.json5", "adiabats.json5"],
+  calculation: "adiabats scan",
+  calculation_parameters: {
+    save_filepath: "./example_analysis/outputs/caf_2/adiabats_van_vleck",
+  }
+}

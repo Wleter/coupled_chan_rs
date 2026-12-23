@@ -1,0 +1,1884 @@
+{
+  "$defs": {
+    "Analytic": {
+      "additionalProperties": false,
+      "description": "Analytic interaction component containing\nthe product of power law interactions and exponential interactions",
+      "properties": {
+        "exp_law": {
+          "description": "exponential interactions components",
+          "items": {
+            "$ref": "#/$defs/Exp"
+          },
+          "type": "array"
+        },
+        "power_law": {
+          "description": "power law interactions components",
+          "items": {
+            "$ref": "#/$defs/C_N"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "BoundSearchMethod": {
+      "description": "The search method, see [`SearchMethod`]; `Brent` holds the iteration limit.",
+      "oneOf": [
+        {
+          "enum": [
+            "Bisection"
+          ],
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Brent": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "Brent"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BoundStateCalcInput": {
+      "additionalProperties": false,
+      "description": "The input of a bound-state calculation.",
+      "properties": {
+        "boundaries": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "$ref": "#/$defs/Boundary"
+            },
+            {
+              "$ref": "#/$defs/Boundary"
+            }
+          ],
+          "type": "array"
+        },
+        "dependant": {
+          "$ref": "#/$defs/RegionParams"
+        },
+        "energy": {
+          "$ref": "#/$defs/Scalar%3CEnergy%3E",
+          "default": [
+            0.0,
+            ""
+          ]
+        },
+        "entrance": {
+          "default": 0,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "get_occupations": {
+          "default": false,
+          "type": "boolean"
+        },
+        "get_wave_function": {
+          "default": false,
+          "type": "boolean"
+        },
+        "node_monotony": {
+          "$ref": "#/$defs/NodeMonotony"
+        },
+        "node_range": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NodeRangeTarget"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "propagator": {
+          "$ref": "#/$defs/CoupledChanPropagator",
+          "description": "Coupled channel propagator to use,\ninwards propagation can be overridden by\noptional `propagator_in` field."
+        },
+        "propagator_in": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CoupledChanPropagator"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional overwrite of coupled channel propagator for inwards propagation"
+        },
+        "r_match": {
+          "$ref": "#/$defs/Scalar%3CLength%3E"
+        },
+        "r_max": {
+          "$ref": "#/$defs/Scalar%3CLength%3E"
+        },
+        "r_min": {
+          "$ref": "#/$defs/Scalar%3CLength%3E"
+        },
+        "search_method": {
+          "$ref": "#/$defs/BoundSearchMethod"
+        }
+      },
+      "required": [
+        "dependant",
+        "r_min",
+        "r_match",
+        "r_max",
+        "propagator"
+      ],
+      "type": "object"
+    },
+    "Boundary": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "vanishing_wkb",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "derivative": {
+              "$ref": "#/$defs/Scalar%3C(Length)%5E(-3~12)%3E"
+            },
+            "type": {
+              "const": "set",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/Scalar%3C(Length)%5E(-1~12)%3E"
+            }
+          },
+          "required": [
+            "type",
+            "value",
+            "derivative"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "C_N": {
+      "additionalProperties": false,
+      "description": "Power law interaction of the form V(r) = d * (r_e / r)^n",
+      "properties": {
+        "d": {
+          "$ref": "#/$defs/Scalar%3CEnergy%3E"
+        },
+        "n": {
+          "format": "int8",
+          "maximum": 127,
+          "minimum": -128,
+          "type": "integer"
+        },
+        "r_e": {
+          "$ref": "#/$defs/Scalar%3CLength%3E"
+        }
+      },
+      "required": [
+        "d",
+        "n",
+        "r_e"
+      ],
+      "type": "object"
+    },
+    "ConstRefStep": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "dr": {
+              "$ref": "#/$defs/Scalar%3CLength%3E"
+            },
+            "type": {
+              "const": "fixed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "dr"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "dr_max": {
+              "$ref": "#/$defs/Scalar%3CLength%3E"
+            },
+            "dr_min": {
+              "$ref": "#/$defs/Scalar%3CLength%3E"
+            },
+            "type": {
+              "const": "local_wavelength",
+              "type": "string"
+            },
+            "wave_ratio": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "dr_min",
+            "dr_max",
+            "wave_ratio"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "after": {
+              "$ref": "#/$defs/ConstRefStep"
+            },
+            "before": {
+              "$ref": "#/$defs/ConstRefStep"
+            },
+            "transition_point": {
+              "$ref": "#/$defs/Scalar%3CLength%3E"
+            },
+            "type": {
+              "const": "transitioned",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "transition_point",
+            "before",
+            "after"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CoupledChanPropagator": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "step": {
+              "$ref": "#/$defs/ConstRefStep"
+            },
+            "type": {
+              "const": "johnson_log_deriv",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "step"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "step": {
+              "$ref": "#/$defs/ConstRefStep"
+            },
+            "type": {
+              "const": "manolopoulos_log_deriv",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "step"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "step": {
+              "$ref": "#/$defs/ConstRefStep"
+            },
+            "type": {
+              "const": "quasi_adiabatic_log_deriv",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "step"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "step": {
+              "$ref": "#/$defs/LinearRefStep"
+            },
+            "type": {
+              "const": "airy_log_deriv",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "step"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DependenceCalcInput<AdiabatsInput>": {
+      "additionalProperties": false,
+      "properties": {
+        "distance": {
+          "$ref": "#/$defs/Scalar%3CLength%3E",
+          "default": [
+            0.0,
+            ""
+          ]
+        },
+        "entrance": {
+          "default": null,
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "grid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GridParams"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "parallelism": {
+          "$ref": "#/$defs/Parallelism"
+        },
+        "save_filepath": {
+          "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "save_filepath"
+      ],
+      "type": "object"
+    },
+    "DependenceCalcInput<BoundStateCalcInput>": {
+      "additionalProperties": false,
+      "description": "The input of a bound-state calculation.",
+      "properties": {
+        "boundaries": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "$ref": "#/$defs/Boundary"
+            },
+            {
+              "$ref": "#/$defs/Boundary"
+            }
+          ],
+          "type": "array"
+        },
+        "dependant": {
+          "$ref": "#/$defs/RegionParams"
+        },
+        "energy": {
+          "$ref": "#/$defs/Scalar%3CEnergy%3E",
+          "default": [
+            0.0,
+            ""
+          ]
+        },
+        "entrance": {
+          "default": 0,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "get_occupations": {
+          "default": false,
+          "type": "boolean"
+        },
+        "get_wave_function": {
+          "default": false,
+          "type": "boolean"
+        },
+        "grid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GridParams"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "node_monotony": {
+          "$ref": "#/$defs/NodeMonotony"
+        },
+        "node_range": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NodeRangeTarget"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "parallelism": {
+          "$ref": "#/$defs/Parallelism"
+        },
+        "propagator": {
+          "$ref": "#/$defs/CoupledChanPropagator",
+          "description": "Coupled channel propagator to use,\ninwards propagation can be overridden by\noptional `propagator_in` field."
+        },
+        "propagator_in": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CoupledChanPropagator"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional overwrite of coupled channel propagator for inwards propagation"
+        },
+        "r_match": {
+          "$ref": "#/$defs/Scalar%3CLength%3E"
+        },
+        "r_max": {
+          "$ref": "#/$defs/Scalar%3CLength%3E"
+        },
+        "r_min": {
+          "$ref": "#/$defs/Scalar%3CLength%3E"
+        },
+        "save_filepath": {
+          "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
+          "type": "string"
+        },
+        "search_method": {
+          "$ref": "#/$defs/BoundSearchMethod"
+        }
+      },
+      "required": [
+        "save_filepath",
+        "dependant",
+        "r_min",
+        "r_match",
+        "r_max",
+        "propagator"
+      ],
+      "type": "object"
+    },
+    "DependenceCalcInput<HamiltonianTermsInput>": {
+      "additionalProperties": false,
+      "properties": {
+        "distance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Scalar%3CLength%3E"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "grid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GridParams"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "parallelism": {
+          "$ref": "#/$defs/Parallelism"
+        },
+        "save_filepath": {
+          "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
+          "type": "string"
+        },
+        "term_name": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "save_filepath"
+      ],
+      "type": "object"
+    },
+    "DependenceCalcInput<ReactiveScatteringCalcInput>": {
+      "additionalProperties": false,
+      "properties": {
+        "energy": {
+          "$ref": "#/$defs/Scalar%3CEnergy%3E"
+        },
+        "entrance": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "grid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GridParams"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "long_range_propagator": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CoupledChanPropagator"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "parallelism": {
+          "$ref": "#/$defs/Parallelism"
+        },
+        "propagator": {
+          "$ref": "#/$defs/CoupledChanPropagator"
+        },
+        "r_max": {
+          "$ref": "#/$defs/Scalar%3CLength%3E"
+        },
+        "r_min": {
+          "$ref": "#/$defs/Scalar%3CLength%3E"
+        },
+        "save_filepath": {
+          "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
+          "type": "string"
+        },
+        "segment_change": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Scalar%3CLength%3E"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "save_filepath",
+        "entrance",
+        "energy",
+        "r_min",
+        "r_max",
+        "propagator"
+      ],
+      "type": "object"
+    },
+    "DependenceCalcInput<ResonancesInput>": {
+      "additionalProperties": false,
+      "properties": {
+        "bound_input": {
+          "$ref": "#/$defs/BoundStateCalcInput"
+        },
+        "eps": {
+          "default": 0.0001,
+          "description": "resolution of eps * bound_input.p_err",
+          "format": "double",
+          "type": "number"
+        },
+        "grid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GridParams"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max_iter": {
+          "default": 20,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "parallelism": {
+          "$ref": "#/$defs/Parallelism"
+        },
+        "save_filepath": {
+          "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
+          "type": "string"
+        },
+        "scattering_input": {
+          "$ref": "#/$defs/ScatteringCalcInput"
+        },
+        "t_max": {
+          "default": 1.0,
+          "format": "double",
+          "type": "number"
+        },
+        "t_min": {
+          "default": 0.1,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "save_filepath",
+        "scattering_input",
+        "bound_input"
+      ],
+      "type": "object"
+    },
+    "DependenceCalcInput<ScatteringCalcInput>": {
+      "additionalProperties": false,
+      "properties": {
+        "boundary": {
+          "$ref": "#/$defs/Boundary"
+        },
+        "energy": {
+          "$ref": "#/$defs/Scalar%3CEnergy%3E"
+        },
+        "entrance": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "grid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GridParams"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "long_range_propagator": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CoupledChanPropagator"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "parallelism": {
+          "$ref": "#/$defs/Parallelism"
+        },
+        "propagator": {
+          "$ref": "#/$defs/CoupledChanPropagator"
+        },
+        "r_max": {
+          "$ref": "#/$defs/Scalar%3CLength%3E"
+        },
+        "r_min": {
+          "$ref": "#/$defs/Scalar%3CLength%3E"
+        },
+        "save_filepath": {
+          "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
+          "type": "string"
+        },
+        "segment_change": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Scalar%3CLength%3E"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "save_filepath",
+        "entrance",
+        "energy",
+        "r_min",
+        "r_max",
+        "propagator"
+      ],
+      "type": "object"
+    },
+    "DependenceCalcInput<null>": {
+      "additionalProperties": false,
+      "properties": {
+        "grid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GridParams"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "parallelism": {
+          "$ref": "#/$defs/Parallelism"
+        },
+        "save_filepath": {
+          "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "save_filepath"
+      ],
+      "type": "object"
+    },
+    "Exp": {
+      "additionalProperties": false,
+      "description": "Exponential interaction of the form V(r) = d * e^(-exponent * (r - r_offset))",
+      "properties": {
+        "d": {
+          "$ref": "#/$defs/Scalar%3CEnergy%3E"
+        },
+        "exponent": {
+          "$ref": "#/$defs/Scalar%3CLength%5E-1%3E"
+        },
+        "r_offset": {
+          "$ref": "#/$defs/Scalar%3CLength%3E"
+        }
+      },
+      "required": [
+        "d",
+        "exponent",
+        "r_offset"
+      ],
+      "type": "object"
+    },
+    "GridParams": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "components": {
+              "items": {
+                "$ref": "#/$defs/GridParams"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "cartesian",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "components"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "components": {
+              "items": {
+                "$ref": "#/$defs/GridParams"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "line",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "components"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "end": {
+              "$ref": "#/$defs/NamedValue"
+            },
+            "n": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "start": {
+              "$ref": "#/$defs/NamedValue"
+            },
+            "type": {
+              "const": "linear",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "start",
+            "end",
+            "n"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "end": {
+              "$ref": "#/$defs/NamedValue"
+            },
+            "n": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "start": {
+              "$ref": "#/$defs/NamedValue"
+            },
+            "type": {
+              "const": "log",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "start",
+            "end",
+            "n"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "const": "points",
+              "type": "string"
+            },
+            "values": {
+              "items": true,
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "values"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "components": {
+              "items": {
+                "$ref": "#/$defs/GridParams"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "sum",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "components"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "HalfI32Scheme": {
+      "format": "double",
+      "multipleOf": 0.5,
+      "type": "number"
+    },
+    "HalfU32Scheme": {
+      "format": "double",
+      "minimum": 0,
+      "multipleOf": 0.5,
+      "type": "number"
+    },
+    "Interactions": {
+      "oneOf": [
+        {
+          "enum": [
+            "null"
+          ],
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "lenard_jones": {
+              "$ref": "#/$defs/LenardJones"
+            }
+          },
+          "required": [
+            "lenard_jones"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "analytic": {
+              "$ref": "#/$defs/Analytic"
+            }
+          },
+          "required": [
+            "analytic"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "morse_long_range": {
+              "$ref": "#/$defs/MorseLongRange"
+            }
+          },
+          "required": [
+            "morse_long_range"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "spline": {
+              "$ref": "#/$defs/Spline"
+            }
+          },
+          "required": [
+            "spline"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "transition": {
+              "additionalProperties": false,
+              "properties": {
+                "far": {
+                  "$ref": "#/$defs/Interactions"
+                },
+                "near": {
+                  "$ref": "#/$defs/Interactions"
+                },
+                "r_end_switch": {
+                  "$ref": "#/$defs/Scalar%3CLength%3E"
+                },
+                "r_start_switch": {
+                  "$ref": "#/$defs/Scalar%3CLength%3E"
+                },
+                "switching": {
+                  "$ref": "#/$defs/SwitchingRegion"
+                }
+              },
+              "required": [
+                "near",
+                "far",
+                "r_start_switch",
+                "r_end_switch",
+                "switching"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "transition"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "composite": {
+              "items": {
+                "$ref": "#/$defs/Interactions"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "composite"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "LenardJones": {
+      "additionalProperties": false,
+      "description": "Lenard-Jones interaction V(r) = d_e ((r_e/r)^12 - 2 (r_e/r)^6)",
+      "properties": {
+        "d_e": {
+          "$ref": "#/$defs/Scalar%3CEnergy%3E",
+          "description": "well depth value"
+        },
+        "r_e": {
+          "$ref": "#/$defs/Scalar%3CLength%3E",
+          "description": "well equilibrium position"
+        }
+      },
+      "required": [
+        "d_e",
+        "r_e"
+      ],
+      "type": "object"
+    },
+    "LinearRefStep": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "dr": {
+              "$ref": "#/$defs/Scalar%3CLength%3E"
+            },
+            "type": {
+              "const": "fixed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "dr"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "damp_towards_origin": {
+              "default": true,
+              "description": "See `LinearRefStepStrat::ErrorEstimated`.",
+              "type": "boolean"
+            },
+            "dr_max": {
+              "$ref": "#/$defs/Scalar%3CLength%3E"
+            },
+            "dr_min": {
+              "$ref": "#/$defs/Scalar%3CLength%3E"
+            },
+            "tolerance": {
+              "default": 1e-6,
+              "description": "See `LinearRefStepStrat::ErrorEstimated`.",
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "error_estimated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "dr_min",
+            "dr_max"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "after": {
+              "$ref": "#/$defs/LinearRefStep"
+            },
+            "before": {
+              "$ref": "#/$defs/LinearRefStep"
+            },
+            "transition_point": {
+              "$ref": "#/$defs/Scalar%3CLength%3E"
+            },
+            "type": {
+              "const": "transitioned",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "transition_point",
+            "before",
+            "after"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MoleculeShieldingBasis": {
+      "additionalProperties": false,
+      "description": "The basis recipe: the molecule, its dressed states, the partial waves and the selected states.",
+      "properties": {
+        "i_a": {
+          "$ref": "#/$defs/HalfU32Scheme",
+          "description": "nuclear spin of the first atom"
+        },
+        "i_b": {
+          "$ref": "#/$defs/HalfU32Scheme",
+          "description": "nuclear spin of the second atom"
+        },
+        "l": {
+          "$ref": "#/$defs/OrbitalRecipe",
+          "description": "partial waves of the relative motion"
+        },
+        "l_parity": {
+          "$ref": "#/$defs/OrbitalParity",
+          "description": "parity of `l` of the selected states"
+        },
+        "n_max": {
+          "description": "largest rotational quantum number `n` of the field-free states the dressed states are made\nof",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "n_tilde_max_p": {
+          "default": null,
+          "description": "largest `ñ` of the dressed states of each molecule in the channels, all `ñ ≤ n_max` if\nabsent",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "n_tilde_max_q": {
+          "default": null,
+          "description": "largest `ñ` of the dressed states of each molecule in the excluded states that add the Van\nVleck term, no such term if absent; it has no states unless it exceeds `n_tilde_max_p`",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "name of the rotor",
+          "minLength": 1,
+          "type": "string"
+        },
+        "projection": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HalfI32Scheme"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "total projection of the selected states, all if absent"
+        },
+        "s": {
+          "$ref": "#/$defs/HalfU32Scheme",
+          "description": "spin of the rotor"
+        }
+      },
+      "required": [
+        "name",
+        "s",
+        "i_a",
+        "i_b",
+        "n_max",
+        "l"
+      ],
+      "type": "object"
+    },
+    "MoleculeShieldingParams": {
+      "additionalProperties": false,
+      "description": "The parameters of the Hamiltonian.",
+      "properties": {
+        "dipole": {
+          "$ref": "#/$defs/Scalar%3CElectricDipole%3E",
+          "description": "dipole moment `μ` of the molecule along its axis"
+        },
+        "electric_field": {
+          "$ref": "#/$defs/Scalar%3CElectricField%3E",
+          "default": [
+            0.0,
+            ""
+          ]
+        },
+        "long_range": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Interactions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "isotropic long-range interaction added to the dipole–dipole one, usually the dispersion\n`−C₆ / r⁶`"
+        },
+        "red_mass": {
+          "$ref": "#/$defs/Scalar%3CMass%3E"
+        },
+        "rot_const": {
+          "$ref": "#/$defs/Scalar%3CEnergy%3E",
+          "description": "rotational constant `B` of the molecule"
+        }
+      },
+      "required": [
+        "red_mass",
+        "rot_const",
+        "dipole"
+      ],
+      "type": "object"
+    },
+    "MorseLongRange": {
+      "additionalProperties": false,
+      "description": "Morse long-range potential form with\noptional short-range Douketis damping functions",
+      "properties": {
+        "betas": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "d0": {
+          "$ref": "#/$defs/Scalar%3CEnergy%3E"
+        },
+        "p": {
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "q": {
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "r_e": {
+          "$ref": "#/$defs/Scalar%3CLength%3E"
+        },
+        "r_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Scalar%3CLength%3E"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rho": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Scalar%3CLength%5E-1%3E"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tail": {
+          "items": {
+            "$ref": "#/$defs/C_N"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "d0",
+        "r_e",
+        "tail",
+        "betas"
+      ],
+      "type": "object"
+    },
+    "NamedValue": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "NodeMonotony": {
+      "description": "The order of the located states, see [`StateOrder`].",
+      "enum": [
+        "Decreasing",
+        "Increasing"
+      ],
+      "type": "string"
+    },
+    "NodeRangeTarget": {
+      "description": "The node counts searched for, see [`NodeRange`].",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Range": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "Range"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "BottomRange": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "BottomRange"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "TopRange": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "TopRange"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "OrbitalParity": {
+      "description": "Options of orbital parity (-1)^l",
+      "enum": [
+        "all",
+        "even",
+        "odd"
+      ],
+      "type": "string"
+    },
+    "OrbitalRecipe": {
+      "description": "Recipe of orbital angular momentum l of a system",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Single l is inserted into the basis\nas |l 0>",
+          "properties": {
+            "single": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "single"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "l = 0..=l_max is inserted into the basis\nas |l 0>",
+          "properties": {
+            "l_max": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "l_max"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "l = 0..=l_max, m = -l..=l is inserted into the basis\nas |l m>",
+          "properties": {
+            "l_max_projections": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "l_max_projections"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Parallelism": {
+      "oneOf": [
+        {
+          "enum": [
+            "seq"
+          ],
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "rayon": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rayon"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RegionParams": {
+      "additionalProperties": false,
+      "properties": {
+        "err": {
+          "$ref": "#/$defs/NamedValue"
+        },
+        "max": {
+          "$ref": "#/$defs/NamedValue"
+        },
+        "min": {
+          "$ref": "#/$defs/NamedValue"
+        }
+      },
+      "required": [
+        "min",
+        "max",
+        "err"
+      ],
+      "type": "object"
+    },
+    "Scalar<(Length)^(-1/2)>": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "type": "array"
+    },
+    "Scalar<(Length)^(-3/2)>": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "type": "array"
+    },
+    "Scalar<ElectricDipole>": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "enum": [
+            "D",
+            "Debye"
+          ],
+          "type": "string"
+        }
+      ],
+      "type": "array"
+    },
+    "Scalar<ElectricField>": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "enum": [
+            "V/m",
+            "V/cm",
+            "kV/cm"
+          ],
+          "type": "string"
+        }
+      ],
+      "type": "array"
+    },
+    "Scalar<Energy>": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "enum": [
+            "au",
+            "Hartree",
+            "Kelvin",
+            "eV",
+            "cm_inv",
+            "Hz",
+            "kHz",
+            "MHz",
+            "GHz",
+            "THz"
+          ],
+          "type": "string"
+        }
+      ],
+      "type": "array"
+    },
+    "Scalar<Length>": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "enum": [
+            "nm",
+            "pm",
+            "bohr",
+            "Angstrom"
+          ],
+          "type": "string"
+        }
+      ],
+      "type": "array"
+    },
+    "Scalar<Length^-1>": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "type": "array"
+    },
+    "Scalar<Mass>": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "enum": [
+            "m_e",
+            "u"
+          ],
+          "type": "string"
+        }
+      ],
+      "type": "array"
+    },
+    "ScatteringCalcInput": {
+      "additionalProperties": false,
+      "properties": {
+        "boundary": {
+          "$ref": "#/$defs/Boundary"
+        },
+        "energy": {
+          "$ref": "#/$defs/Scalar%3CEnergy%3E"
+        },
+        "entrance": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "long_range_propagator": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CoupledChanPropagator"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "propagator": {
+          "$ref": "#/$defs/CoupledChanPropagator"
+        },
+        "r_max": {
+          "$ref": "#/$defs/Scalar%3CLength%3E"
+        },
+        "r_min": {
+          "$ref": "#/$defs/Scalar%3CLength%3E"
+        },
+        "segment_change": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Scalar%3CLength%3E"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "entrance",
+        "energy",
+        "r_min",
+        "r_max",
+        "propagator"
+      ],
+      "type": "object"
+    },
+    "Spline": {
+      "additionalProperties": false,
+      "description": "Spline interpolated data-points",
+      "properties": {
+        "k": {
+          "default": null,
+          "description": "degree of the spline interpolation, default = 3",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "path to the data-points, containing json file\nwith distance_units, value_units,\ndistances, values",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "SwitchingRegion": {
+      "description": "Switching function to use between short-range and long-range regions",
+      "enum": [
+        "sin_transition"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": true,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "calculation": {
+            "const": "adiabats scan"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "calculation_parameters": {
+            "$ref": "#/$defs/DependenceCalcInput%3CAdiabatsInput%3E"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "calculation": {
+            "const": "bound states scan"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "calculation_parameters": {
+            "$ref": "#/$defs/DependenceCalcInput%3CBoundStateCalcInput%3E"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "calculation": {
+            "const": "hamiltonian terms"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "calculation_parameters": {
+            "$ref": "#/$defs/DependenceCalcInput%3CHamiltonianTermsInput%3E"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "calculation": {
+            "const": "levels scan"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "calculation_parameters": {
+            "$ref": "#/$defs/DependenceCalcInput%3Cnull%3E"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "calculation": {
+            "const": "reactive scattering scan"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "calculation_parameters": {
+            "$ref": "#/$defs/DependenceCalcInput%3CReactiveScatteringCalcInput%3E"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "calculation": {
+            "const": "resonances scan"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "calculation_parameters": {
+            "$ref": "#/$defs/DependenceCalcInput%3CResonancesInput%3E"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "calculation": {
+            "const": "scattering scan"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "calculation_parameters": {
+            "$ref": "#/$defs/DependenceCalcInput%3CScatteringCalcInput%3E"
+          }
+        }
+      }
+    }
+  ],
+  "description": "Two identical polar molecules in a static electric field",
+  "properties": {
+    "basis_recipe": {
+      "$ref": "#/$defs/MoleculeShieldingBasis"
+    },
+    "calculation": {
+      "enum": [
+        "adiabats scan",
+        "bound states scan",
+        "hamiltonian terms",
+        "levels scan",
+        "reactive scattering scan",
+        "resonances scan",
+        "scattering scan"
+      ],
+      "type": "string"
+    },
+    "calculation_parameters": {
+      "type": "object"
+    },
+    "parameters": {
+      "$ref": "#/$defs/MoleculeShieldingParams"
+    },
+    "problem_name": {
+      "const": "molecule shielding",
+      "description": "Two identical polar molecules in a static electric field"
+    }
+  },
+  "required": [
+    "problem_name",
+    "basis_recipe",
+    "parameters",
+    "calculation",
+    "calculation_parameters"
+  ],
+  "title": "molecule shielding",
+  "type": "object"
+}

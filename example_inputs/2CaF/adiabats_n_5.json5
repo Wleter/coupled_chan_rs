@@ -1,0 +1,14 @@
+// Adiabats with all dressed states ñ <= 5 as channels.
+{
+  $schema: "../schemes/molecule_shielding_scheme.json",
+  defaults: ["CaF_no_spins.json5", "adiabats.json5"],
+  calculation: "adiabats scan",
+  basis_recipe: {
+    n_max: 5,
+    n_tilde_max_p: null,
+    n_tilde_max_q: null
+  },
+  calculation_parameters: {
+    save_filepath: "./example_analysis/outputs/caf_2/adiabats_n_5",
+  }
+}

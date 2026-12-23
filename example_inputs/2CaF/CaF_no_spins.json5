@@ -1,0 +1,35 @@
+// Two CaF molecules in a static electric field, without spins, in the states of the total projection 0
+// with partial waves l = 0, 2, 4, 6.
+{
+  $schema: "../schemes/molecule_shielding_scheme.json",
+  problem_name: "molecule shielding",
+  basis_recipe: {
+    name: "^40Ca^19F",
+    s: 0,
+    i_a: 0,
+    i_b: 0,
+
+    // channels: dressed states up to n_tilde_max_p, those up to n_tilde_max_q by the Van Vleck transformation
+    n_max: 5,
+    n_tilde_max_p: 2,
+    n_tilde_max_q: 5,
+
+    l: {
+      l_max_projections: 6
+    },
+    l_parity: "even",
+    projection: 0
+  },
+  parameters: {
+    dipole: [3.07, "D"],
+    rot_const: [10.267, "GHz"],
+    red_mass: [29.480497, "u"],
+    long_range: {
+      analytic: {
+        power_law: [
+          { n: 6, d: [-2300, "Hartree"], r_e: [1, "bohr"] },
+        ]
+      }
+    }
+  }
+}

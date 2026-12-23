@@ -1,0 +1,21 @@
+// Part shared by the inputs of adiabats. Entrance 4: both molecules in the dressed state (ñ, m) = (1, 0).
+{
+  $schema: "../schemes/molecule_shielding_scheme.json",
+  calculation: "adiabats scan",
+  parameters: {
+    electric_field: [24.5, "kV/cm"]
+  },
+  calculation_parameters: {
+    entrance: 4,
+    grid: {
+      type: "log",
+      start: {
+        distance: [50, "bohr"]
+      },
+      end: {
+        distance: [500, "bohr"]
+      },
+      n: 501
+    }
+  }
+}

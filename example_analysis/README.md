@@ -7,6 +7,7 @@ tracked by git.
 | Script | Inputs | Content |
 |--------|--------|---------|
 | `li2.py` | `example_inputs/2li6` | ⁶Li₂ in a magnetic field: scattering length with and without a reaction, Feshbach resonances, levels, bound states |
+| `caf_2.py` | `example_inputs/2CaF` | Shielding of CaF collisions in a static electric field: levels, adiabats, elastic, inelastic and reactive rate constants |
 
 ## Python environment
 
@@ -17,17 +18,28 @@ Install the analysis package, from the root of the repository:
 
 ## Calculating the outputs
 
-Run the inputs from the root of the repository (here in bash, about 80 s on 12 threads), as the paths in
-`save_filepath` are relative to the working directory:
+Run the inputs from the root of the repository, as the paths in `save_filepath` are relative to the working directory.
+The commands are for bash, the times for 12 threads.
+
+`li2.py`, about 80 s:
 
     for name in scattering reactive_scattering resonances levels bounds fields; do
         cargo run --release -p coupled_chan_cli -- problem -i example_inputs/2li6/$name.json5
     done
 
-Each calculation writes the dataset `outputs/li2/<name>`. Running it again adds a file to the dataset, which is useful to
-add points; of points calculated several times, the reader keeps the newest. After changing anything but the grid, add
-`--replace` to the command, which removes the files of earlier runs once the new one has succeeded. Otherwise the points
-of both versions are read.
+`caf_2.py`, a few seconds without the last two, `adiabats_n_5` about 5 min and `reactive_scattering` over 2 h:
+
+    for name in levels adiabats_n_3 adiabats_van_vleck adiabats_n_5 reactive_scattering; do
+        cargo run --release -p coupled_chan_cli -- problem -i example_inputs/2CaF/$name.json5
+    done
+
+A calculation can be stopped: the points calculated so far are read, with a warning. For fewer points, lower `n` in the
+grid of the input; in `reactive_scattering` the numbers of points with each entrance channel have to be changed too.
+
+Each calculation writes the dataset `outputs/<script>/<name>`. Running it again adds a file to the dataset, which is
+useful to add points; of points calculated several times, the reader keeps the newest. After changing anything but the
+grid, add `--replace` to the command, which removes the files of earlier runs once the new one has succeeded. Otherwise
+the points of both versions are read.
 
 ## Running the analysis
 
@@ -36,3 +48,4 @@ only check that it runs, without showing the figures:
 
     cd example_analysis
     MPLBACKEND=agg ../.venv/bin/python li2.py
+    MPLBACKEND=agg ../.venv/bin/python caf_2.py
