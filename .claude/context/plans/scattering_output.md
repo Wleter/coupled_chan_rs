@@ -62,9 +62,9 @@ monomer state (every `l`, `m_l`):
 A dataset is a directory; every process creates its own file in it and never opens another's:
 
     shielding/
-      20261223-101500-w0-7f3a.arrows
-      20261223-101500-w1-c21e.arrows
-      20261224-090000-w0-05bd.arrows     # denser points, added later
+      20261223-101500-7f3a….arrows
+      20261223-101500-c21e….arrows
+      20261224-090000-05bd….arrows     # denser points, added later
 
 This makes the number of writers irrelevant for any format, needs no locks (so it works on
 network file systems of clusters), and a crash damages at most the end of one file. Each file has

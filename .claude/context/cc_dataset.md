@@ -12,7 +12,7 @@ External: `arrow-array`, `arrow-schema` (both re-exported), `arrow-buffer`, `arr
 
 ### `src/part.rs`
 - `create_part(dir, columns, header) -> Result<PartWriter<SyncedFile>>` — new file
-  `<unix seconds>-<random hex>.arrows` with `create_new`; random number from `RandomState`.
+  `<yyyymmdd>-<hhmmss>-<random hex>.arrows` (UTC) with `create_new`; random number from `RandomState`.
 - `list_parts(dir) -> io::Result<Vec<PathBuf>>` — paths of the `.arrows` files, none if `dir` does not exist.
 - `PartWriter<W: Write>` — `new` (writes schema and header, adds `format_version`),
   `write(&RecordBatch)` (checks columns, flushes every call), `finish() -> W` (end mark).
