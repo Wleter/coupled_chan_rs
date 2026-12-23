@@ -166,7 +166,7 @@ impl SMatrixData {
 
         Self {
             s_matrix_vec: vec,
-            momenta: s_matrix.momenta().to_vec(),
+            momenta: s_matrix.momenta(),
             entrance_nr: s_matrix.entrance_number(),
             s_length: s_matrix.scattering_length(),
         }

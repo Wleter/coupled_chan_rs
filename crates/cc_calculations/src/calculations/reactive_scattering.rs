@@ -223,7 +223,7 @@ impl<I> SingleCalc<I> for ReactiveScatteringCalc {
             .collect();
 
         let entrance_red = channels.open_entrance();
-        let momenta_red = channels.open_momenta();
+        let momenta_red: Vec<f64> = channels.open_channels().iter().map(|x| x.momentum).collect();
         let momentum_entrance = momenta_red[entrance_red];
 
         let s_entrance = red_s_n_matrix[(entrance_red, entrance_red)];

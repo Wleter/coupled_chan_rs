@@ -22,6 +22,11 @@ use crate::coupling::Asymptote;
 /// A channel of the asymptotic eigenbasis at the energy of a collision.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AsymptoticChannel {
+    /// Position among all channels, open and closed.
+    pub index: usize,
+    /// Number of the state of the separated particles, counted from the lowest threshold: channels
+    /// have the same state if their thresholds are equal, see [`AsymptoticChannels`].
+    pub state: usize,
     /// Partial wave.
     pub l: u32,
     /// Energy of the channel at infinite distance.
@@ -97,6 +102,11 @@ impl AsymptoticChannel {
 ///
 /// S matrices contain the open channels only, in the same order. The *open index* of a channel is
 /// its position there.
+///
+/// Channels of one state of the separated particles, with different partial waves or projections,
+/// have equal thresholds, up to the rounding of their diagonalisation. Thresholds that differ by at
+/// most `1e-12` of the largest absolute one are therefore taken as the same state. This cannot tell
+/// apart different states of equal energy, such as states `±m` in an electric field.
 #[derive(Clone, Debug)]
 pub struct AsymptoticChannels {
     channels: Vec<AsymptoticChannel>,
@@ -112,7 +122,11 @@ impl AsymptoticChannels {
 
         let channels: Vec<_> = (levels.l.iter())
             .zip(&levels.asymptote)
-            .map(|(&l, &threshold)| AsymptoticChannel {
+            .zip(states(&levels.asymptote))
+            .enumerate()
+            .map(|(index, ((&l, &threshold), state))| AsymptoticChannel {
+                index,
+                state,
                 l,
                 threshold,
                 momentum: (2.0 * mass * (asymptote.energy - threshold).abs()).sqrt(),
@@ -132,9 +146,9 @@ impl AsymptoticChannels {
         &self.open
     }
 
-    /// Returns the wave numbers of the open channels.
-    pub fn open_momenta(&self) -> Vec<f64> {
-        self.open.iter().map(|&i| self.channels[i].momentum).collect()
+    /// Returns the open channels.
+    pub fn open_channels(&self) -> Vec<AsymptoticChannel> {
+        self.open.iter().map(|&i| self.channels[i]).collect()
     }
 
     /// Returns the open index of the entrance channel.
@@ -152,10 +166,60 @@ impl AsymptoticChannels {
     }
 }
 
+/// Returns the number of the state of each channel with the given `thresholds`, see
+/// [`AsymptoticChannels`].
+fn states(thresholds: &[f64]) -> Vec<usize> {
+    let tolerance = 1e-12 * thresholds.iter().fold(0.0, |max: f64, x| max.max(x.abs()));
+
+    let mut order: Vec<_> = (0..thresholds.len()).collect();
+    order.sort_by(|&i, &j| thresholds[i].total_cmp(&thresholds[j]));
+
+    let mut states = vec![0; thresholds.len()];
+    for pair in order.windows(2) {
+        let is_next = thresholds[pair[1]] - thresholds[pair[0]] > tolerance;
+        states[pair[1]] = states[pair[0]] + usize::from(is_next);
+    }
+
+    states
+}
+
 impl Deref for AsymptoticChannels {
     type Target = [AsymptoticChannel];
 
     fn deref(&self) -> &Self::Target {
         &self.channels
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::coupling::{
+        CollisionParams,
+        Levels,
+    };
+
+    #[test]
+    fn test_channels() {
+        // two states of two partial waves each, whose thresholds differ by rounding, and a state
+        // above the second one by more than that
+        let levels = Levels {
+            l: vec![0, 0, 0, 2, 2],
+            asymptote: vec![-3.0, 0.3, 0.3 + 1e-10, -3.0 - 1e-15, 0.1 + 0.2],
+        };
+        let asymptote = Asymptote::new_diagonal(levels, CollisionParams::new(2.0, 0.25, 3));
+        let channels = AsymptoticChannels::new(&asymptote);
+
+        assert_eq!(channels.iter().map(|x| x.index).collect::<Vec<_>>(), [0, 1, 2, 3, 4]);
+        assert_eq!(channels.iter().map(|x| x.state).collect::<Vec<_>>(), [0, 1, 2, 0, 1]);
+        assert_eq!(channels.iter().map(|x| x.l).collect::<Vec<_>>(), [0, 0, 0, 2, 2]);
+
+        assert_eq!(channels.open(), [0, 3]);
+        assert_eq!(channels.open_channels(), [channels[0], channels[3]]);
+        assert_eq!(channels.open_entrance(), 1);
+
+        let mat = Mat::from_fn(5, 5, |i, j| 10 * i + j);
+        let block = channels.open_block(mat.as_ref());
+        assert_eq!(block, Mat::from_fn(2, 2, |i, j| [[0, 3], [30, 33]][i][j]));
     }
 }

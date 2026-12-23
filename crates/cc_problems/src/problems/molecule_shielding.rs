@@ -436,11 +436,15 @@ impl Problem for MoleculeShieldingProblem {
 
 #[cfg(test)]
 mod tests {
-    use cc_calculations::AdiabatsCalc;
     use cc_calculations::calculations::adiabats::AdiabatsInput;
     use cc_calculations::dependence::SingleCalc;
     use cc_calculations::modifier::ModifierLookup;
+    use cc_calculations::{
+        AdiabatsCalc,
+        collision_w_matrix,
+    };
     use cc_math_utils::assert_approx_eq;
+    use coupled_chan::asymptotic::AsymptoticChannels;
     use hilbert_space::faer::Side;
     use serde_json::json;
 
@@ -546,6 +550,30 @@ mod tests {
         assert!(between_parities.norm_max() == 0.0);
         assert!((masking.as_ref() - masking.transpose()).norm_max() < 1e-15);
         assert!(masking.norm_max() > 0.1);
+    }
+
+    #[test]
+    fn test_asymptotic_states() {
+        let (basis, params) = inputs(None);
+        let mut system = MoleculeShieldingProblem::system(basis, params.clone());
+
+        for entrance in 0..system.channels().size() {
+            let w_matrix = collision_w_matrix(&mut system, 1e-12, entrance);
+            let channels = AsymptoticChannels::new(w_matrix.asymptote());
+            let entrance = channels[entrance];
+
+            // the rounding is far below the 10 GHz between the rotational states
+            for channel in channels.iter() {
+                let is_same = (channel.threshold - entrance.threshold).abs() < 1e-6 * au(&params.rot_const);
+                assert_eq!(channel.state == entrance.state, is_same, "{channel:?}, {entrance:?}");
+            }
+        }
+
+        // |00⟩|00⟩, bosons with M = 0: l = 0 and 2 with m_l = 0
+        let w_matrix = collision_w_matrix(&mut system, 1e-12, 0);
+        let channels = AsymptoticChannels::new(w_matrix.asymptote());
+        let lowest: Vec<_> = channels.iter().filter(|x| x.state == 0).map(|x| x.l).collect();
+        assert_eq!(lowest, [0, 2]);
     }
 
     #[test]

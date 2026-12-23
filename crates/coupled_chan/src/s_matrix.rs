@@ -28,27 +28,73 @@ use crate::coupling::{
     RCoupling,
 };
 
+/// Probabilities of the outcomes of a collision that starts in one channel, a partial wave of the
+/// entrance state.
+///
+/// They are contributions to cross sections: `σ = g π/k² Σ P` over the channels of the state, with
+/// the factor `g` for identical particles. Without a reaction `elastic + inelastic = 2 (1 - Re
+/// S_jj)`, so the elastic part alone is at most 4 and is not bounded by 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PartialProbabilities {
+    /// The channel `j` in which the collision starts.
+    pub channel: AsymptoticChannel,
+    /// `Σ_i |δ_ij - S_ij|²` over the channels `i` of the state of `j`, including changes of the
+    /// partial wave.
+    pub elastic: f64,
+    /// `Σ_i |S_ij|²` over the open channels `i` of other states.
+    pub inelastic: f64,
+    /// Probability of the loss at short range, 0 if there is no reaction.
+    pub reactive: f64,
+}
+
+/// The S matrix of the open channels of a collision, with elements `S_ij` from channel `j` to `i`.
+///
+/// Channels are numbered by their position among the open ones.
 #[derive(Debug, Clone)]
 pub struct SMatrix {
     s_matrix: Mat<c64>,
-    momenta: Vec<f64>,
+    channels: Vec<AsymptoticChannel>,
     entrance: usize,
+    reactive: Option<Vec<f64>>,
 }
 
 impl SMatrix {
-    pub fn new(s_matrix: Mat<c64>, momenta: Vec<f64>, entrance: usize) -> Self {
+    /// Creates the S matrix of the open `channels` with the entrance channel `entrance`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `s_matrix` is not a square matrix of the size of `channels`.
+    pub fn new(s_matrix: Mat<c64>, channels: Vec<AsymptoticChannel>, entrance: usize) -> Self {
         assert_eq!(s_matrix.nrows(), s_matrix.ncols(), "S-Matrix not a square matrix");
         assert_eq!(
             s_matrix.nrows(),
-            momenta.len(),
-            "S-Matrix and number of open channel momenta should be the same"
+            channels.len(),
+            "S-Matrix and number of open channels should be the same"
         );
 
         Self {
             s_matrix,
-            momenta,
+            channels,
             entrance,
+            reactive: None,
         }
+    }
+
+    /// Adds the probabilities `reactive` of the loss at short range for collisions starting in each
+    /// channel.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the number of probabilities differs from the number of channels.
+    pub fn with_reaction(mut self, reactive: Vec<f64>) -> Self {
+        assert_eq!(
+            reactive.len(),
+            self.channels.len(),
+            "reaction probabilities and number of open channels should be the same"
+        );
+        self.reactive = Some(reactive);
+
+        self
     }
 
     /// Returns the S matrix of the solution `sol` of the coupled equations given by `w_matrix`,
@@ -129,7 +175,7 @@ impl SMatrix {
         let id = Mat::<c64>::identity(ik.nrows(), ik.ncols());
         let s_matrix = (&id - &ik).partial_piv_lu().inverse() * (id + ik);
 
-        SMatrix::new(s_matrix, channels.open_momenta(), channels.open_entrance())
+        SMatrix::new(s_matrix, channels.open_channels(), channels.open_entrance())
     }
 
     pub fn s_matrix(&self) -> MatRef<'_, c64> {
@@ -141,67 +187,110 @@ impl SMatrix {
     }
 
     pub fn entrance_momentum(&self) -> f64 {
-        self.momenta[self.entrance]
+        self.channels[self.entrance].momentum
     }
 
-    pub fn momenta(&self) -> &[f64] {
-        &self.momenta
+    /// Returns the open channels.
+    pub fn channels(&self) -> &[AsymptoticChannel] {
+        &self.channels
+    }
+
+    /// Returns the wave numbers of the channels.
+    pub fn momenta(&self) -> Vec<f64> {
+        self.channels.iter().map(|x| x.momentum).collect()
+    }
+
+    /// Returns the probabilities of the reactive loss for collisions starting in each channel,
+    /// `None` if the S matrix is of a collision without a reaction.
+    pub fn reactive(&self) -> Option<&[f64]> {
+        self.reactive.as_deref()
+    }
+
+    /// Returns the probabilities of the outcomes of a collision starting in `channel`.
+    pub fn probabilities_from(&self, channel: usize) -> PartialProbabilities {
+        let start = self.channels[channel];
+        let mut probabilities = PartialProbabilities {
+            channel: start,
+            elastic: 0.0,
+            inelastic: 0.0,
+            reactive: self.reactive.as_ref().map_or(0.0, |x| x[channel]),
+        };
+
+        for (i, end) in self.channels.iter().enumerate() {
+            let s_element = self.s_matrix[(i, channel)];
+
+            if i == channel {
+                probabilities.elastic += (1.0 - s_element).norm_sqr();
+            } else if end.state == start.state {
+                probabilities.elastic += s_element.norm_sqr();
+            } else {
+                probabilities.inelastic += s_element.norm_sqr();
+            }
+        }
+
+        probabilities
+    }
+
+    /// Returns the probabilities of the outcomes of collisions starting in each channel of the
+    /// entrance state, that is in each of its partial waves.
+    pub fn entrance_probabilities(&self) -> Vec<PartialProbabilities> {
+        let state = self.channels[self.entrance].state;
+
+        (0..self.channels.len())
+            .filter(|&j| self.channels[j].state == state)
+            .map(|j| self.probabilities_from(j))
+            .collect()
+    }
+
+    /// Returns the largest deviation from 1 of the total flux `Σ_i |S_ij|²` plus the reactive loss,
+    /// over the channels `j`. It vanishes for an exact solution.
+    pub fn flux_defect(&self) -> f64 {
+        (0..self.channels.len())
+            .map(|j| {
+                let outgoing: f64 = (0..self.channels.len()).map(|i| self.s_matrix[(i, j)].norm_sqr()).sum();
+                let reactive = self.reactive.as_ref().map_or(0.0, |x| x[j]);
+
+                (outgoing + reactive - 1.0).abs()
+            })
+            .fold(0.0, f64::max)
     }
 
     pub fn scattering_length(&self) -> Complex64 {
-        let s_element: Complex64 = self.s_matrix[(self.entrance, self.entrance)];
-
-        1.0 / Complex64::new(0.0, self.momenta[self.entrance]) * (1.0 - s_element) / (1.0 + s_element)
+        self.scattering_length_in(self.entrance)
     }
 
-    pub fn elastic_cross_sect(&self) -> f64 {
-        let s_element: Complex64 = self.s_matrix[(self.entrance, self.entrance)];
-
-        PI / self.momenta[self.entrance].powi(2) * (1.0 - s_element).norm_sqr()
-    }
-
-    pub fn inelastic_cross_sect(&self) -> f64 {
-        let s_element: Complex64 = self.s_matrix[(self.entrance, self.entrance)];
-
-        PI / self.momenta[self.entrance].powi(2) * (1.0 - s_element.norm_sqr())
-    }
-
-    pub fn inelastic_cross_sect_to(&self, channel: usize) -> f64 {
-        let s_element: Complex64 = self.s_matrix[(self.entrance, channel)];
-
-        PI / self.momenta[self.entrance].powi(2) * s_element.norm_sqr()
-    }
-
+    /// Returns the contribution `π/k² |δ - S|²` of a single pair of channels to a cross section.
     pub fn cross_sect(&self, in_chan: usize, out_chan: usize) -> f64 {
-        let s_element: Complex64 = self.s_matrix[(in_chan, out_chan)];
+        let s_element: Complex64 = self.s_matrix[(out_chan, in_chan)];
+        let momentum = self.channels[in_chan].momentum;
 
         if in_chan == out_chan {
-            PI / self.momenta[in_chan].powi(2) * (1. - s_element).norm_sqr()
+            PI / momentum.powi(2) * (1. - s_element).norm_sqr()
         } else {
-            PI / self.momenta[in_chan].powi(2) * s_element.norm_sqr()
+            PI / momentum.powi(2) * s_element.norm_sqr()
         }
     }
 
     pub fn scattering_length_in(&self, channel: usize) -> Complex64 {
         let s_element: Complex64 = self.s_matrix[(channel, channel)];
 
-        1.0 / Complex64::new(0.0, self.momenta[channel]) * (1.0 - s_element) / (1.0 + s_element)
+        1.0 / Complex64::new(0.0, self.channels[channel].momentum) * (1.0 - s_element) / (1.0 + s_element)
     }
 
     /// Returns cross sections from entrance channel to every open channel
     pub fn cross_sects_entrance(&self) -> Vec<f64> {
-        (0..self.momenta.len()).map(|c| self.cross_sect(self.entrance, c)).collect()
+        (0..self.channels.len()).map(|c| self.cross_sect(self.entrance, c)).collect()
     }
 
     /// Returns scattering lengths of all open channels.
     pub fn scattering_lengths(&self) -> Vec<Complex64> {
-        (0..self.momenta.len()).map(|c| self.scattering_length_in(c)).collect()
+        (0..self.channels.len()).map(|c| self.scattering_length_in(c)).collect()
     }
 
     /// Returns matrix o_ij with elements being cross
     /// sections from i-th channel to j-th channel.
     pub fn cross_sects(&self) -> Mat<f64> {
-        Mat::from_fn(self.momenta.len(), self.momenta.len(), |c, r| self.cross_sect(c, r))
+        Mat::from_fn(self.channels.len(), self.channels.len(), |c, r| self.cross_sect(c, r))
     }
 }
 
@@ -382,6 +471,68 @@ mod tests {
                 assert_s_matrix(&SMatrix::from_ratio(&sol, &w_matrix));
             }
         }
+    }
+
+    /// An S matrix of three channels, where channels 0 (entrance) and 2 are partial waves of one
+    /// state, with the coupling angles `a` (0–2) and `b` (0–1) and the short-range loss `1 - η²`.
+    fn three_channels(a: f64, b: f64, eta: f64) -> SMatrix {
+        let channels = [(0, 7), (1, 3), (2, 7)].map(|(index, state)| AsymptoticChannel {
+            index,
+            state,
+            l: index as u32,
+            threshold: 0.0,
+            momentum: 2.0,
+            is_open: true,
+        });
+        // i sin on the off-diagonal of a plane makes it unitary and symmetric
+        let plane = |q: usize, angle: f64| {
+            let mut mat = Mat::<c64>::identity(3, 3);
+            mat[(0, 0)] = c64::from(angle.cos());
+            mat[(q, q)] = c64::from(angle.cos());
+            mat[(0, q)] = c64::new(0.0, angle.sin());
+            mat[(q, 0)] = c64::new(0.0, angle.sin());
+            mat
+        };
+        let s_matrix = plane(2, a) * plane(1, b) * plane(2, a);
+        let s_matrix = Mat::from_fn(3, 3, |i, j| eta * s_matrix[(i, j)]);
+
+        SMatrix::new(s_matrix, channels.to_vec(), 0).with_reaction(vec![1.0 - eta * eta; 3])
+    }
+
+    #[test]
+    fn test_probabilities() {
+        let (a, b): (f64, f64) = (0.4, 0.7);
+
+        // coupled partial waves of one state only: S_00 = cos 2a, S_20 = i sin 2a
+        let probabilities = three_channels(a, 0.0, 1.0).entrance_probabilities();
+        assert_eq!(probabilities.iter().map(|p| p.channel.index).collect::<Vec<_>>(), [0, 2]);
+        for p in probabilities {
+            assert_approx_eq!(p.elastic, 2.0 - 2.0 * (2.0 * a).cos(), 1e-14);
+            assert!(p.inelastic < 1e-30);
+            assert!(p.reactive < 1e-30);
+        }
+
+        // S_10 = i sin b cos a, S_12 = -sin b sin a
+        let [first, second] = three_channels(a, b, 0.8).entrance_probabilities()[..] else {
+            panic!("two channels of the entrance state")
+        };
+        assert_approx_eq!(first.inelastic, (0.8 * b.sin() * a.cos()).powi(2), 1e-14);
+        assert_approx_eq!(second.inelastic, (0.8 * b.sin() * a.sin()).powi(2), 1e-14);
+
+        // Σ_i |δ_ij - S_ij|² = 1 - 2 Re S_jj + Σ_i |S_ij|²
+        let s_00 = 0.8 * (a.cos().powi(2) * b.cos() - a.sin().powi(2));
+        assert_approx_eq!(first.elastic + first.inelastic, 1.0 - 2.0 * s_00 + 0.64, 1e-14);
+        assert_approx_eq!(first.reactive, 0.36, 1e-14);
+    }
+
+    #[test]
+    fn test_flux_defect() {
+        let s = three_channels(0.4, 0.7, 0.8);
+        assert!(s.flux_defect() < 1e-15);
+
+        // without the reaction the lost flux is the defect
+        let lost = SMatrix::new(s.s_matrix().to_owned(), s.channels().to_vec(), 0);
+        assert_approx_eq!(lost.flux_defect(), 0.36, 1e-14);
     }
 
     #[test]
