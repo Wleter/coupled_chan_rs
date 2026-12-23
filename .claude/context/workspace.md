@@ -29,6 +29,7 @@ where a helper lives and what its visibility is.
 | cc_matrix_utils | crates/cc_matrix_utils | Allocation-free faer routines (LDLᵀ/LBLᵀ/LU inverse with node counting, symmetric EVD, scratch buffers) plus minimal backend traits (`MatrixLike`, `MatrixCreation`) with faer/nalgebra/ndarray impls. |
 | cc_qol_utils | crates/cc_qol_utils | Generic helpers: `Composite`/`Pair` containers, insertion-indexed `HashVec`, `CloneAny` trait objects, threaded `DataSaver` (JSON Lines); plus legacy unused items. |
 | incremental_graph | crates/incremental_graph | Generic incremental computation: graph of input and derived nodes, recomputes only what changed (RM-1). |
+| cc_dataset | crates/cc_dataset | Datasets written by many processes: one Arrow IPC stream file with a header per writer (RM-7, prototype). |
 | cc_derive | crates/cc_derive | Proc-macro `#[derive(Parameters)]`: `<Name>Inputs` graph handles + `cc_system::Parameters` impl. |
 | unit_systems | crates/unit_systems | Dimensioned physical quantities and unit-system conversion tables; atomic units behind `au`. |
 | hilbert_space | crates/hilbert_space | Factor spaces with typed labels (`FactorSpace`, `FactorId<T>`), blocked bases selected from them, basis-independent operators from matrix elements on acting factors (`FactorOperator`, `factor_mel!`), factor and basis transforms; faer-only. |
@@ -51,7 +52,7 @@ Cargo workspace.
 Bottom-up; internal dependencies only (dev-deps in parentheses).
 
 1. **Foundations** (no internal deps): `cc_math_utils`, `cc_matrix_utils`, `cc_qol_utils`,
-   `incremental_graph`, `cc_derive`, `unit_systems` (dev: `cc_math_utils`).
+   `cc_dataset`, `incremental_graph`, `cc_derive`, `unit_systems` (dev: `cc_math_utils`).
 2. **Algebra and propagation**: `hilbert_space` ← `cc_matrix_utils[faer]`;
    `cc_propagator` ← `cc_math_utils`, `cc_matrix_utils` (only with `multi_channel`).
 3. `spin_algebra` ← `hilbert_space`;

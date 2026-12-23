@@ -1,6 +1,6 @@
 # RM-7: usable output of scattering and reactive scattering scans
 
-Status: designing, nothing implemented. Reviewed at code commit afc2ee8. Closely tied to RM-6
+Status: in progress (branches `save_format`, `save_format_context`); reviewed at code commit afc2ee8. Closely tied to RM-6
 (named channels).
 
 ## Goal
@@ -31,7 +31,10 @@ monomer state (every `l`, `m_l`):
 - Writers are usually processes on different cluster nodes, writing at the same time. This rules out
   SQLite and anything else that relies on file locks.
 - Format: Arrow IPC stream, one file per writer; `arrow-*` crates and `pyarrow` are accepted as
-  dependencies. Final once the prototype of subtask 1 passes its checks.
+  dependencies. The prototype passed its checks, see "Prototype".
+- Every point is written as soon as it is calculated, never collected into batches, so that a job
+  stopped by a time limit keeps all finished points. `PartWriter::write` does this; the scans (3) must
+  not put a buffer or a growing queue in front of it.
 - Order (proposed): saving format first, then named channels, see "Order".
 
 ## Current state
@@ -144,8 +147,19 @@ start times can coincide on different nodes.
 
 Small results (levels, bound states, adiabats) can stay JSON lines, with the same layout and header.
 
-To check in the prototype: reading a truncated stream in `pyarrow`, flushing after
-each point, overhead per record for small `S`, compile time of the crates.
+### Prototype (`cc_dataset`)
+
+Measured with one row per point (`S`, `l`, momenta, one parameter), read with `pyarrow` 23, on btrfs;
+network file systems and writers on different nodes are untested.
+
+- 4 processes × 200 points, `N` = 1, 5, 20, 100: all 800 points read, all values bitwise equal.
+- Part cut at every byte of its last two points (`N` = 5): all complete points are read. The cut shows as
+  `ArrowInvalid` or `OSError`, or as a normal end if it falls between two points; the missing end mark
+  (last 8 bytes) then tells an interrupted part. 12 writers killed with `SIGKILL`: all rows read correctly.
+- Points are readable while the writer is running.
+- Bytes per element of `S`: 38.5 for `N` = 5 (963 per point), 17.8 for 20, 16.2 for 100, 16.0 for 455. A
+  point costs ~450 bytes on top of the data, ~850 with the default 64-byte alignment.
+- Time per write: 0.2 ms for `N` = 100, 1.6 ms for 455. The new crates take ~50 s to build once.
 
 ## Channels (with RM-6)
 
@@ -162,8 +176,8 @@ Totals need only `l` and the threshold. Differential cross sections need channel
 
 ## Subtasks
 
-1. [ ] `cc_qol_utils`: writer with one file per process and a header; prototype of the Arrow stream
-   (checks above) (QOL-9, QOL-3).
+1. [x] `cc_dataset`: writer with one file per process and a header, on the Arrow stream. QOL-9 is fixed
+   for users only when 3 switches the scans to it.
 2. [ ] `coupled_chan`: channel table in `SMatrix`; one definition of partial elastic / inelastic /
    reactive probabilities; shared asymptotic matching (CALC-19, CC-3).
 3. [ ] `cc_calculations`: scans write header and named parameters, no `index`, failed points
