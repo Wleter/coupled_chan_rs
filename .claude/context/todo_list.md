@@ -37,7 +37,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - MATH-4 **cc_math_utils** — `brent_root_method` needs > 30 iterations on a kinked root function (possible)
 - CALC-16 **cc_calculations** — reactive scattering: no flux-conservation check; connection product may lose precision (possible)
 - CALC-17 **cc_calculations** — reactive cross sections lack the identical-particle factor (possible)
-- CALC-21 **cc_calculations** — reactive `inelastic_cross_sect` counts `l`-changing collisions within the entrance state as inelastic
 - CC-5 **coupled_chan** — sign and degenerate mixing of asymptotic eigenvectors not fixed: saved `S` unusable for differential cross sections
 - QOL-9 **cc_qol_utils** — several processes appending to one file corrupt `DataSaver` output
 

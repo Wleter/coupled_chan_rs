@@ -1,4 +1,4 @@
-<!-- synced: e9233ee -->
+<!-- synced: 63960ed -->
 # coupled_chan
 
 Multi-channel collision physics on top of `cc_propagator::multi_channel`: radial couplings
@@ -53,7 +53,8 @@ External: `faer`, `num-complex`.
 
 ### `src/s_matrix.rs`
 - `SMatrix` — open-channel S-matrix (`S_ij` from `j` to `i`), `channels()`, entrance index among open
-  channels, optional reactive loss per channel (`with_reaction`, `reactive`).
+  channels, optional block `S_0` into the channels open at short range (`with_short_range`,
+  `short_range`; its transpose is the reverse process), `reactive_probability(j) = Σ_i |S_0,ij|²`.
 - `PartialProbabilities { channel, elastic, inelastic, reactive }` — for a collision starting in one
   channel; elastic = all channels of the same state. `probabilities_from(j)`,
   `entrance_probabilities()` (every partial wave of the entrance state), `flux_defect()`.

@@ -117,8 +117,10 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 ### `src/calculations/reactive_scattering.rs` (RM-5)
 - Absorbing boundary at `r_min` (Janssen, NH thesis): `ReactiveScatteringCalcInput` (as
   `ScatteringCalcInput` without `boundary`), `reactive_scattering_mods` (+ `entrance`),
-  `ReactiveScatteringCalc` → `ReactiveSMatrixData` (open-channel `S`, `|S_0|²` per entrance into
-  the locally open channels at `r_min`, cross sections, `s_length`).
+  `ReactiveScatteringCalc` → builds an `SMatrix` with short-range block → `ReactiveSMatrixData::new`
+  (open-channel `S`, `S_0` into the locally open channels at `r_min`, its `Σ_i |S_0,ij|²`, cross sections
+  of the entrance channel, `s_length`). Tested against free waves absorbed at `r_min` (closed form) and
+  for unitarity of `(S, S_0)`.
 - Private `regular_solutions` — Neumann solutions `f'(start) = 0`, `f'(end) = 1` from the
   log-derivative and the product of step connections (`RegularSolutionInit`, a
   `ConnectionWatcher`); copies the segment switch of `TwoSegmentPropagator` (CALC-16–20).

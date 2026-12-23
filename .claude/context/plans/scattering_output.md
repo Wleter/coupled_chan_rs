@@ -26,6 +26,10 @@ monomer state (every `l`, `m_l`):
   `cc_analysis`; `g` is an argument there.
 - `parameter` gets names; the reader hides the change.
 - Points must not be identified by `index`.
+- `S_0` is saved in full. The S matrix on all open channels, asymptotic and short-range, is symmetric, so
+  the relaxation amplitudes from short-range channel `i` to asymptotic channel `j` are the transpose of
+  `S_0` (checked by solving the reverse problem: agreement 8e-11–5e-9). They are not written again. Only
+  `S_0† S_0 = 1 - S† S` follows from `S`, so `S_0` itself cannot be recovered from it.
 - The format must allow several writers, including separate processes, and store numbers
   efficiently.
 - Writers are usually processes on different cluster nodes, writing at the same time. This rules out
@@ -53,7 +57,7 @@ entrance), `cross_sects_to`, `inelastic_cross_sect`, `reactive_cross_sect`.
 
 Wrong or misleading totals:
 
-1. **"Inelastic" includes elastic `l`-changing** (CALC-21): all channels but `entrance_nr` are
+1. **"Inelastic" includes elastic `l`-changing** (fixed in the reactive scan by subtask 3a): all channels but `entrance_nr` are
    summed, also those of the same monomer state.
 2. **Only one entrance channel is summed**: partial cross sections with names that suggest
    totals. The `entrance` modifier repeats the propagation, though the first `S` had them all.
@@ -112,7 +116,7 @@ its own header, so there is no shared file to keep consistent. The reader joins 
   version, units, reduced mass if not scanned.
 - **Record**, one per point: one named column per scanned parameter, then `energy`, `red_mass`,
   channel table (`id`, `l`, `m_l`, state label, threshold, momentum), `S` as raw `f64` pairs,
-  `|S_0|²` per entrance, flux defect (CALC-16), or `error` for a failed point.
+  `S_0` as raw `f64` pairs (reactive), flux defect (CALC-16), or `error` for a failed point.
 
 ### Identity of a point
 
@@ -182,9 +186,11 @@ Totals need only `l` and the threshold. Differential cross sections need channel
    reactive probabilities; shared asymptotic matching (`coupled_chan::asymptotic`).
    States are told apart by threshold only (`AsymptoticChannel::state`), so different states of equal
    energy, such as `±m` in an electric field, count as one until 5.
-3. [ ] `cc_calculations`: the reactive calculation returns an `SMatrix` (`with_reaction`); scans write
-   header and named parameters, no `index`, failed points recorded (CALC-9); both scattering scans
-   write the record above (CALC-16, CALC-21).
+3. `cc_calculations`:
+   - [x] 3a: the reactive calculation returns an `SMatrix` with `S_0` (`with_short_range`).
+   - [ ] 3b: both scattering scans write the record above, with header and named parameters, no `index`,
+     failed points recorded (CALC-9, CALC-16, QOL-9).
+   - [ ] 3c: the other scans get the same layout and header, as JSON lines.
 4. [ ] `cc_analysis`: reader (joins files, old JSON lines too), totals, `σ`, `K` with `g`, sum over
    `M`, thermal average. Test: constant `K(E)` gives `K(T) = K`.
 5. [ ] Named channels with fixed phases (RM-6, CC-5); labels in the channel table.
