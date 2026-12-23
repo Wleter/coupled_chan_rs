@@ -1,5 +1,24 @@
+use std::sync::Arc;
+
 use anyhow::Result;
+use cc_dataset::arrow_array::{
+    ArrayRef,
+    Float64Array,
+    StructArray,
+    UInt32Array,
+    new_null_array,
+};
+use cc_dataset::arrow_schema::{
+    DataType,
+    Field,
+    Fields,
+};
+use cc_dataset::{
+    list_row,
+    list_type,
+};
 use cc_system::System;
+use coupled_chan::asymptotic::AsymptoticChannel;
 use coupled_chan::cc_propagator::step_strategy::{
     ConstRefStepStrat,
     LinearRefStepStrat,
@@ -13,6 +32,7 @@ use coupled_chan::cc_propagator::{
     Solution,
 };
 use coupled_chan::coupling::{
+    Asymptote,
     CollisionWMatrix,
     RCoupling,
 };
@@ -37,11 +57,11 @@ use coupled_chan::multi_channel::{
     WMatrix,
 };
 use coupled_chan::s_matrix::SMatrix;
-use hilbert_space::faer::complex::Complex64;
-use serde::{
-    Deserialize,
-    Serialize,
+use hilbert_space::faer::{
+    MatRef,
+    c64,
 };
+use serde::Deserialize;
 use unit_systems::atomic_units;
 use unit_systems::quantities::phys_quantities::{
     Energy,
@@ -52,10 +72,8 @@ use unit_systems::quantities::{
     Scalar,
 };
 
-use crate::calculations::{
-    collision_w_matrix,
-    mat_as_nested_vec,
-};
+use crate::calculations::collision_w_matrix;
+use crate::dataset::Record;
 use crate::dependence::SingleCalc;
 use crate::modifier::{
     ModifierRecipe,
@@ -78,7 +96,7 @@ pub struct ScatteringCalcInput {
 }
 
 impl ScatteringCalcInput {
-    pub fn scattering(&self, w_matrix: &CollisionWMatrix<impl RCoupling>) -> SMatrixData {
+    pub fn scattering(&self, w_matrix: &CollisionWMatrix<impl RCoupling>) -> ScatteringData {
         let converter = atomic_units::units_converter();
         let r_min = converter.scalar_value(&self.r_min);
         let r_max = converter.scalar_value(&self.r_max);
@@ -105,7 +123,7 @@ impl ScatteringCalcInput {
             .multi_channel_boundary(r_min, Direction::Outwards, w_matrix);
         let sol = self.propagator.propagate_to(&self.r_max, boundary, w_matrix);
 
-        SMatrixData::new(&SMatrix::from_log_deriv(&sol, w_matrix))
+        ScatteringData::new(SMatrix::from_log_deriv(&sol, w_matrix), w_matrix.asymptote())
     }
 }
 
@@ -115,13 +133,13 @@ pub struct ScatteringCalc;
 
 impl<I> SingleCalc<I> for ScatteringCalc {
     type Input = ScatteringCalcInput;
-    type Data = SMatrixData;
+    type Data = ScatteringData;
 
     fn calculate(
         &self,
         system: &mut System<I>,
         input: &mut ScatteringCalcInput,
-    ) -> impl IntoIterator<Item = Result<SMatrixData>> {
+    ) -> impl IntoIterator<Item = Result<ScatteringData>> {
         let energy = atomic_units::units_converter().scalar_value(&input.energy);
         let w_matrix = collision_w_matrix(system, energy, input.entrance);
 
@@ -151,26 +169,102 @@ pub fn scattering_mods<I: 'static>() -> ModifierRegistry<I, ScatteringCalcInput>
         )
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct SMatrixData {
-    pub s_matrix_vec: Vec<Vec<Complex64>>,
-    pub momenta: Vec<f64>,
-    pub entrance_nr: usize,
-    pub s_length: Complex64,
+/// The S matrix of a collision and the numbers needed to calculate cross sections and rates from
+/// it, in atomic units.
+///
+/// As a [`Record`] it has the columns:
+///
+/// - `total_energy`, on the scale of the channel thresholds, and `reduced_mass`;
+/// - `channels`: a list of the open channels ([`AsymptoticChannel`]) with their `index`, `state`,
+///   `l`, `threshold` and `momentum`;
+/// - `entrance_channel`: position of the entrance channel in `channels`;
+/// - `s_matrix`: the elements `S_ij` from channel `j` to `i`, row by row, each as its real and
+///   imaginary part;
+/// - `s_0_matrix`: the elements of [`SMatrix::short_range`] in the same form, with one column per
+///   open channel, or null for a calculation without absorption;
+/// - `flux_defect`: [`SMatrix::flux_defect`].
+#[derive(Debug, Clone)]
+pub struct ScatteringData {
+    pub s_matrix: SMatrix,
+    pub total_energy: f64,
+    pub red_mass: f64,
 }
 
-impl SMatrixData {
-    pub fn new(s_matrix: &SMatrix) -> Self {
-        let s_matrix_mat = s_matrix.s_matrix();
-        let vec = mat_as_nested_vec(s_matrix_mat);
-
+impl ScatteringData {
+    /// Creates the data of `s_matrix` calculated with the channels of `asymptote`.
+    pub fn new(s_matrix: SMatrix, asymptote: &Asymptote) -> Self {
         Self {
-            s_matrix_vec: vec,
-            momenta: s_matrix.momenta(),
-            entrance_nr: s_matrix.entrance_number(),
-            s_length: s_matrix.scattering_length(),
+            s_matrix,
+            total_energy: asymptote.energy,
+            red_mass: asymptote.system_params().mass,
         }
     }
+}
+
+impl Record for ScatteringData {
+    fn columns() -> Vec<(&'static str, DataType)> {
+        vec![
+            ("total_energy", DataType::Float64),
+            ("reduced_mass", DataType::Float64),
+            ("channels", list_type(DataType::Struct(channel_fields()))),
+            ("entrance_channel", DataType::UInt32),
+            ("s_matrix", list_type(DataType::Float64)),
+            ("s_0_matrix", list_type(DataType::Float64)),
+            ("flux_defect", DataType::Float64),
+        ]
+    }
+
+    fn row(&self) -> Vec<ArrayRef> {
+        let float = |x: f64| Arc::new(Float64Array::from(vec![x])) as ArrayRef;
+        let s_matrix = &self.s_matrix;
+
+        let channels = s_matrix.channels();
+        let numbers = |number: fn(&AsymptoticChannel) -> u32| {
+            Arc::new(UInt32Array::from_iter_values(channels.iter().map(number))) as ArrayRef
+        };
+        let floats = |number: fn(&AsymptoticChannel) -> f64| {
+            Arc::new(Float64Array::from_iter_values(channels.iter().map(number))) as ArrayRef
+        };
+        let channels = StructArray::new(
+            channel_fields(),
+            vec![
+                numbers(|x| x.index as u32),
+                numbers(|x| x.state as u32),
+                numbers(|x| x.l),
+                floats(|x| x.threshold),
+                floats(|x| x.momentum),
+            ],
+            None,
+        );
+
+        vec![
+            float(self.total_energy),
+            float(self.red_mass),
+            list_row(Arc::new(channels)),
+            Arc::new(UInt32Array::from(vec![s_matrix.entrance_number() as u32])),
+            matrix_row(s_matrix.s_matrix()),
+            (s_matrix.short_range()).map_or_else(|| new_null_array(&list_type(DataType::Float64), 1), matrix_row),
+            float(s_matrix.flux_defect()),
+        ]
+    }
+}
+
+/// Returns the fields of a channel in the column `channels` of [`ScatteringData`].
+fn channel_fields() -> Fields {
+    Fields::from(vec![
+        Field::new("index", DataType::UInt32, false),
+        Field::new("state", DataType::UInt32, false),
+        Field::new("l", DataType::UInt32, false),
+        Field::new("threshold", DataType::Float64, false),
+        Field::new("momentum", DataType::Float64, false),
+    ])
+}
+
+/// Returns the list of the elements of `mat`, row by row, each as its real and imaginary part.
+fn matrix_row(mat: MatRef<c64>) -> ArrayRef {
+    let elements = mat.row_iter().flat_map(|row| row.iter().flat_map(|x| [x.re, x.im]));
+
+    list_row(Arc::new(Float64Array::from_iter_values(elements)))
 }
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
@@ -528,5 +622,74 @@ impl Boundary {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use cc_dataset::arrow_array::RecordBatch;
+    use cc_dataset::arrow_array::cast::AsArray;
+    use cc_dataset::arrow_array::types::{
+        Float64Type,
+        UInt32Type,
+    };
+    use cc_dataset::arrow_schema::Schema;
+    use hilbert_space::faer::Mat;
+
+    use super::*;
+
+    /// Returns the row of `data` with the types given by its columns.
+    fn row(data: &ScatteringData) -> RecordBatch {
+        let columns: Vec<_> = (ScatteringData::columns().into_iter())
+            .map(|(name, data_type)| Field::new(name, data_type, true))
+            .collect();
+
+        RecordBatch::try_new(Arc::new(Schema::new(columns)), data.row()).unwrap()
+    }
+
+    fn list(row: &RecordBatch, name: &str) -> Vec<f64> {
+        row[name]
+            .as_list::<i32>()
+            .value(0)
+            .as_primitive::<Float64Type>()
+            .values()
+            .to_vec()
+    }
+
+    #[test]
+    fn test_record() {
+        let channel = |index, l, threshold: f64| AsymptoticChannel {
+            index,
+            state: index,
+            l,
+            threshold,
+            momentum: (3.0 - threshold).sqrt(),
+            is_open: true,
+        };
+        // elements that differ between rows, columns, and real and imaginary parts, to fix the
+        // order in the lists
+        let element = |i: usize, j: usize| c64::new((i + 10 * j) as f64, 0.5);
+        let mut data = ScatteringData {
+            s_matrix: SMatrix::new(Mat::from_fn(2, 2, element), vec![channel(0, 2, -1.0), channel(3, 0, 2.0)], 1),
+            total_energy: 3.0,
+            red_mass: 0.5,
+        };
+        let elastic = row(&data);
+        assert!(elastic["s_0_matrix"].is_null(0));
+
+        data.s_matrix = data.s_matrix.with_short_range(Mat::from_fn(1, 2, element));
+        let row = row(&data);
+        assert_eq!(list(&row, "s_matrix"), [0.0, 0.5, 10.0, 0.5, 1.0, 0.5, 11.0, 0.5]);
+        assert_eq!(list(&row, "s_0_matrix"), [0.0, 0.5, 10.0, 0.5]);
+        assert_eq!(row["total_energy"].as_primitive::<Float64Type>().value(0), 3.0);
+        assert_eq!(row["reduced_mass"].as_primitive::<Float64Type>().value(0), 0.5);
+        assert_eq!(row["entrance_channel"].as_primitive::<UInt32Type>().value(0), 1);
+
+        let channels = row["channels"].as_list::<i32>().value(0);
+        let channels = channels.as_struct();
+        let numbers = |name: &str| channels[name].as_primitive::<UInt32Type>().values().to_vec();
+        let floats = |name: &str| channels[name].as_primitive::<Float64Type>().values().to_vec();
+        assert_eq!([numbers("index"), numbers("state"), numbers("l")], [[0, 3], [0, 3], [2, 0]]);
+        assert_eq!([floats("threshold"), floats("momentum")], [[-1.0, 2.0], [2.0, 1.0]]);
     }
 }

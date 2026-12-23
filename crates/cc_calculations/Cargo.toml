@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 unit_systems = {workspace = true}
 cc_qol_utils = { path = "../cc_qol_utils" }
+cc_dataset = { path = "../cc_dataset" }
 
 coupled_chan = {path = "../coupled_chan"}
 hilbert_space = {path = "../hilbert_space"}
@@ -23,3 +24,6 @@ schemars = { workspace = true }
 jsonschema = { version = "0.66", default-features = false, features = ["resolve-file"]}
 
 cc_math_utils = { path = "../cc_math_utils" }
+
+[dev-dependencies]
+arrow-ipc = { workspace = true }

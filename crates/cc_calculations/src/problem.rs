@@ -21,6 +21,10 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::InputData;
+use crate::dependence::{
+    Execution,
+    Parallelism,
+};
 
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -40,9 +44,21 @@ pub struct TypedProblemInput<B: InputData, P: InputData, I: InputData> {
     pub(crate) basis_recipe: B,
     pub(crate) parameters: P,
     pub(crate) calc_parameters: I,
+    /// The problem input as JSON, without the worker.
+    pub(crate) source: Value,
 
     pub(crate) worker: usize,
     pub(crate) workers: usize,
+}
+
+impl<B: InputData, P: InputData, I: InputData> TypedProblemInput<B, P, I> {
+    pub(crate) fn execution(&self, parallelism: Parallelism) -> Execution {
+        Execution {
+            parallelism,
+            worker: self.worker,
+            workers: self.workers,
+        }
+    }
 }
 
 /// The object-safe form of [`Problem`], with the input as JSON; implemented for every problem.
@@ -153,6 +169,7 @@ impl<P: Problem, C: Calc<P>> DynCalc<P> for C {
                 basis_recipe: input.basis_recipe,
                 parameters: input.parameters,
                 calc_parameters,
+                source: input.source,
                 worker: input.worker,
                 workers: input.workers,
             },
@@ -269,10 +286,18 @@ fn parse_input<B: InputData, P: InputData>(
     schema_validate(basis_schema.as_value(), &problem_input.basis_recipe).context("basis_recipe validation error")?;
     schema_validate(parameters_schema.as_value(), &problem_input.parameters).context("parameters validation error")?;
 
+    let source = serde_json::json!({
+        "problem_name": problem_input.problem_name,
+        "basis_recipe": problem_input.basis_recipe,
+        "parameters": problem_input.parameters,
+        "calculation": problem_input.calculation,
+        "calculation_parameters": problem_input.calculation_parameters,
+    });
     let input = TypedProblemInput {
         basis_recipe: serde_json::from_value(problem_input.basis_recipe).context("basis_recipe validation error")?,
         parameters: serde_json::from_value(problem_input.parameters).context("parameters validation error")?,
         calc_parameters: problem_input.calculation_parameters,
+        source,
         worker: problem_input.worker,
         workers: problem_input.workers,
     };

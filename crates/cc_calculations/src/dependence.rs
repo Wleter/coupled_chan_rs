@@ -1,8 +1,14 @@
 use std::path::PathBuf;
+use std::sync::atomic::{
+    AtomicUsize,
+    Ordering,
+};
 
 use anyhow::{
     Context,
+    Error,
     Result,
+    bail,
 };
 use cc_qol_utils::saving::{
     DataSaver,
@@ -21,7 +27,10 @@ use serde::{
 };
 
 use crate::InputData;
-use crate::grid::GridParams;
+use crate::grid::{
+    GridParams,
+    GridPoint,
+};
 use crate::modifier::{
     ModifierRegistry,
     Modify,
@@ -70,7 +79,7 @@ impl Default for Parallelism {
 /// A calculation at one point: one evaluation on a system with inputs `I`.
 pub trait SingleCalc<I>: Send + Sync {
     type Input: InputData;
-    type Data: Serialize + Send + Sync + 'static;
+    type Data: Send + Sync + 'static;
 
     /// Checks the input beyond its schema.
     fn validate_input(&self, _input: &Self::Input) -> Result<()> {
@@ -106,14 +115,15 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
     /// Evaluates the single calculation on copies of `system` and `input` with `modifiers`
     /// applied, passing each result to `save`.
     ///
-    /// Errors of single results are printed and the last one is returned, after all results
-    /// were evaluated.
+    /// # Errors
+    ///
+    /// Returns the first error of `save`, after which no further result is calculated.
     fn evaluate(
         &self,
         system: &System<I>,
         input: &S::Input,
         modifiers: &[Box<dyn Modify<I, S::Input>>],
-        mut save: impl FnMut(S::Data),
+        save: impl FnMut(Result<S::Data>) -> Result<()>,
     ) -> Result<()> {
         let mut system = system.clone();
         let mut input = input.clone();
@@ -123,75 +133,148 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
             modifier.apply(&mut inputs, &mut input);
         }
 
-        let mut result = Ok(());
-        for data in self.single_calc.calculate(&mut system, &mut input) {
-            match data {
-                Ok(data) => save(data),
-                Err(err) => {
-                    eprintln!("{err}");
-                    result = Err(err);
+        self.single_calc
+            .calculate(&mut system, &mut input)
+            .into_iter()
+            .try_for_each(save)
+    }
+
+    /// Runs the calculation at the points of `grid` that belong to the worker, or once without a
+    /// grid, and passes the index of the point (0 without a grid), the point and each of its
+    /// results to `save`, in arbitrary order.
+    ///
+    /// Errors of single results are also printed, and do not stop the others. Returns their number.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a grid point is invalid or `save` fails, without calculating the
+    /// remaining points.
+    pub(crate) fn scan(
+        &self,
+        mut system: System<I>,
+        calc: &S::Input,
+        grid: Option<&GridParams>,
+        execution: Execution,
+        save: impl Fn(usize, &GridPoint<dyn Modify<I, S::Input>>, Result<S::Data, &Error>) -> Result<()> + Sync,
+    ) -> Result<usize>
+    where
+        System<I>: Send,
+    {
+        system.compute_outputs();
+
+        let failed = AtomicUsize::new(0);
+        let evaluate = |system: &System<I>, index, point: &GridPoint<_>| {
+            self.evaluate(system, calc, &point.modifiers, |result| match result {
+                Ok(data) => save(index, point, Ok(data)),
+                Err(error) => {
+                    eprintln!("error at point {index} {:?}: {error:#}", point.numbers);
+                    failed.fetch_add(1, Ordering::Relaxed);
+
+                    save(index, point, Err(&error))
                 }
-            }
+            })
+        };
+
+        if let Some(grid) = grid {
+            let indices: Vec<usize> = (0..grid.size()).skip(execution.worker).step_by(execution.workers).collect();
+
+            // each split of the indices gets a copy of `system`, which `evaluate` copies again per
+            // point, so that the split's copy stays at the built state
+            ParallelExecutor::new(system)
+                .with_parallelism(execution.parallelism)
+                .par_execute(indices, |system, index| {
+                    let point = grid
+                        .get(index, &self.registry)
+                        .with_context(|| format!("grid point {index}"))?;
+
+                    evaluate(system, index, &point)
+                })?;
+        } else {
+            evaluate(&system, 0, &GridPoint::empty())?;
         }
 
-        result
+        Ok(failed.into_inner())
+    }
+
+    /// Checks the values of the grid and the input of the single calculation.
+    pub(crate) fn validate(&self, grid: Option<&GridParams>, calc: &S::Input) -> Result<()> {
+        if let Some(grid) = grid {
+            grid.validate_grid(&self.registry)?;
+        }
+
+        self.single_calc.validate_input(calc)
     }
 }
 
 impl<P, S> Calc<P> for DependenceCalc<ProblemInputs<P>, S>
 where
     P: Problem,
-    S: SingleCalc<ProblemInputs<P>>,
+    S: SingleCalc<ProblemInputs<P>, Data: Serialize>,
 {
     type Input = DependenceCalcInput<S::Input>;
 
     fn validate_input(&self, input: &Self::Input) -> Result<()> {
-        if let Some(grid) = &input.grid {
-            grid.validate_grid(&self.registry)?;
-        }
-
-        self.single_calc.validate_input(&input.calc)
+        self.validate(input.grid.as_ref(), &input.calc)
     }
 
     fn run(&self, input: TypedProblemInput<P::BasisRecipe, P::Params, Self::Input>) -> Result<()> {
+        let execution = input.execution(input.calc_parameters.parallelism);
         let DependenceCalcInput {
             save_filepath,
             save_option,
             calc,
             grid,
-            parallelism,
+            parallelism: _,
         } = input.calc_parameters;
         let save_filepath = save_filepath.to_string_lossy();
+        let system = P::system(input.basis_recipe, input.parameters);
 
-        let mut system = P::system(input.basis_recipe, input.parameters);
-        system.compute_outputs();
-
-        let Some(grid) = grid else {
+        let failed = if let Some(grid) = &grid {
             let saver = DataSaver::new(&save_filepath, JsonFormat, save_option)?;
-            return self.evaluate(&system, &calc, &[], |data| saver.send(data));
-        };
 
-        let saver = DataSaver::new(&save_filepath, JsonFormat, save_option)?;
-        let indices: Vec<usize> = (0..grid.size()).skip(input.worker).step_by(input.workers).collect();
-
-        // each split of the indices gets a copy of `system`, which `evaluate` copies again per
-        // point, so that the split's copy stays at the built state
-        ParallelExecutor::new(system)
-            .with_parallelism(parallelism)
-            .par_execute(indices, |system, index| {
-                let point = grid
-                    .get(index, &self.registry)
-                    .with_context(|| format!("grid point {index}"))?;
-
-                self.evaluate(system, &calc, &point.modifiers, |data| {
+            self.scan(system, &calc, Some(grid), execution, |index, point, result| {
+                if let Ok(data) = result {
                     saver.send(DependenceData {
                         index,
                         parameter: point.numbers.clone(),
                         data,
-                    })
-                })
-            })
+                    });
+                }
+
+                Ok(())
+            })?
+        } else {
+            let saver = DataSaver::new(&save_filepath, JsonFormat, save_option)?;
+
+            self.scan(system, &calc, None, execution, |_, _, result| {
+                if let Ok(data) = result {
+                    saver.send(data);
+                }
+
+                Ok(())
+            })?
+        };
+
+        check_failed(failed)
     }
+}
+
+/// How the points of a grid are distributed: every `workers`-th point from `worker` on, over the
+/// threads of `parallelism`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Execution {
+    pub(crate) parallelism: Parallelism,
+    pub(crate) worker: usize,
+    pub(crate) workers: usize,
+}
+
+/// Returns an error if any calculation of a scan failed.
+pub(crate) fn check_failed(failed: usize) -> Result<()> {
+    if failed > 0 {
+        bail!("{failed} calculations failed, all others were saved");
+    }
+
+    Ok(())
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -228,9 +311,14 @@ impl<T: Send + Clone> ParallelExecutor<T> {
         self
     }
 
-    pub fn par_execute<'a, D, F>(mut self, data: Vec<D>, op: F) -> Result<()>
+    /// Calls `op` with a copy of the executed value for every element of `data`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error of `op`. Elements that were not started before it are skipped.
+    pub fn par_execute<D, F>(mut self, data: Vec<D>, op: F) -> Result<()>
     where
-        D: Send + Sync + std::fmt::Debug + 'a + Clone,
+        D: Send,
         F: Fn(&mut T, D) -> Result<()> + Sync + Send,
     {
         let bar = match self.indicator {
@@ -238,38 +326,27 @@ impl<T: Send + Clone> ParallelExecutor<T> {
             Indicator::None => None,
         };
 
-        match self.parallelism {
+        let op = |execute: &mut T, d| {
+            if let Some(b) = &bar {
+                b.inc(1);
+            }
+
+            op(execute, d)
+        };
+
+        let result = match self.parallelism {
             Parallelism::Rayon(n) => {
                 let pool = rayon::ThreadPoolBuilder::new().num_threads(n).build()?;
-                pool.install(|| {
-                    data.into_par_iter().for_each_with(self.execute, |p, d| {
-                        if let Some(b) = &bar {
-                            b.inc(1);
-                        }
-                        if let Err(e) = op(p, d.clone()) {
-                            eprintln!("error {e} encountered on data {d:?}")
-                        }
-                    });
-                });
+                pool.install(|| data.into_par_iter().try_for_each_with(self.execute, op))
             }
-            Parallelism::Seq => {
-                for d in data.into_iter() {
-                    if let Some(b) = &bar {
-                        b.inc(1);
-                    }
+            Parallelism::Seq => data.into_iter().try_for_each(|d| op(&mut self.execute, d)),
+        };
 
-                    if let Err(e) = op(&mut self.execute, d.clone()) {
-                        eprintln!("error {e} encountered on data {d:?}")
-                    }
-                }
-            }
-        }
-
-        if let Some(b) = bar {
+        if let Some(b) = &bar {
             b.finish();
         }
 
-        Ok(())
+        result
     }
 }
 
@@ -368,8 +445,11 @@ mod tests {
             .collect();
 
         let mut results = Vec::new();
-        calc.evaluate(system, &TraceInput::default(), &modifiers, |data| results.push(data))
-            .unwrap();
+        calc.evaluate(system, &TraceInput::default(), &modifiers, |data| {
+            results.push(data?);
+            Ok(())
+        })
+        .unwrap();
 
         results
     }
@@ -411,6 +491,24 @@ mod tests {
         assert_eq!(evaluate(&calc, &system, &[]), [(6, 18.0)]);
         // a magnetic field point reuses the basis of the built system
         assert_eq!(builds.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn test_first_error_stops() {
+        for parallelism in [Parallelism::Seq, Parallelism::Rayon(1)] {
+            let calls = AtomicUsize::new(0);
+            let result = ParallelExecutor::new(())
+                .with_indicator(Indicator::None)
+                .with_parallelism(parallelism)
+                .par_execute((0..100).collect(), |_, i| {
+                    calls.fetch_add(1, Ordering::Relaxed);
+                    anyhow::ensure!(i < 3, "failed at {i}");
+                    Ok(())
+                });
+
+            assert!(result.unwrap_err().to_string().starts_with("failed at"));
+            assert!(calls.into_inner() < 100);
+        }
     }
 
     #[test]

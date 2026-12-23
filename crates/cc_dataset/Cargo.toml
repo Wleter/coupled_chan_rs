@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 arrow-array = {workspace = true}
+arrow-buffer = {workspace = true}
 arrow-ipc = {workspace = true}
 arrow-schema = {workspace = true}
 

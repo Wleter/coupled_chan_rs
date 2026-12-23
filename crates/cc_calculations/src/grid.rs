@@ -52,7 +52,8 @@ impl GridParams {
         }
     }
 
-    /// Returns the grid point `index`: the numbers of its values and the modifiers that set them.
+    /// Returns the grid point `index`: the names and numbers of its values and the
+    /// modifiers that set them.
     ///
     /// # Errors
     ///
@@ -65,10 +66,7 @@ impl GridParams {
     /// log grid name different modifiers (checked by [`validate_grid`](Self::validate_grid)).
     pub fn get<L: ModifierLookup>(&self, index: usize, lookup: &L) -> Result<GridPoint<L::Modifier>> {
         assert!(index < self.size(), "Index of GridParams larger than its size");
-        let mut grid_point = GridPoint {
-            numbers: SmallVec::new(),
-            modifiers: SmallVec::new(),
-        };
+        let mut grid_point = GridPoint::empty();
 
         match self {
             GridParams::Cartesian { components } => {
@@ -80,6 +78,7 @@ impl GridParams {
 
                     let sub_points = components[i].get(index, lookup)?;
 
+                    grid_point.names.insert_many(0, sub_points.names);
                     grid_point.numbers.insert_many(0, sub_points.numbers);
                     grid_point.modifiers.insert_many(0, sub_points.modifiers);
                 }
@@ -88,29 +87,33 @@ impl GridParams {
                 for c in components {
                     let sub_points = c.get(index, lookup)?;
 
+                    grid_point.names.extend(sub_points.names);
                     grid_point.numbers.extend(sub_points.numbers);
                     grid_point.modifiers.extend(sub_points.modifiers);
                 }
             }
             GridParams::Linear { start, end, n } => {
-                let (start, end, mut modifier) = interval(start, end, lookup)?;
-                let value = num_linspace(start, end, *n, index);
+                let (first, last, mut modifier) = interval(start, end, lookup)?;
+                let value = num_linspace(first, last, *n, index);
 
                 modifier.set_number(value.clone())?;
+                grid_point.names = smallvec::smallvec![start.name.clone()];
                 grid_point.numbers = smallvec::smallvec![value];
                 grid_point.modifiers = smallvec::smallvec![modifier];
             }
             GridParams::Log { start, end, n } => {
-                let (start, end, mut modifier) = interval(start, end, lookup)?;
-                let value = num_logspace(start, end, *n, index);
+                let (first, last, mut modifier) = interval(start, end, lookup)?;
+                let value = num_logspace(first, last, *n, index);
 
                 modifier.set_number(value.clone())?;
+                grid_point.names = smallvec::smallvec![start.name.clone()];
                 grid_point.numbers = smallvec::smallvec![value];
                 grid_point.modifiers = smallvec::smallvec![modifier];
             }
             GridParams::Points { name, values } => {
                 let modifier = lookup.create(name, values[index].clone())?;
 
+                grid_point.names = smallvec::smallvec![name.clone()];
                 grid_point.numbers = smallvec::smallvec![modifier.as_number()?];
                 grid_point.modifiers = smallvec::smallvec![modifier];
             }
@@ -130,6 +133,34 @@ impl GridParams {
         }
 
         Ok(grid_point)
+    }
+
+    /// Returns the names of the parameters of the grid, each once.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a point of the grid has more than one value of a parameter.
+    pub fn names(&self) -> Result<Vec<&str>> {
+        let components = match self {
+            GridParams::Linear { start, .. } | GridParams::Log { start, .. } => return Ok(vec![&start.name]),
+            GridParams::Points { name, .. } => return Ok(vec![name]),
+            GridParams::Cartesian { components } | GridParams::Line { components } | GridParams::Sum { components } => {
+                components
+            }
+        };
+
+        let mut names = vec![];
+        for component in components {
+            for name in component.names()? {
+                if !names.contains(&name) {
+                    names.push(name);
+                } else if !matches!(self, GridParams::Sum { .. }) {
+                    anyhow::bail!("more than one value of {name} at a grid point");
+                }
+            }
+        }
+
+        Ok(names)
     }
 
     /// Checks that every value of the grid creates a modifier of `lookup` and that the limits of
@@ -178,9 +209,23 @@ fn interval<L: ModifierLookup>(
     Ok((start, end, modifier))
 }
 
+/// A point of a grid: the names and numbers of its values and the modifiers that set them, all in
+/// the same order.
 pub struct GridPoint<M: ?Sized> {
+    pub names: SmallVec<[Box<str>; 3]>,
     pub numbers: SmallVec<[Number; 3]>,
     pub modifiers: SmallVec<[Box<M>; 3]>,
+}
+
+impl<M: ?Sized> GridPoint<M> {
+    /// Returns the point without values, of a calculation without a grid.
+    pub fn empty() -> Self {
+        Self {
+            names: SmallVec::new(),
+            numbers: SmallVec::new(),
+            modifiers: SmallVec::new(),
+        }
+    }
 }
 
 pub fn num_linspace(start: Number, end: Number, n: usize, i: usize) -> Number {
@@ -427,5 +472,25 @@ mod tests {
         ];
         let points = grid.get(i, &registry).unwrap();
         assert_eq!(&expected, points.numbers.as_ref());
+    }
+
+    #[test]
+    fn test_names() {
+        let points = |name: &str| GridParams::Points {
+            name: name.into(),
+            values: vec![Value::from(1.0)],
+        };
+        let line = |names: [&str; 2]| GridParams::Line {
+            components: names.map(points).into(),
+        };
+        let sum = GridParams::Sum {
+            components: vec![line(["b", "a"]), line(["c", "a"])],
+        };
+
+        assert_eq!(sum.names().unwrap(), ["b", "a", "c"]);
+        let point = sum.get(1, &MockLookup(&["a", "b", "c"])).unwrap();
+        assert_eq!(point.names.to_vec(), ["c".into(), "a".into()] as [Box<str>; 2]);
+
+        assert!(line(["a", "a"]).names().is_err());
     }
 }

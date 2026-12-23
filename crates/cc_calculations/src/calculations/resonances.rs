@@ -278,7 +278,7 @@ impl<I> SingleCalc<I> for ResonancesCalc<I> {
                         .into_iter()
                         .next())
                     .expect("the scattering calculation has one result")?;
-                    Ok(data.s_length)
+                    Ok(data.s_matrix.scattering_length())
                 })
             })
             .collect()

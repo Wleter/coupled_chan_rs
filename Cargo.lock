@@ -344,7 +344,9 @@ name = "cc_calculations"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "arrow-ipc",
  "atomic_systems",
+ "cc_dataset",
  "cc_math_utils",
  "cc_qol_utils",
  "cc_system",
@@ -365,6 +367,7 @@ name = "cc_dataset"
 version = "0.1.0"
 dependencies = [
  "arrow-array",
+ "arrow-buffer",
  "arrow-ipc",
  "arrow-schema",
  "thiserror 2.0.21",

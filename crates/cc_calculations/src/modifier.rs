@@ -259,6 +259,11 @@ impl<I, C> ModifierRegistry<I, C> {
         self
     }
 
+    /// Returns whether the registry has a recipe named `name`.
+    pub fn contains(&self, name: &str) -> bool {
+        self.0.contains_key(name)
+    }
+
     /// Adds the recipes of `other`.
     ///
     /// # Panics

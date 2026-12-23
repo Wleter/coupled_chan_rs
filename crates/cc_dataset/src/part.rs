@@ -33,6 +33,8 @@ use arrow_schema::{
     Schema,
 };
 
+use crate::SyncedFile;
+
 /// The version of the layout of a part, written to its header as `format_version`.
 pub const FORMAT_VERSION: u32 = 1;
 
@@ -61,7 +63,8 @@ pub enum DatasetError {
 ///
 /// The file is named `<seconds since the Unix epoch>-<random number>.arrows`. The random number
 /// keeps the names of parts created at the same time by different processes apart. An existing file
-/// is never opened.
+/// is never opened. Rows are forced to disk as described for [`SyncedFile`]; call its
+/// [`sync`](SyncedFile::sync) after [`PartWriter::finish`] to include the last ones.
 ///
 /// See [`PartWriter::new`] for `columns` and `header`.
 ///
@@ -72,7 +75,7 @@ pub fn create_part(
     dir: &Path,
     columns: Vec<Field>,
     header: HashMap<String, String>,
-) -> Result<PartWriter<File>, DatasetError> {
+) -> Result<PartWriter<SyncedFile>, DatasetError> {
     let create_error = |path: &Path| {
         let path = path.to_owned();
         |source| DatasetError::Create { path, source }
@@ -85,7 +88,7 @@ pub fn create_part(
     let path = dir.join(format!("{seconds}-{random:016x}.{PART_EXTENSION}"));
     let file = File::create_new(&path).map_err(create_error(&path))?;
 
-    PartWriter::new(file, columns, header)
+    PartWriter::new(SyncedFile::new(file), columns, header)
 }
 
 /// A writer of one part of a dataset to the output `W`.
