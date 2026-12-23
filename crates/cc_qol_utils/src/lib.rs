@@ -1,7 +1,6 @@
 pub mod hash_vec;
 pub mod params;
 pub mod potential_loader;
-pub mod problem_selector;
 
 #[derive(Debug, Clone)]
 pub struct Composite<P> {
