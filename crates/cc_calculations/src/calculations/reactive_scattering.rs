@@ -2,13 +2,11 @@
 
 use std::f64::consts::PI;
 
-use cc_math_utils::bessel::{
-    riccati_i_log_deriv,
-    riccati_j_deriv,
-    riccati_k_log_deriv,
-    riccati_n_deriv,
-};
 use cc_system::System;
+use coupled_chan::asymptotic::{
+    AsymptoticChannels,
+    FreeSolutions,
+};
 use coupled_chan::cc_propagator::{
     Boundary,
     ConnectionWatcher,
@@ -133,18 +131,7 @@ impl<I> SingleCalc<I> for ReactiveScatteringCalc {
 
         let size = w_matrix.size();
         let asymptote = &w_matrix.asymptote();
-        let levels = asymptote.levels();
-
-        let is_open_channel_n = levels
-            .asymptote
-            .iter()
-            .map(|&val| val < asymptote.energy)
-            .collect::<Vec<bool>>();
-        let momenta_n: Vec<f64> = levels
-            .asymptote
-            .iter()
-            .map(|&val| (2.0 * asymptote.system_params().mass * (asymptote.energy - val).abs()).sqrt())
-            .collect();
+        let channels = AsymptoticChannels::new(asymptote);
 
         let transf: Mat<c64> = if let Some(transformation) = asymptote.transformation() {
             Mat::from_fn(transformation.nrows(), transformation.ncols(), |i, j| {
@@ -159,27 +146,24 @@ impl<I> SingleCalc<I> for ReactiveScatteringCalc {
         let mut influx_n = Diag::zeros(size);
         let mut influx_deriv_n = Diag::zeros(size);
 
-        for i in 0..size {
-            let momentum = momenta_n[i];
-            let l = levels.l[i];
-            if is_open_channel_n[i] {
-                let (j_riccati, j_deriv_riccati) = riccati_j_deriv(l, momentum * r_max);
-                let (n_riccati, n_deriv_riccati) = riccati_n_deriv(l, momentum * r_max);
+        for (i, channel) in channels.iter().enumerate() {
+            let FreeSolutions {
+                regular: [j, j_deriv],
+                irregular: [n, n_deriv],
+            } = channel.free_with_derivative(r_max);
 
-                influx_n[i] = c64::new(j_riccati, n_riccati) / momentum.sqrt();
-                influx_deriv_n[i] = c64::new(j_deriv_riccati, n_deriv_riccati) * momentum.sqrt();
+            if channel.is_open {
+                influx_n[i] = c64::new(j, n);
+                influx_deriv_n[i] = c64::new(j_deriv, n_deriv);
 
-                outflux_n[i] = c64::new(j_riccati, -n_riccati) / momentum.sqrt();
-                outflux_deriv_n[i] = c64::new(j_deriv_riccati, -n_deriv_riccati) * momentum.sqrt();
+                outflux_n[i] = c64::new(j, -n);
+                outflux_deriv_n[i] = c64::new(j_deriv, -n_deriv);
             } else {
-                let ratio_i = riccati_i_log_deriv(l, momentum * r_max);
-                let ratio_k = riccati_k_log_deriv(l, momentum * r_max);
+                influx_n[i] = c64::from(j);
+                influx_deriv_n[i] = c64::from(j_deriv);
 
-                influx_n[i] = c64::from(1.);
-                influx_deriv_n[i] = c64::from(ratio_i) * momentum;
-
-                outflux_n[i] = c64::from(1.);
-                outflux_deriv_n[i] = c64::from(ratio_k) * momentum;
+                outflux_n[i] = c64::from(n);
+                outflux_deriv_n[i] = c64::from(n_deriv);
             }
         }
 
@@ -228,56 +212,23 @@ impl<I> SingleCalc<I> for ReactiveScatteringCalc {
 
         let s_0_matrix = -g_o_terms * &f_0 * (&influx_deriv_n + &outflux_deriv_n * &s_n_matrix);
 
-        let open_channel_count = is_open_channel_n.iter().filter(|val| **val).count();
-        let mut red_s_0_norm_sqr = vec![0.0; open_channel_count];
-        let mut red_s_n_matrix = Mat::<c64>::zeros(open_channel_count, open_channel_count);
-
-        let mut j_full = 0;
-        for j in 0..open_channel_count {
-            while !is_open_channel_n[j_full] {
-                j_full += 1
-            }
-
-            let mut i_full = 0;
-            for i in 0..open_channel_count {
-                while !is_open_channel_n[i_full] {
-                    i_full += 1
-                }
-
-                red_s_n_matrix[(i, j)] = s_n_matrix[(i_full, j_full)];
-                i_full += 1;
-            }
-
-            for i in 0..size {
-                if is_open_channel_0[i] {
-                    red_s_0_norm_sqr[j] += s_0_matrix[(i, j_full)].norm_sqr();
-                }
-            }
-
-            j_full += 1;
-        }
-
-        let entrance = asymptote.system_params().entrance;
-        let entrance_red = is_open_channel_n
-            .iter()
-            .enumerate()
-            .filter(|(_, x)| **x)
-            .enumerate()
-            .find(|(_, (i, _))| *i == entrance)
-            .expect("Closed entrance channel")
-            .0;
-
-        let momenta_red: Vec<f64> = momenta_n
-            .into_iter()
-            .zip(is_open_channel_n)
-            .filter(|(_, i)| *i)
-            .map(|(p, _)| p)
+        let red_s_n_matrix = channels.open_block(s_n_matrix.as_ref());
+        let red_s_0_norm_sqr: Vec<f64> = (channels.open().iter())
+            .map(|&j| {
+                (0..size)
+                    .filter(|&i| is_open_channel_0[i])
+                    .map(|i| s_0_matrix[(i, j)].norm_sqr())
+                    .sum()
+            })
             .collect();
+
+        let entrance_red = channels.open_entrance();
+        let momenta_red = channels.open_momenta();
         let momentum_entrance = momenta_red[entrance_red];
 
         let s_entrance = red_s_n_matrix[(entrance_red, entrance_red)];
         let s_length = 1. / Complex64::new(0., momentum_entrance) * (1. - s_entrance) / (1. + s_entrance);
-        let cross_sects_to: Vec<f64> = (0..open_channel_count)
+        let cross_sects_to: Vec<f64> = (0..channels.open().len())
             .into_iter()
             .map(|i| {
                 if i == entrance_red {

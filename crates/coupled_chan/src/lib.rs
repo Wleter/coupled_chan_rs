@@ -1,3 +1,4 @@
+pub mod asymptotic;
 pub mod bound;
 pub mod coupling;
 pub mod s_matrix;

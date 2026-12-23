@@ -1,15 +1,5 @@
 use std::f64::consts::PI;
 
-use cc_math_utils::bessel::{
-    ratio_riccati_i,
-    ratio_riccati_k,
-    riccati_i_log_deriv,
-    riccati_j,
-    riccati_j_deriv,
-    riccati_k_log_deriv,
-    riccati_n,
-    riccati_n_deriv,
-};
 use cc_propagator::multi_channel::{
     Matrix,
     WMatrix,
@@ -27,7 +17,13 @@ use faer::{
 };
 use num_complex::Complex64;
 
+use crate::asymptotic::{
+    AsymptoticChannel,
+    AsymptoticChannels,
+    FreeSolutions,
+};
 use crate::coupling::{
+    Asymptote,
     CollisionWMatrix,
     RCoupling,
 };
@@ -55,106 +51,24 @@ impl SMatrix {
         }
     }
 
+    /// Returns the S matrix of the solution `sol` of the coupled equations given by `w_matrix`,
+    /// which has to be negligibly coupled at `sol.r`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the entrance channel is closed.
     pub fn from_log_deriv(sol: &Solution<LogDeriv<Matrix>>, w_matrix: &CollisionWMatrix<impl RCoupling>) -> SMatrix {
-        let size = w_matrix.size();
-        let r = sol.r;
-
-        let asymptote = &w_matrix.asymptote();
-        let levels = asymptote.levels();
-
-        let is_open_channel = levels
-            .asymptote
-            .iter()
-            .map(|&val| val < asymptote.energy)
-            .collect::<Vec<bool>>();
-        let momenta: Vec<f64> = levels
-            .asymptote
-            .iter()
-            .map(|&val| (2.0 * asymptote.system_params().mass * (asymptote.energy - val).abs()).sqrt())
-            .collect();
-
-        let log_deriv = if let Some(transformation) = asymptote.transformation() {
-            crate::transform_rev(&sol.sol.0, transformation)
-        } else {
-            sol.sol.0.clone()
-        };
-
-        let mut j_last = Mat::zeros(size, size);
-        let mut j_deriv_last = Mat::zeros(size, size);
-        let mut n_last = Mat::zeros(size, size);
-        let mut n_deriv_last = Mat::zeros(size, size);
-
-        for i in 0..size {
-            let momentum = momenta[i];
-            let l = levels.l[i];
-            if is_open_channel[i] {
-                let (j_riccati, j_deriv_riccati) = riccati_j_deriv(l, momentum * r);
-                let (n_riccati, n_deriv_riccati) = riccati_n_deriv(l, momentum * r);
-
-                j_last[(i, i)] = j_riccati / momentum.sqrt();
-                j_deriv_last[(i, i)] = j_deriv_riccati * momentum.sqrt();
-                n_last[(i, i)] = n_riccati / momentum.sqrt();
-                n_deriv_last[(i, i)] = n_deriv_riccati * momentum.sqrt();
-            } else {
-                let ratio_i = riccati_i_log_deriv(l, momentum * r);
-                let ratio_k = riccati_k_log_deriv(l, momentum * r);
-
-                j_deriv_last[(i, i)] = ratio_i * momentum;
-                j_last[(i, i)] = 1.0;
-                n_deriv_last[(i, i)] = ratio_k * momentum;
-                n_last[(i, i)] = 1.0;
-            }
-        }
-
-        let denominator = (&log_deriv * n_last - n_deriv_last).partial_piv_lu();
-        let denominator = denominator.inverse();
-
-        let k_matrix = -denominator * (&log_deriv * j_last - j_deriv_last);
-
-        let open_channel_count = is_open_channel.iter().filter(|val| **val).count();
-        let mut red_ik_matrix = Mat::<c64>::zeros(open_channel_count, open_channel_count);
-
-        let mut i_full = 0;
-        for i in 0..open_channel_count {
-            while !is_open_channel[i_full] {
-                i_full += 1
-            }
-
-            let mut j_full = 0;
-            for j in 0..open_channel_count {
-                while !is_open_channel[j_full] {
-                    j_full += 1
-                }
-
-                red_ik_matrix[(i, j)] = c64::new(0.0, k_matrix[(i_full, j_full)]);
-                j_full += 1;
-            }
-            i_full += 1;
-        }
-        let id = Mat::<c64>::identity(open_channel_count, open_channel_count);
-
-        let denominator = (&id - &red_ik_matrix).partial_piv_lu();
-        let denominator = denominator.inverse();
-        let s_matrix = denominator * (id + red_ik_matrix);
-        let entrance = is_open_channel
-            .iter()
-            .enumerate()
-            .filter(|(_, x)| **x)
-            .enumerate()
-            .find(|(_, (i, _))| *i == asymptote.system_params().entrance)
-            .expect("Closed entrance channel")
-            .0;
-
-        let momenta = momenta
-            .into_iter()
-            .zip(is_open_channel)
-            .filter(|(_, i)| *i)
-            .map(|(p, _)| p)
-            .collect();
-
-        SMatrix::new(s_matrix, momenta, entrance)
+        Self::from_matching(&sol.sol.0, w_matrix.asymptote(), |channel| {
+            channel.free_with_derivative(sol.r)
+        })
     }
 
+    /// Returns the S matrix of the Numerov solution `sol` of the coupled equations given by
+    /// `w_matrix`, which has to be negligibly coupled at `sol.r - sol.dr`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the entrance channel is closed.
     pub fn from_ratio(sol: &Solution<Ratio<Matrix>>, w_matrix: &CollisionWMatrix<impl RCoupling>) -> SMatrix {
         let size = w_matrix.size();
         let r_last = sol.r;
@@ -172,94 +86,50 @@ impl SMatrix {
 
         let wave_ratio = f_last.partial_piv_lu().inverse() * sol.sol.0.as_ref() * f_prev_last;
 
-        let asymptote = &w_matrix.asymptote();
-        let levels = asymptote.levels();
+        Self::from_matching(&wave_ratio, w_matrix.asymptote(), |channel| {
+            channel.free_at_two_points(r_prev_last, r_last)
+        })
+    }
 
-        let wave_ratio = if let Some(transformation) = asymptote.transformation() {
-            crate::transform_rev(&wave_ratio, transformation)
-        } else {
-            wave_ratio
+    /// Returns the S matrix of the solution `ψ` known by the matrix `relation = B A⁻¹` in the
+    /// propagation basis, where `A` and `B` are the two numbers of [`FreeSolutions`] for `ψ`, such
+    /// as its value and derivative. `free` returns these numbers for the free solutions of a
+    /// channel.
+    ///
+    /// With `ψ = J + N K`, where `J` and `N` are the regular and irregular free solutions,
+    /// `B = relation A` gives `K = -(relation N_a - N_b)⁻¹ (relation J_a - J_b)`. The S matrix is
+    /// `(1 - iK)⁻¹ (1 + iK)` with the open–open block of `K`.
+    fn from_matching(
+        relation: &Matrix,
+        asymptote: &Asymptote,
+        free: impl Fn(&AsymptoticChannel) -> FreeSolutions,
+    ) -> SMatrix {
+        let channels = AsymptoticChannels::new(asymptote);
+        let free: Vec<_> = channels.iter().map(free).collect();
+
+        let transformed;
+        let relation = match asymptote.transformation() {
+            Some(transformation) => {
+                transformed = crate::transform_rev(relation, transformation);
+                &transformed
+            }
+            None => relation,
         };
 
-        let is_open_channel = levels
-            .asymptote
-            .iter()
-            .map(|&val| val < asymptote.energy)
-            .collect::<Vec<bool>>();
-        let momenta: Vec<f64> = levels
-            .asymptote
-            .iter()
-            .map(|&val| (2.0 * asymptote.system_params().mass * (asymptote.energy - val).abs()).sqrt())
-            .collect();
+        let mismatch = |numbers: fn(&FreeSolutions) -> [f64; 2]| {
+            Mat::from_fn(channels.len(), channels.len(), |i, j| {
+                let [a, b] = numbers(&free[j]);
+                relation[(i, j)] * a - if i == j { b } else { 0.0 }
+            })
+        };
+        let k_matrix = -mismatch(|x| x.irregular).partial_piv_lu().inverse() * mismatch(|x| x.regular);
 
-        let mut j_last = Mat::zeros(size, size);
-        let mut j_prev_last = Mat::zeros(size, size);
-        let mut n_last = Mat::zeros(size, size);
-        let mut n_prev_last = Mat::zeros(size, size);
+        let open_k = channels.open_block(k_matrix.as_ref());
+        let ik = Mat::from_fn(open_k.nrows(), open_k.ncols(), |i, j| c64::new(0.0, open_k[(i, j)]));
+        let id = Mat::<c64>::identity(ik.nrows(), ik.ncols());
+        let s_matrix = (&id - &ik).partial_piv_lu().inverse() * (id + ik);
 
-        for i in 0..size {
-            let momentum = momenta[i];
-            let l = levels.l[i];
-            if is_open_channel[i] {
-                j_last[(i, i)] = riccati_j(l, momentum * r_last) / momentum.sqrt();
-                j_prev_last[(i, i)] = riccati_j(l, momentum * r_prev_last) / momentum.sqrt();
-                n_last[(i, i)] = riccati_n(l, momentum * r_last) / momentum.sqrt();
-                n_prev_last[(i, i)] = riccati_n(l, momentum * r_prev_last) / momentum.sqrt();
-            } else {
-                j_last[(i, i)] = ratio_riccati_i(l, momentum * r_last, momentum * r_prev_last);
-                j_prev_last[(i, i)] = 1.0;
-                n_last[(i, i)] = ratio_riccati_k(l, momentum * r_last, momentum * r_prev_last);
-                n_prev_last[(i, i)] = 1.0;
-            }
-        }
-
-        let denominator = (&wave_ratio * n_prev_last - n_last).partial_piv_lu();
-        let denominator = denominator.inverse();
-
-        let k_matrix = -denominator * (wave_ratio * j_prev_last - j_last);
-
-        let open_channel_count = is_open_channel.iter().filter(|val| **val).count();
-        let mut red_ik_matrix = Mat::<c64>::zeros(open_channel_count, open_channel_count);
-
-        let mut i_full = 0;
-        for i in 0..open_channel_count {
-            while !is_open_channel[i_full] {
-                i_full += 1
-            }
-
-            let mut j_full = 0;
-            for j in 0..open_channel_count {
-                while !is_open_channel[j_full] {
-                    j_full += 1
-                }
-
-                red_ik_matrix[(i, j)] = c64::new(0.0, k_matrix[(i_full, j_full)]);
-                j_full += 1;
-            }
-            i_full += 1;
-        }
-        let id = Mat::<c64>::identity(open_channel_count, open_channel_count);
-
-        let denominator = (&id - &red_ik_matrix).partial_piv_lu();
-        let denominator = denominator.inverse();
-        let s_matrix = denominator * (id + red_ik_matrix);
-        let entrance = is_open_channel
-            .iter()
-            .enumerate()
-            .filter(|(_, x)| **x)
-            .enumerate()
-            .find(|(_, (i, _))| *i == asymptote.system_params().entrance)
-            .expect("Closed entrance channel")
-            .0;
-
-        let momenta = momenta
-            .into_iter()
-            .zip(is_open_channel)
-            .filter(|(_, i)| *i)
-            .map(|(p, _)| p)
-            .collect();
-
-        SMatrix::new(s_matrix, momenta, entrance)
+        SMatrix::new(s_matrix, channels.open_momenta(), channels.open_entrance())
     }
 
     pub fn s_matrix(&self) -> MatRef<'_, c64> {
@@ -332,5 +202,200 @@ impl SMatrix {
     /// sections from i-th channel to j-th channel.
     pub fn cross_sects(&self) -> Mat<f64> {
         Mat::from_fn(self.momenta.len(), self.momenta.len(), |c, r| self.cross_sect(c, r))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use cc_math_utils::assert_approx_eq;
+    use single_chan::interaction::AsymptoteDep;
+
+    use super::*;
+    use crate::coupling::{
+        CollisionParams,
+        Levels,
+    };
+
+    const MASS: f64 = 1.5;
+    const ENERGY: f64 = 0.7;
+
+    /// No interaction, for the given number of channels.
+    struct Free(usize);
+
+    impl RCoupling for Free {
+        fn value_inplace_add(&self, _r: f64, _channels: &mut Matrix) {}
+
+        fn size(&self) -> usize {
+            self.0
+        }
+
+        fn asymptote_dep(&self) -> AsymptoteDep {
+            AsymptoteDep::Const
+        }
+    }
+
+    /// Channels `l = 0` (open), `l = 0` (closed) and `l = 1` (open, entrance).
+    fn levels() -> Levels {
+        Levels {
+            l: vec![0, 0, 1],
+            asymptote: vec![0.4, 2.0, 0.1],
+        }
+    }
+
+    fn params(entrance: usize) -> CollisionParams {
+        CollisionParams::new(MASS, ENERGY, entrance)
+    }
+
+    /// `sqrt(2m |E - threshold|)` of the channels, with `E` measured from the last threshold.
+    fn momenta() -> [f64; 3] {
+        [0.4, 2.0, 0.1].map(|threshold: f64| (2.0 * MASS * (0.1 + ENERGY - threshold).abs()).sqrt())
+    }
+
+    /// A symmetric K matrix on all channels.
+    fn k_matrix() -> Matrix {
+        let k = [[0.8, -0.3, 0.5], [-0.3, 0.6, 0.2], [0.5, 0.2, -1.1]];
+
+        Mat::from_fn(3, 3, |i, j| k[i][j])
+    }
+
+    /// Returns the value and the derivative of `J + N K` at `r` from the closed forms of the free
+    /// solutions `J` and `N` of the channels of [`levels`].
+    fn wave(r: f64) -> (Matrix, Matrix) {
+        let [k0, kappa, k1] = momenta();
+        let (sin, cos) = (k0 * r).sin_cos();
+        let (x, (sin1, cos1)) = (k1 * r, (k1 * r).sin_cos());
+
+        // [regular, its derivative, irregular, its derivative]
+        let free = [
+            [sin, k0 * cos, cos, -k0 * sin].map(|f| f / k0.sqrt()),
+            [
+                (kappa * r).sinh(),
+                kappa * (kappa * r).cosh(),
+                (-kappa * r).exp(),
+                -kappa * (-kappa * r).exp(),
+            ],
+            [
+                sin1 / x - cos1,
+                k1 * (cos1 / x - sin1 / (x * x) + sin1),
+                cos1 / x + sin1,
+                k1 * (-sin1 / x - cos1 / (x * x) + cos1),
+            ]
+            .map(|f| f / k1.sqrt()),
+        ];
+        let combine = |regular: usize, irregular: usize| {
+            let k = k_matrix();
+            Mat::from_fn(3, 3, |i, j| {
+                free[i][irregular] * k[(i, j)] + if i == j { free[i][regular] } else { 0.0 }
+            })
+        };
+
+        (combine(0, 2), combine(1, 3))
+    }
+
+    /// Checks that `s` is the S matrix `(1 - iK)⁻¹ (1 + iK)` of [`k_matrix`] with entrance `l = 1`.
+    fn assert_s_matrix(s: &SMatrix) {
+        assert_eq!(s.entrance_number(), 1);
+        assert_approx_eq!(s.momenta()[0], momenta()[0], 1e-14);
+        assert_approx_eq!(s.momenta()[1], momenta()[2], 1e-14);
+        assert_eq!(s.s_matrix().shape(), (2, 2));
+
+        // the inverse of the 2 × 2 matrix `1 - iK` in closed form
+        let k = k_matrix();
+        let [a, b, d] = [k[(0, 0)], k[(0, 2)], k[(2, 2)]].map(|k| Complex64::new(0.0, k));
+        let det = (1.0 - a) * (1.0 - d) - b * b;
+        let expected = [
+            [((1.0 - d) * (1.0 + a) + b * b) / det, 2.0 * b / det],
+            [2.0 * b / det, ((1.0 - a) * (1.0 + d) + b * b) / det],
+        ];
+        for i in 0..2 {
+            for j in 0..2 {
+                let (s, expected) = (s.s_matrix()[(i, j)], expected[i][j]);
+                assert!((s - expected).norm() < 1e-13, "({i}, {j}): {s} != {expected}");
+            }
+        }
+    }
+
+    /// A rotation that mixes all channels.
+    fn rotation() -> Matrix {
+        let plane = |p: usize, q: usize, angle: f64| {
+            let mut mat = Matrix::identity(3, 3);
+            mat[(p, p)] = angle.cos();
+            mat[(q, q)] = angle.cos();
+            mat[(p, q)] = -angle.sin();
+            mat[(q, p)] = angle.sin();
+            mat
+        };
+
+        plane(0, 1, 0.4) * plane(1, 2, 1.1) * plane(0, 2, -0.7)
+    }
+
+    /// The asymptotes with [`levels`] in the asymptotic eigenbasis and in a rotated basis, and the
+    /// transformation of matrices from the first to the second.
+    fn asymptotes() -> [(Asymptote, Matrix); 2] {
+        let u = rotation();
+
+        [
+            (Asymptote::new_diagonal(levels(), params(2)), Matrix::identity(3, 3)),
+            (Asymptote::new_general(levels(), u.clone(), params(2)), u),
+        ]
+    }
+
+    #[test]
+    fn test_from_log_deriv() {
+        for (asymptote, u) in asymptotes() {
+            let w_matrix = CollisionWMatrix::new(Free(3), asymptote);
+            for r in [1.0, 2.7] {
+                let (value, derivative) = wave(r);
+                let log_deriv = derivative * value.partial_piv_lu().inverse();
+                let sol = Solution {
+                    r,
+                    dr: 0.1,
+                    sol: LogDeriv(crate::transform(&log_deriv, &u)),
+                };
+
+                assert_s_matrix(&SMatrix::from_log_deriv(&sol, &w_matrix));
+            }
+        }
+    }
+
+    #[test]
+    fn test_from_ratio() {
+        for (asymptote, u) in asymptotes() {
+            let w_matrix = CollisionWMatrix::new(Free(3), asymptote);
+            let dr = 0.3;
+            // `1 + dr² W / 12`, the factor between the wave function and the Numerov function
+            let numerov = |r: f64| {
+                let mut w = Matrix::zeros(3, 3);
+                w_matrix.value_inplace(r, &mut w);
+                w_matrix.id() + w * (dr * dr / 12.0)
+            };
+
+            for r in [1.0, 2.7] {
+                let ratio = wave(r).0 * wave(r - dr).0.partial_piv_lu().inverse();
+                let ratio = numerov(r) * crate::transform(&ratio, &u) * numerov(r - dr).partial_piv_lu().inverse();
+                let sol = Solution {
+                    r,
+                    dr,
+                    sol: Ratio(ratio),
+                };
+
+                assert_s_matrix(&SMatrix::from_ratio(&sol, &w_matrix));
+            }
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "Closed entrance channel")]
+    fn test_closed_entrance() {
+        let mut collision = params(2);
+        collision.energy = -0.05;
+        let w_matrix = CollisionWMatrix::new(Free(3), Asymptote::new_diagonal(levels(), collision));
+        let sol = Solution {
+            r: 1.0,
+            dr: 0.1,
+            sol: LogDeriv(Matrix::identity(3, 3)),
+        };
+
+        SMatrix::from_log_deriv(&sol, &w_matrix);
     }
 }
