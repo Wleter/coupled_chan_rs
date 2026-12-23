@@ -591,7 +591,10 @@ name = "coupled_chan_cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "arrow-ipc",
  "cc_calculations",
+ "cc_dataset",
+ "cc_math_utils",
  "cc_problems",
  "clap",
  "json5",

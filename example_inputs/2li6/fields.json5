@@ -18,6 +18,6 @@
       max: { magnetic_field: [1200, "Gauss"] },
       err: { magnetic_field: [1e-3, "Gauss"] }
     },
-    save_filepath: "./example_analysis/outputs/fields",
+    save_filepath: "./example_analysis/outputs/li2/fields",
   }
 }

@@ -1,0 +1,16 @@
+{
+  $schema: "../../../../example_inputs/schemes/diatom_in_b_field_scheme.json",
+  defaults: [
+    "../../../../example_inputs/2li6/6li_2.json5",
+    "../../../../example_inputs/2li6/bound_propagation.json5",
+    "../../../../example_inputs/2li6/fields.json5",
+  ],
+  calculation_parameters: {
+    grid: {
+      start: { energy: [-1.5, "GHz"] },
+      end: { energy: [-0.5, "GHz"] },
+      n: 2
+    },
+    save_filepath: "./fields",
+  }
+}

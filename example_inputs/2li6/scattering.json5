@@ -41,6 +41,6 @@
         }
       ]
     },
-    save_filepath: "./example_analysis/outputs/scattering",
+    save_filepath: "./example_analysis/outputs/li2/scattering",
   }
 }

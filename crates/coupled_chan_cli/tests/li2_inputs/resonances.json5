@@ -1,0 +1,10 @@
+{
+  $schema: "../../../../example_inputs/schemes/diatom_in_b_field_scheme.json",
+  defaults: [
+    "../../../../example_inputs/2li6/6li_2.json5",
+    "../../../../example_inputs/2li6/resonances.json5",
+  ],
+  calculation_parameters: {
+    save_filepath: "./resonances",
+  }
+}

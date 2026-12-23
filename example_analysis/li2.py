@@ -26,7 +26,7 @@ from cc_analysis.utility import Config, plot, plot_many
 from numpy.typing import NDArray
 from units.atomic_units import Gauss, GHz
 
-CFG = Config("outputs")  # relative to the directory of this file, the working directory of a notebook
+CFG = Config("outputs/li2")  # relative to the directory of this file, the working directory of a notebook
 
 NON_REACTIVE_COLOR = "#2a78d6"
 REACTIVE_COLOR = "#eb6834"

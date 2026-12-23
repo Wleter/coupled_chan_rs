@@ -61,6 +61,6 @@
         }
       }
     },
-    save_filepath: "./example_analysis/outputs/resonances"
+    save_filepath: "./example_analysis/outputs/li2/resonances"
   }
 }

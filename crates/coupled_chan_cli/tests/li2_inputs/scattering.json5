@@ -1,0 +1,20 @@
+{
+  $schema: "../../../../example_inputs/schemes/diatom_in_b_field_scheme.json",
+  defaults: [
+    "../../../../example_inputs/2li6/6li_2.json5",
+    "../../../../example_inputs/2li6/propagation.json5",
+    "../../../../example_inputs/2li6/scattering.json5",
+  ],
+  calculation_parameters: {
+    grid: {
+      components: [
+        {
+          type: "points",
+          name: "magnetic_field",
+          values: [[0, "Gauss"], [400, "Gauss"], [800, "Gauss"], [1100, "Gauss"]]
+        }
+      ]
+    },
+    save_filepath: "./scattering",
+  }
+}

@@ -1,0 +1,16 @@
+{
+  $schema: "../../../../example_inputs/schemes/diatom_in_b_field_scheme.json",
+  defaults: [
+    "../../../../example_inputs/2li6/6li_2.json5",
+    "../../../../example_inputs/2li6/propagation.json5",
+    "../../../../example_inputs/2li6/reactive_scattering.json5",
+  ],
+  calculation_parameters: {
+    grid: {
+      start: { magnetic_field: [0, "Gauss"] },
+      end: { magnetic_field: [1200, "Gauss"] },
+      n: 5
+    },
+    save_filepath: "./reactive_scattering",
+  }
+}

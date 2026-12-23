@@ -13,6 +13,6 @@
         },
         n: 1201
     },
-    save_filepath: "./example_analysis/outputs/levels",
+    save_filepath: "./example_analysis/outputs/li2/levels",
   }
 }

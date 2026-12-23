@@ -18,6 +18,6 @@
       max: { energy: [-0, "GHz"] },
       err: { energy: [1, "Hz"] }
     },
-    save_filepath: "./example_analysis/outputs/bounds",
+    save_filepath: "./example_analysis/outputs/li2/bounds",
   }
 }

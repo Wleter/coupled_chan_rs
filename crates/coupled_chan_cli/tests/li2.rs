@@ -1,0 +1,297 @@
+//! Runs of the program on inputs in `li2_inputs`: the examples of 6Li2 in `example_inputs` on a
+//! few points.
+//!
+//! The expected values of the propagated quantities were calculated with other, more accurate
+//! propagators: `johnson_log_deriv` with `local_wavelength` steps (`wave_ratio` 3000, `dr_min` 1e-5
+//! bohr, `dr_max` 2 bohr) in all segments. The tolerances are about 3 times the largest difference
+//! from them, which is the error of the propagation in the examples.
+
+use std::fs::{
+    self,
+    File,
+};
+use std::path::{
+    Path,
+    PathBuf,
+};
+use std::process::Command;
+
+use arrow_ipc::reader::StreamReader;
+use cc_dataset::arrow_array::RecordBatch;
+use cc_dataset::arrow_array::cast::AsArray;
+use cc_dataset::arrow_array::types::{
+    Float64Type,
+    UInt64Type,
+};
+use cc_math_utils::assert_approx_eq;
+use cc_problems::hilbert_space::faer::c64;
+use cc_problems::unit_systems::atomic_units;
+use cc_problems::unit_systems::quantities::Scalar;
+use cc_problems::unit_systems::quantities::phys_quantities::{
+    Energy,
+    MagneticDipole,
+    MagneticField,
+};
+use serde_json::{
+    Value,
+    from_value,
+    json,
+};
+
+/// Returns an empty directory for the files of the test `name`.
+fn empty_dir(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("li2").join(name);
+    if dir.exists() {
+        fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir_all(&dir).unwrap();
+
+    dir
+}
+
+/// Runs the program with `args` in the directory `dir`.
+fn run(dir: &Path, args: &[&str]) {
+    let output = Command::new(env!("CARGO_BIN_EXE_coupled_chan_cli"))
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+
+    assert!(
+        output.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// Runs the input `<name>.json5` in the directory `dir`, with additional `args`.
+fn run_input(dir: &Path, name: &str, args: &[&str]) {
+    let input = format!("{}/tests/li2_inputs/{name}.json5", env!("CARGO_MANIFEST_DIR"));
+
+    run(dir, &[&["problem", "-i", &input], args].concat());
+}
+
+/// Returns the rows of all files of a dataset, sorted by the column `parameter`. Rows of one point
+/// are in the order of their calculation.
+fn read_rows(dataset: &Path, parameter: &str) -> Vec<RecordBatch> {
+    let mut rows = Vec::new();
+    for file in fs::read_dir(dataset).unwrap() {
+        let file = File::open(file.unwrap().path()).unwrap();
+        rows.extend(StreamReader::try_new(file, None).unwrap().map(Result::unwrap));
+    }
+    rows.sort_by(|a, b| number(a, parameter).total_cmp(&number(b, parameter)));
+
+    rows
+}
+
+/// Runs the input `name` and returns its rows sorted by `parameter`.
+fn calculate(name: &str, parameter: &str) -> Vec<RecordBatch> {
+    let dir = empty_dir(name);
+    run_input(&dir, name, &[]);
+
+    read_rows(&dir.join(name), parameter)
+}
+
+fn number(row: &RecordBatch, name: &str) -> f64 {
+    row[name].as_primitive::<Float64Type>().value(0)
+}
+
+fn list(row: &RecordBatch, name: &str) -> Vec<f64> {
+    row[name]
+        .as_list::<i32>()
+        .value(0)
+        .as_primitive::<Float64Type>()
+        .values()
+        .to_vec()
+}
+
+/// Returns the scattering length `(1 - S) / (1 + S) / ik` in bohr of a row with a single channel.
+fn scattering_length(row: &RecordBatch) -> c64 {
+    let channels = row["channels"].as_list::<i32>().value(0);
+    let momentum = channels.as_struct().column_by_name("momentum").unwrap();
+    let &[momentum] = &momentum.as_primitive::<Float64Type>().values()[..] else {
+        panic!("expected a single channel")
+    };
+    let &[re, im] = &list(row, "s_matrix")[..] else {
+        panic!("expected a single element of the S matrix")
+    };
+    let s = c64::new(re, im);
+
+    (1.0 - s) / (1.0 + s) / c64::new(0.0, momentum)
+}
+
+fn field(value: f64, unit: &str) -> f64 {
+    let field: Scalar<MagneticField> = from_value(json!([value, unit])).unwrap();
+
+    atomic_units::units_converter().scalar_value(&field)
+}
+
+fn energy(value: f64, unit: &str) -> f64 {
+    let energy: Scalar<Energy> = from_value(json!([value, unit])).unwrap();
+
+    atomic_units::units_converter().scalar_value(&energy)
+}
+
+#[test]
+fn test_scattering() {
+    let rows = calculate("scattering", "magnetic_field");
+    let expected = [
+        (0.0, -7.187864016686893),
+        (400.0, -369.2558657147174),
+        (800.0, 2814.286107730155),
+        (1100.0, -3568.50727172496),
+    ];
+    assert_eq!(rows.len(), expected.len());
+
+    for (row, (b, a)) in rows.iter().zip(expected) {
+        assert_approx_eq!(number(row, "magnetic_field"), field(b, "Gauss"), 1e-14);
+        assert_approx_eq!(scattering_length(row).re, a, 2e-5, "B = {b} G");
+        assert!(number(row, "flux_defect") < 1e-14, "B = {b} G");
+    }
+}
+
+#[test]
+fn test_reactive_scattering() {
+    let rows = calculate("reactive_scattering", "magnetic_field");
+    let expected = [
+        (0.0, c64::new(-46.634549462112034, -82.84551212037361)),
+        (300.0, c64::new(-882.0998136799647, -507.84385104440577)),
+        (600.0, c64::new(-1641.5269624117473, -508.23649738662164)),
+        (900.0, c64::new(-1936.03135830265, -339.5306548255435)),
+        (1200.0, c64::new(-2039.2920146073543, -219.31586683560414)),
+    ];
+    assert_eq!(rows.len(), expected.len());
+
+    for (row, (b, a)) in rows.iter().zip(expected) {
+        assert_approx_eq!(number(row, "magnetic_field"), field(b, "Gauss"), 1e-14);
+        assert_approx_eq!((scattering_length(row) / a - 1.0).norm(), 0.0, 4e-5, "B = {b} G");
+        assert!(number(row, "flux_defect") < 1.5e-6, "B = {b} G");
+    }
+}
+
+/// Checks the found `parameter` of bound states, given as `(grid value, nodes, parameter)`.
+fn check_bound_states(rows: &[RecordBatch], grid: &str, expected: &[(f64, u64, f64)]) {
+    assert_eq!(rows.len(), expected.len());
+
+    for (row, &(value, nodes, parameter)) in rows.iter().zip(expected) {
+        assert_approx_eq!(number(row, grid), value, 1e-14);
+        assert_eq!(row["nodes"].as_primitive::<UInt64Type>().value(0), nodes);
+        assert_approx_eq!(number(row, "parameter"), parameter, 5e-5, "{grid} = {value:e}, {nodes} nodes");
+    }
+}
+
+#[test]
+fn test_bound_states_over_energy() {
+    let rows = calculate("bounds", "magnetic_field");
+    let expected = [
+        (0.0, 77, -1535.1988697012619),
+        (0.0, 78, -1524.469574457534),
+        (400.0, 77, -625.7460658368575),
+        (400.0, 78, -611.4047950092415),
+        (800.0, 77, -0.07855324766507979),
+    ];
+
+    check_bound_states(
+        &rows,
+        "magnetic_field",
+        &expected.map(|(b, nodes, e)| (field(b, "Gauss"), nodes, energy(e, "MHz"))),
+    );
+}
+
+#[test]
+fn test_bound_states_over_field() {
+    let rows = calculate("fields", "energy");
+    let expected = [
+        (-1.5, 77, 49.05515487564806),
+        (-1.5, 78, 40.59165212674106),
+        (-0.5, 77, 446.2200986682766),
+        (-0.5, 78, 440.4438922289039),
+    ];
+
+    check_bound_states(
+        &rows,
+        "energy",
+        &expected.map(|(e, nodes, b)| (energy(e, "GHz"), nodes, field(b, "Gauss"))),
+    );
+}
+
+#[test]
+fn test_resonances() {
+    let rows = calculate("resonances", "parameter_res");
+    let expected = [
+        (620.9929092642103, 0.08736060870099152, 57.194488912387044),
+        (891.2865218136725, -235.64622137518592, -1704.9773508830913),
+    ];
+    assert_eq!(rows.len(), expected.len());
+
+    for (row, (b_res, width, a_bg)) in rows.iter().zip(expected) {
+        assert_approx_eq!(number(row, "parameter_res"), field(b_res, "Gauss"), 2e-6);
+        assert_approx_eq!(number(row, "width"), field(width, "Gauss"), 1.5e-5, "B_res = {b_res} G");
+        assert_approx_eq!(number(row, "a_bg"), a_bg, 2e-6, "B_res = {b_res} G");
+    }
+}
+
+/// The levels of the pair with the projection 0 are sums of the Breit-Rabi energies of the atoms.
+#[test]
+fn test_levels() {
+    let rows = calculate("levels", "magnetic_field");
+    assert_eq!(rows.len(), 5);
+
+    let a = energy(152.13333, "MHz");
+    let g_e: Scalar<MagneticDipole> = from_value(json!([2.00231930436092, "mu_bohr"])).unwrap();
+    let g_e = atomic_units::units_converter().scalar_value(&g_e);
+
+    for row in &rows {
+        let zeeman = g_e * number(row, "magnetic_field");
+        // energies of an atom with the projection 1/2, or -1/2 for the opposite field
+        let atom = |zeeman: f64| {
+            let splitting = ((zeeman + a / 2.0).powi(2) / 4.0 + a * a / 2.0).sqrt();
+
+            [-a / 4.0 - splitting, -a / 4.0 + splitting]
+        };
+        // the projections 3/2 and -3/2 have energies a / 2 ± zeeman / 2
+        let mut expected = vec![a];
+        for e in atom(zeeman) {
+            expected.extend(atom(-zeeman).map(|x| x + e));
+        }
+        expected.sort_by(f64::total_cmp);
+
+        assert_approx_eq!(iter => list(row, "energies"), expected, 1e-12, "zeeman = {zeeman:e}");
+    }
+}
+
+/// Workers writing to one dataset calculate the same points as a single run.
+#[test]
+fn test_workers() {
+    let dir = empty_dir("workers");
+    run_input(&dir, "reactive_scattering", &[]);
+    let single = read_rows(&dir.join("reactive_scattering"), "magnetic_field");
+
+    let dir = empty_dir("workers");
+    for worker in ["0", "1"] {
+        run_input(&dir, "reactive_scattering", &["-W", "2", "-w", worker]);
+    }
+    assert_eq!(fs::read_dir(dir.join("reactive_scattering")).unwrap().count(), 2);
+    let divided = read_rows(&dir.join("reactive_scattering"), "magnetic_field");
+
+    assert_eq!(single.len(), divided.len());
+    for (a, b) in single.iter().zip(&divided) {
+        assert_eq!(a.columns(), b.columns());
+    }
+}
+
+/// The schema in `example_inputs`, used by editors, is that of the problem.
+#[test]
+fn test_example_schema() {
+    let dir = empty_dir("schema");
+    run(&dir, &["scheme", "-p", "diatom in B field", "-s", "schema.json"]);
+
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../example_inputs/schemes");
+    let read = |path: PathBuf| -> Value { serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap() };
+
+    assert_eq!(
+        read(dir.join("schema.json")),
+        read(examples.join("diatom_in_b_field_scheme.json")),
+        "regenerate it with the `scheme` command"
+    );
+}
