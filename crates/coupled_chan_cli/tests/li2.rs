@@ -6,6 +6,7 @@
 //! bohr, `dr_max` 2 bohr) in all segments. The tolerances are about 3 times the largest difference
 //! from them, which is the error of the propagation in the examples.
 
+use std::ffi::OsString;
 use std::fs::{
     self,
     File,
@@ -14,7 +15,10 @@ use std::path::{
     Path,
     PathBuf,
 };
-use std::process::Command;
+use std::process::{
+    Command,
+    Output,
+};
 
 use arrow_ipc::reader::StreamReader;
 use cc_dataset::arrow_array::RecordBatch;
@@ -49,13 +53,18 @@ fn empty_dir(name: &str) -> PathBuf {
     dir
 }
 
-/// Runs the program with `args` in the directory `dir`.
-fn run(dir: &Path, args: &[&str]) {
-    let output = Command::new(env!("CARGO_BIN_EXE_coupled_chan_cli"))
+/// Returns the output of the program run with `args` in the directory `dir`.
+fn output(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_coupled_chan_cli"))
         .args(args)
         .current_dir(dir)
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+/// Runs the program with `args` in the directory `dir`, expecting success.
+fn run(dir: &Path, args: &[&str]) {
+    let output = output(dir, args);
 
     assert!(
         output.status.success(),
@@ -64,11 +73,14 @@ fn run(dir: &Path, args: &[&str]) {
     );
 }
 
-/// Runs the input `<name>.json5` in the directory `dir`, with additional `args`.
-fn run_input(dir: &Path, name: &str, args: &[&str]) {
-    let input = format!("{}/tests/li2_inputs/{name}.json5", env!("CARGO_MANIFEST_DIR"));
+/// Returns the path of the input `<name>.json5`.
+fn input_path(name: &str) -> String {
+    format!("{}/tests/li2_inputs/{name}.json5", env!("CARGO_MANIFEST_DIR"))
+}
 
-    run(dir, &[&["problem", "-i", &input], args].concat());
+/// Runs the input `name` in the directory `dir`, with additional `args`.
+fn run_input(dir: &Path, name: &str, args: &[&str]) {
+    run(dir, &[&["problem", "-i", &input_path(name)], args].concat());
 }
 
 /// Returns the rows of all files of a dataset, sorted by the column `parameter`. Rows of one point
@@ -278,6 +290,40 @@ fn test_workers() {
     for (a, b) in single.iter().zip(&divided) {
         assert_eq!(a.columns(), b.columns());
     }
+}
+
+/// Returns the names of the files in the directory `dir`, sorted.
+fn file_names(dir: &Path) -> Vec<OsString> {
+    let mut names: Vec<_> = fs::read_dir(dir).unwrap().map(|x| x.unwrap().file_name()).collect();
+    names.sort();
+
+    names
+}
+
+#[test]
+fn test_replace() {
+    let dir = empty_dir("replace");
+    let dataset = dir.join("levels");
+
+    // nothing to replace, then a run that adds a file
+    run_input(&dir, "levels", &["--replace"]);
+    run_input(&dir, "levels", &[]);
+    let earlier = file_names(&dataset);
+    assert_eq!(earlier.len(), 2);
+
+    // workers would remove the files of each other
+    let input = input_path("levels");
+    let divided = output(&dir, &["problem", "-i", &input, "-W", "2", "--replace"]);
+    assert!(!divided.status.success());
+    assert_eq!(file_names(&dataset), earlier);
+
+    // only the files of results are removed
+    fs::write(dataset.join("notes.txt"), "").unwrap();
+    run_input(&dir, "levels", &["--replace"]);
+    let names = file_names(&dataset);
+    assert_eq!(names.len(), 2);
+    assert!(names.contains(&"notes.txt".into()));
+    assert!(names.iter().all(|x| !earlier.contains(x)));
 }
 
 /// The schema in `example_inputs`, used by editors, is that of the problem.

@@ -24,9 +24,10 @@ Run the inputs from the root of the repository (here in bash, about 80 s on 12 t
         cargo run --release -p coupled_chan_cli -- problem -i example_inputs/2li6/$name.json5
     done
 
-Each calculation writes the dataset `outputs/li2/<name>`. Running it again adds a file to the dataset and does not replace
-the old one; of points calculated several times, the reader keeps the newest. After changing an input, remove its
-dataset first, otherwise the points of both versions are read.
+Each calculation writes the dataset `outputs/li2/<name>`. Running it again adds a file to the dataset, which is useful to
+add points; of points calculated several times, the reader keeps the newest. After changing anything but the grid, add
+`--replace` to the command, which removes the files of earlier runs once the new one has succeeded. Otherwise the points
+of both versions are read.
 
 ## Running the analysis
 

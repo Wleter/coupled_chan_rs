@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fs::{
     File,
     create_dir_all,
+    read_dir,
 };
 use std::hash::{
     BuildHasher,
@@ -89,6 +90,25 @@ pub fn create_part(
     let file = File::create_new(&path).map_err(create_error(&path))?;
 
     PartWriter::new(SyncedFile::new(file), columns, header)
+}
+
+/// Returns the paths of the parts in the directory `dir`, in arbitrary order; none if it does not
+/// exist.
+///
+/// # Errors
+///
+/// Returns an error if the directory cannot be read.
+pub fn list_parts(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let entries = match read_dir(dir) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => entries?,
+    };
+    let paths = entries.map(|entry| Ok(entry?.path())).collect::<io::Result<Vec<_>>>()?;
+
+    Ok(paths
+        .into_iter()
+        .filter(|path| path.extension().is_some_and(|x| x == PART_EXTENSION))
+        .collect())
 }
 
 /// A writer of one part of a dataset to the output `W`.

@@ -28,6 +28,7 @@ pub use part::{
     PART_EXTENSION,
     PartWriter,
     create_part,
+    list_parts,
 };
 pub use synced_file::{
     SYNC_INTERVAL,

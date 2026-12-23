@@ -30,13 +30,18 @@ pub struct ProblemArgs {
     /// worker number for task assignment
     #[arg(short('w'), long, default_value_t = 0)]
     worker: usize,
+
+    /// remove the results of earlier runs from the output directory after a successful run, not
+    /// available with more than one worker
+    #[arg(short, long)]
+    replace: bool,
 }
 
 impl ProblemArgs {
     pub fn run_problems(self, problems: AvailableProblems) -> Result<()> {
         let input = parse_input_defaults(&self.input)?;
 
-        problems.run(into_problem_input(input, self.worker, self.workers)?)
+        problems.run(into_problem_input(input, self.worker, self.workers, self.replace)?)
     }
 }
 
@@ -144,7 +149,7 @@ struct ProgramInput {
     calculation_parameters: Value,
 }
 
-pub fn into_problem_input(parsed: Value, worker: usize, workers: usize) -> Result<ProblemInput> {
+pub fn into_problem_input(parsed: Value, worker: usize, workers: usize, replace: bool) -> Result<ProblemInput> {
     let input: ProgramInput = serde_json::from_value(parsed)?;
 
     Ok(ProblemInput {
@@ -155,5 +160,6 @@ pub fn into_problem_input(parsed: Value, worker: usize, workers: usize) -> Resul
         calculation_parameters: input.calculation_parameters,
         worker,
         workers,
+        replace,
     })
 }

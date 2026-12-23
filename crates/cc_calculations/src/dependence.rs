@@ -1,3 +1,4 @@
+use std::fs::remove_file;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{
@@ -14,6 +15,7 @@ use anyhow::{
     Error,
     Result,
     bail,
+    ensure,
 };
 use cc_dataset::arrow_array::{
     ArrayRef,
@@ -29,6 +31,7 @@ use cc_dataset::arrow_schema::{
 use cc_dataset::{
     PartWriter,
     create_part,
+    list_parts,
 };
 use cc_system::System;
 use indicatif::{
@@ -121,6 +124,11 @@ pub trait SingleCalc<I>: Send + Sync {
 ///
 /// The header has the problem input (`input`, JSON), the `worker` and number of `workers`, the
 /// version of this crate (`code_version`) and the `units` of all numbers outside `input`.
+///
+/// With [`replace`](crate::problem::ProblemInput::replace), the parts that were in the dataset at the
+/// start of the run are removed at its end. They are kept if the run is interrupted or any
+/// calculation failed. Only a single worker can replace, because workers would remove the parts of
+/// each other.
 pub struct DependenceCalc<I, S: SingleCalc<I>> {
     single_calc: S,
     registry: ModifierRegistry<I, S::Input>,
@@ -321,12 +329,23 @@ where
     fn run(&self, input: TypedProblemInput<P::BasisRecipe, P::Params, Self::Input>) -> Result<()> {
         let execution = input.execution(input.calc_parameters.parallelism);
         let header = input.header();
+        ensure!(
+            !input.replace || input.workers == 1,
+            "results cannot be replaced by a run divided over workers"
+        );
+        let replace = input.replace;
         let DependenceCalcInput {
             save_filepath,
             calc,
             grid,
             parallelism: _,
         } = input.calc_parameters;
+
+        let replaced = if replace {
+            list_parts(&save_filepath).with_context(|| format!("could not read {}", save_filepath.display()))?
+        } else {
+            Vec::new()
+        };
 
         let system = P::system(input.basis_recipe, input.parameters);
         let (mut file, failed) = self.write_part(system, &calc, grid.as_ref(), execution, |columns| {
@@ -336,7 +355,16 @@ where
             .with_context(|| format!("could not write to {}", save_filepath.display()))?;
         println!("Successfully saved to {}", save_filepath.display());
 
-        check_failed(failed)
+        if replaced.is_empty() {
+            return check_failed(failed);
+        }
+        check_failed(failed).context("results of earlier runs were not removed")?;
+        for part in &replaced {
+            remove_file(part).with_context(|| format!("could not remove {}", part.display()))?;
+        }
+        println!("Removed {} files of earlier runs", replaced.len());
+
+        Ok(())
     }
 }
 

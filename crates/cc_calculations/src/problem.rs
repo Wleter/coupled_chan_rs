@@ -40,6 +40,10 @@ pub struct ProblemInput {
 
     pub worker: usize,
     pub workers: usize,
+
+    /// Whether the results replace those of earlier runs in the same dataset, see
+    /// [`DependenceCalc`](crate::dependence::DependenceCalc).
+    pub replace: bool,
 }
 
 #[derive(Clone)]
@@ -52,6 +56,7 @@ pub struct TypedProblemInput<B: InputData, P: InputData, I: InputData> {
 
     pub(crate) worker: usize,
     pub(crate) workers: usize,
+    pub(crate) replace: bool,
 }
 
 impl<B: InputData, P: InputData, I: InputData> TypedProblemInput<B, P, I> {
@@ -188,6 +193,7 @@ impl<P: Problem, C: Calc<P>> DynCalc<P> for C {
                 source: input.source,
                 worker: input.worker,
                 workers: input.workers,
+                replace: input.replace,
             },
         )
     }
@@ -316,6 +322,7 @@ fn parse_input<B: InputData, P: InputData>(
         source,
         worker: problem_input.worker,
         workers: problem_input.workers,
+        replace: problem_input.replace,
     };
 
     Ok((problem_input.calculation, input))
