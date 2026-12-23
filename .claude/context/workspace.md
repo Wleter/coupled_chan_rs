@@ -44,7 +44,8 @@ where a helper lives and what its visibility is.
 | coupled_chan_cli | crates/coupled_chan_cli | clap CLI: run problems from input files (JSON/JSON5/TOML), list problems, print input JSON schema. |
 | benches | benches | `diol` benchmarks of operator creation (`hilbert_space`, `spin_algebra`) and the propagators (`cc_propagator`). |
 
-`coupled_chan_py/` is a Python package for analysing results (numpy/pandas); not part of the
+`coupled_chan_py/` is a Python package for analysing results (numpy/pandas/pyarrow; `cc_analysis.dataset` reads
+the scattering datasets, tests in `coupled_chan_py/tests`); not part of the
 Cargo workspace.
 
 ## Dependency layers

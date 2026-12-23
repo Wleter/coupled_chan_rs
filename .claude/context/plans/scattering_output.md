@@ -51,7 +51,7 @@ monomer state (every `l`, `m_l`):
   Hamiltonian have an arbitrary sign, separately in each `l` block, and equal-energy channels
   (e.g. different `m_l`) are arbitrary mixtures. Totals over a state do not depend on this, but
   differential cross sections interfere different `l`, so the saved full `S` is not enough for them (5).
-- **No reader** and no `σ`, `K`, factor `g` and sum over `M` (4).
+- **No** `σ`, `K`, factor `g` and sum over `M` in the reader (4b).
 - **The other scans** append to one JSON-lines file, which several processes corrupt (QOL-9), without a
   header, and identify points by `index` (3c).
 
@@ -155,11 +155,16 @@ Totals need only `l` and the threshold. Differential cross sections need channel
      directory, no `save_option`; failed points are rows with `error` and make the run return an error at
      its end; disk sync at most every 5 s.
    - [ ] 3c: the other scans get the same layout and header, as JSON lines.
-4. [ ] `cc_analysis`: reader (joins files), totals, `σ`, `K` with `g`, sum over
-   `M`, thermal average. Test: constant `K(E)` gives `K(T) = K`.
+4. `cc_analysis`:
+   - [x] 4a: `dataset.read_scattering` (joins parts, drops duplicates), `SMatrix` with scattering length and
+     elastic / inelastic / reactive totals. Example data: `inputs/2li6/reactive_scattering.json5` (`r_min` = 6 bohr: singlet open, triplet closed).
+   - [ ] 4b: `σ`, `K` with `g`, sum over `M`, thermal average. Test: constant `K(E)` gives `K(T) = K`.
+   - [ ] 4c: reader of the JSON-lines output of 3c (after 3c).
 5. [ ] Named channels with fixed phases (RM-6, CC-5); labels in the channel table.
 6. [ ] `cc_analysis`: differential cross sections. Test: their integral gives `σ`.
 7. [ ] Optional: skip points already done; merge a dataset into one Parquet file.
+8. [ ] Tracked examples directory (after 4c): inputs, a jupytext `%` analysis script, a README on how to obtain the
+   data; `analysis/outputs` ignored.
 
 ### Order
 
