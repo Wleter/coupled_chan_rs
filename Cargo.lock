@@ -348,7 +348,6 @@ dependencies = [
  "atomic_systems",
  "cc_dataset",
  "cc_math_utils",
- "cc_qol_utils",
  "cc_system",
  "coupled_chan",
  "hilbert_space",
@@ -2449,9 +2448,6 @@ name = "smallvec"
 version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
-dependencies = [
- "serde",
-]
 
 [[package]]
 name = "spin_algebra"

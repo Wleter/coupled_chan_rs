@@ -14,7 +14,6 @@ use cc_calculations::{
     AdiabatsCalc,
     BoundStatesCalc,
     Calculations,
-    DatasetCalc,
     DependenceCalc,
     EnergyLevelsCalc,
     HamiltonianTermsCalc,
@@ -79,8 +78,6 @@ pub trait ScanProblem: Problem {
 /// - `resonances scan`: over the basis and the parameters.
 ///
 /// Bound states and resonances search over [`ScanProblem::bound_search_mods`] and the energy.
-///
-/// The scattering scans write datasets ([`DatasetCalc`]), the others JSON lines.
 pub fn scan_calculations<P: ScanProblem>() -> Calculations<P> {
     let search = || P::bound_search_mods().extend(bound_states_search_mods());
     let bound_states = BoundStatesCalc::new(search());
@@ -101,14 +98,14 @@ pub fn scan_calculations<P: ScanProblem>() -> Calculations<P> {
         ),
         (
             "scattering scan".into(),
-            Box::new(DatasetCalc::new(
+            Box::new(DependenceCalc::new(
                 ScatteringCalc,
                 P::basis_mods().extend(P::params_mods()).extend(scattering_mods()),
             )) as _,
         ),
         (
             "reactive scattering scan".into(),
-            Box::new(DatasetCalc::new(
+            Box::new(DependenceCalc::new(
                 ReactiveScatteringCalc::new(),
                 P::basis_mods().extend(P::params_mods()).extend(reactive_scattering_mods()),
             )) as _,

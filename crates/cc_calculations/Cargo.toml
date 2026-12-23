@@ -5,7 +5,6 @@ edition.workspace = true
 
 [dependencies]
 unit_systems = {workspace = true}
-cc_qol_utils = { path = "../cc_qol_utils" }
 cc_dataset = { path = "../cc_dataset" }
 
 coupled_chan = {path = "../coupled_chan"}
@@ -15,7 +14,7 @@ atomic_systems = { path = "../atomic_systems" }
 
 anyhow = { workspace = true }
 rayon = { workspace = true }
-smallvec = {version = "1.16", features = ["union", "serde"]}
+smallvec = {version = "1.16", features = ["union"]}
 indicatif = {version = "0.18", features = ["rayon"]}
 
 serde = { workspace = true }

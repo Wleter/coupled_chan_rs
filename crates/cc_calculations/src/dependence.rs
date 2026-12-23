@@ -1,7 +1,12 @@
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{
     AtomicUsize,
     Ordering,
+};
+use std::sync::{
+    Arc,
+    Mutex,
 };
 
 use anyhow::{
@@ -10,10 +15,20 @@ use anyhow::{
     Result,
     bail,
 };
-use cc_qol_utils::saving::{
-    DataSaver,
-    FileAccess,
-    JsonFormat,
+use cc_dataset::arrow_array::{
+    ArrayRef,
+    RecordBatch,
+    StringArray,
+    new_null_array,
+};
+use cc_dataset::arrow_schema::{
+    DataType,
+    Field,
+    Schema,
+};
+use cc_dataset::{
+    PartWriter,
+    create_part,
 };
 use cc_system::System;
 use indicatif::{
@@ -21,10 +36,7 @@ use indicatif::{
     ProgressStyle,
 };
 use rayon::prelude::*;
-use serde::{
-    Deserialize,
-    Serialize,
-};
+use serde::Deserialize;
 
 use crate::InputData;
 use crate::grid::{
@@ -41,13 +53,16 @@ use crate::problem::{
     ProblemInputs,
     TypedProblemInput,
 };
+use crate::record::{
+    Record,
+    float_row,
+};
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields, rename = "DependenceCalcInput<{C}>")]
 pub struct DependenceCalcInput<C> {
+    /// Directory of the dataset, created if it does not exist. Every run adds its own file to it.
     pub save_filepath: PathBuf,
-    #[serde(default = "default_file_access")]
-    pub save_option: FileAccess,
 
     #[serde(flatten)]
     pub calc: C,
@@ -56,10 +71,6 @@ pub struct DependenceCalcInput<C> {
 
     #[serde(default)]
     pub parallelism: Parallelism,
-}
-
-fn default_file_access() -> FileAccess {
-    FileAccess::Append
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, schemars::JsonSchema)]
@@ -79,7 +90,7 @@ impl Default for Parallelism {
 /// A calculation at one point: one evaluation on a system with inputs `I`.
 pub trait SingleCalc<I>: Send + Sync {
     type Input: InputData;
-    type Data: Send + Sync + 'static;
+    type Data: Record + Send + Sync + 'static;
 
     /// Checks the input beyond its schema.
     fn validate_input(&self, _input: &Self::Input) -> Result<()> {
@@ -98,6 +109,18 @@ pub trait SingleCalc<I>: Send + Sync {
 /// once before the grid, and from the calculation input of the problem input; the point's
 /// modifiers are then applied to copies of both. Points are therefore independent of each other
 /// and of their order, and a copy shares every value its modifiers do not affect.
+///
+/// The results are written to a dataset, to which any number of runs can add at the same time.
+/// Every run writes one part with a row per result, as soon as it is calculated, and one row for a
+/// point without results. The columns are:
+///
+/// - the parameters of the grid by name, in atomic units (null at points of a [`GridParams::Sum`]
+///   whose component does not set the parameter);
+/// - the columns of the [`Record`], null if the calculation failed or found nothing;
+/// - `error`, the message of a failed calculation.
+///
+/// The header has the problem input (`input`, JSON), the `worker` and number of `workers`, the
+/// version of this crate (`code_version`) and the `units` of all numbers outside `input`.
 pub struct DependenceCalc<I, S: SingleCalc<I>> {
     single_calc: S,
     registry: ModifierRegistry<I, S::Input>,
@@ -106,14 +129,22 @@ pub struct DependenceCalc<I, S: SingleCalc<I>> {
 impl<I, S: SingleCalc<I>> DependenceCalc<I, S> {
     /// Creates the calculation of `single_calc` with grid values from the modifiers of
     /// `registry`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a modifier has the name of a column of the results.
     pub fn new(single_calc: S, registry: ModifierRegistry<I, S::Input>) -> Self {
+        for (name, _) in result_columns::<S::Data>() {
+            assert!(!registry.contains(name), "modifier {name} has the name of a result column");
+        }
+
         Self { single_calc, registry }
     }
 }
 
 impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
     /// Evaluates the single calculation on copies of `system` and `input` with `modifiers`
-    /// applied, passing each result to `save`.
+    /// applied, passing each result to `save`, or `None` once if there are none.
     ///
     /// # Errors
     ///
@@ -123,7 +154,7 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
         system: &System<I>,
         input: &S::Input,
         modifiers: &[Box<dyn Modify<I, S::Input>>],
-        save: impl FnMut(Result<S::Data>) -> Result<()>,
+        mut save: impl FnMut(Result<Option<S::Data>>) -> Result<()>,
     ) -> Result<()> {
         let mut system = system.clone();
         let mut input = input.clone();
@@ -133,15 +164,21 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
             modifier.apply(&mut inputs, &mut input);
         }
 
-        self.single_calc
-            .calculate(&mut system, &mut input)
-            .into_iter()
-            .try_for_each(save)
+        let mut is_empty = true;
+        for result in self.single_calc.calculate(&mut system, &mut input) {
+            is_empty = false;
+            save(result.map(Some))?;
+        }
+        if is_empty {
+            save(Ok(None))?;
+        }
+
+        Ok(())
     }
 
     /// Runs the calculation at the points of `grid` that belong to the worker, or once without a
-    /// grid, and passes the index of the point (0 without a grid), the point and each of its
-    /// results to `save`, in arbitrary order.
+    /// grid, and passes the point and each of its results to `save`, in arbitrary order. A point
+    /// without results is passed once, with `None`.
     ///
     /// Errors of single results are also printed, and do not stop the others. Returns their number.
     ///
@@ -149,13 +186,13 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
     ///
     /// Returns an error if a grid point is invalid or `save` fails, without calculating the
     /// remaining points.
-    pub(crate) fn scan(
+    fn scan(
         &self,
         mut system: System<I>,
         calc: &S::Input,
         grid: Option<&GridParams>,
         execution: Execution,
-        save: impl Fn(usize, &GridPoint<dyn Modify<I, S::Input>>, Result<S::Data, &Error>) -> Result<()> + Sync,
+        save: impl Fn(&GridPoint<dyn Modify<I, S::Input>>, Result<Option<S::Data>, &Error>) -> Result<()> + Sync,
     ) -> Result<usize>
     where
         System<I>: Send,
@@ -165,12 +202,12 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
         let failed = AtomicUsize::new(0);
         let evaluate = |system: &System<I>, index, point: &GridPoint<_>| {
             self.evaluate(system, calc, &point.modifiers, |result| match result {
-                Ok(data) => save(index, point, Ok(data)),
+                Ok(data) => save(point, Ok(data)),
                 Err(error) => {
                     eprintln!("error at point {index} {:?}: {error:#}", point.numbers);
                     failed.fetch_add(1, Ordering::Relaxed);
 
-                    save(index, point, Err(&error))
+                    save(point, Err(&error))
                 }
             })
         };
@@ -196,64 +233,108 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
         Ok(failed.into_inner())
     }
 
-    /// Checks the values of the grid and the input of the single calculation.
-    pub(crate) fn validate(&self, grid: Option<&GridParams>, calc: &S::Input) -> Result<()> {
-        if let Some(grid) = grid {
+    /// Checks the directory of the results, the names and values of the grid and the input of the
+    /// single calculation.
+    fn validate(&self, input: &DependenceCalcInput<S::Input>) -> Result<()> {
+        let path = &input.save_filepath;
+        if path.extension().is_some_and(|x| x == "jsonl") {
+            bail!(
+                "save_filepath {} names a file, but the calculation writes to a directory",
+                path.display()
+            );
+        }
+        if let Some(grid) = &input.grid {
+            grid.names()?;
             grid.validate_grid(&self.registry)?;
         }
 
-        self.single_calc.validate_input(calc)
+        self.single_calc.validate_input(&input.calc)
     }
+
+    /// Runs the calculation, writing the results to the part created by `create` from the columns,
+    /// and returns the output of the finished part and the number of failed calculations.
+    fn write_part<W: Write + Send>(
+        &self,
+        system: System<I>,
+        calc: &S::Input,
+        grid: Option<&GridParams>,
+        execution: Execution,
+        create: impl FnOnce(Vec<Field>) -> Result<PartWriter<W>>,
+    ) -> Result<(W, usize)>
+    where
+        System<I>: Send,
+    {
+        let parameters = grid.map_or(Ok(vec![]), GridParams::names)?;
+        let mut columns: Vec<Field> = (parameters.iter())
+            .map(|&name| Field::new(name, DataType::Float64, true))
+            .collect();
+        columns.extend(result_columns::<S::Data>().map(|(name, data_type)| Field::new(name, data_type, true)));
+        let part = Mutex::new(create(columns.clone())?);
+        let schema = Arc::new(Schema::new(columns));
+
+        let failed = self.scan(system, calc, grid, execution, |point, result| {
+            let parameter = |name: &&str| {
+                let i = point.names.iter().position(|x| **x == **name)?;
+                point.numbers[i].as_f64()
+            };
+            let mut row: Vec<ArrayRef> = (parameters.iter()).map(|name| float_row(parameter(name))).collect();
+            match &result {
+                Ok(Some(data)) => row.extend(data.row()),
+                Ok(None) | Err(_) => {
+                    row.extend(S::Data::columns().iter().map(|(_, data_type)| new_null_array(data_type, 1)))
+                }
+            }
+            let error = result.err().map(|error| format!("{error:#}"));
+            row.push(Arc::new(StringArray::from(vec![error])));
+
+            let row = RecordBatch::try_new(Arc::clone(&schema), row)?;
+            part.lock().expect("a thread panicked while writing").write(&row)?;
+
+            Ok(())
+        })?;
+
+        let output = part.into_inner().expect("a thread panicked while writing").finish()?;
+
+        Ok((output, failed))
+    }
+}
+
+/// The column with the error of a failed calculation, null for a successful one.
+const ERROR_COLUMN: &str = "error";
+
+/// Returns the columns after those of the grid parameters.
+fn result_columns<D: Record>() -> impl Iterator<Item = (&'static str, DataType)> {
+    D::columns().into_iter().chain([(ERROR_COLUMN, DataType::Utf8)])
 }
 
 impl<P, S> Calc<P> for DependenceCalc<ProblemInputs<P>, S>
 where
     P: Problem,
-    S: SingleCalc<ProblemInputs<P>, Data: Serialize>,
+    S: SingleCalc<ProblemInputs<P>>,
 {
     type Input = DependenceCalcInput<S::Input>;
 
     fn validate_input(&self, input: &Self::Input) -> Result<()> {
-        self.validate(input.grid.as_ref(), &input.calc)
+        self.validate(input)
     }
 
     fn run(&self, input: TypedProblemInput<P::BasisRecipe, P::Params, Self::Input>) -> Result<()> {
         let execution = input.execution(input.calc_parameters.parallelism);
+        let header = input.header();
         let DependenceCalcInput {
             save_filepath,
-            save_option,
             calc,
             grid,
             parallelism: _,
         } = input.calc_parameters;
-        let save_filepath = save_filepath.to_string_lossy();
+
         let system = P::system(input.basis_recipe, input.parameters);
-
-        let failed = if let Some(grid) = &grid {
-            let saver = DataSaver::new(&save_filepath, JsonFormat, save_option)?;
-
-            self.scan(system, &calc, Some(grid), execution, |index, point, result| {
-                if let Ok(data) = result {
-                    saver.send(DependenceData {
-                        index,
-                        parameter: point.numbers.clone(),
-                        data,
-                    });
-                }
-
-                Ok(())
-            })?
-        } else {
-            let saver = DataSaver::new(&save_filepath, JsonFormat, save_option)?;
-
-            self.scan(system, &calc, None, execution, |_, _, result| {
-                if let Ok(data) = result {
-                    saver.send(data);
-                }
-
-                Ok(())
-            })?
-        };
+        let (mut file, failed) = self.write_part(system, &calc, grid.as_ref(), execution, |columns| {
+            Ok(create_part(&save_filepath, columns, header)?)
+        })?;
+        file.sync()
+            .with_context(|| format!("could not write to {}", save_filepath.display()))?;
+        println!("Successfully saved to {}", save_filepath.display());
 
         check_failed(failed)
     }
@@ -269,19 +350,12 @@ pub(crate) struct Execution {
 }
 
 /// Returns an error if any calculation of a scan failed.
-pub(crate) fn check_failed(failed: usize) -> Result<()> {
+fn check_failed(failed: usize) -> Result<()> {
     if failed > 0 {
         bail!("{failed} calculations failed, all others were saved");
     }
 
     Ok(())
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct DependenceData<P, D> {
-    pub index: usize,
-    pub parameter: P,
-    pub data: D,
 }
 
 pub struct ParallelExecutor<T> {
@@ -370,20 +444,16 @@ pub fn default_progress_style() -> ProgressStyle {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::{
-        AtomicUsize,
-        Ordering,
-    };
+    use std::collections::HashMap;
 
-    use serde::Deserialize;
+    use arrow_ipc::reader::StreamReader;
+    use cc_dataset::arrow_array::UInt64Array;
+    use cc_dataset::arrow_array::cast::AsArray;
+    use cc_dataset::arrow_array::types::Float64Type;
     use serde_json::json;
 
     use super::*;
-    use crate::grid::{
-        GridParams,
-        NamedValue,
-    };
+    use crate::grid::NamedValue;
     use crate::modifier::{
         ModifierLookup,
         ModifierRecipe,
@@ -391,6 +461,7 @@ mod tests {
     use crate::toy::{
         Params,
         ParamsInputs,
+        default_toy,
     };
 
     /// The toy system ([`crate::toy`]), whose asymptotic trace is `B Σ (l + 1)`.
@@ -401,6 +472,16 @@ mod tests {
     #[derive(Clone, Default, Deserialize, schemars::JsonSchema)]
     struct TraceInput {
         shift: f64,
+    }
+
+    impl Record for (usize, f64) {
+        fn columns() -> Vec<(&'static str, DataType)> {
+            vec![("size", DataType::UInt64), ("trace", DataType::Float64)]
+        }
+
+        fn row(&self) -> Vec<ArrayRef> {
+            vec![Arc::new(UInt64Array::from(vec![self.0 as u64])), float_row(self.1)]
+        }
     }
 
     /// Returns the number of channels and the trace of the asymptotic Hamiltonian plus `shift`.
@@ -446,7 +527,7 @@ mod tests {
 
         let mut results = Vec::new();
         calc.evaluate(system, &TraceInput::default(), &modifiers, |data| {
-            results.push(data?);
+            results.extend(data?);
             Ok(())
         })
         .unwrap();
@@ -547,5 +628,134 @@ mod tests {
             n: 3,
         };
         assert!(mixed.validate_grid(&registry).is_err());
+    }
+
+    #[derive(Clone, Deserialize, schemars::JsonSchema)]
+    struct RootInput {
+        x: f64,
+        scale: f64,
+    }
+
+    struct Root(f64);
+
+    impl Record for Root {
+        fn columns() -> Vec<(&'static str, DataType)> {
+            vec![("root", DataType::Float64)]
+        }
+
+        fn row(&self) -> Vec<ArrayRef> {
+            vec![float_row(self.0)]
+        }
+    }
+
+    /// Returns `scale √x`, nothing for `x = 0` and an error for negative `x`.
+    struct RootCalc;
+
+    impl<I> SingleCalc<I> for RootCalc {
+        type Input = RootInput;
+        type Data = Root;
+
+        fn calculate(&self, _: &mut System<I>, input: &mut RootInput) -> impl IntoIterator<Item = Result<Root>> {
+            let RootInput { x, scale } = *input;
+
+            (x != 0.0).then(|| {
+                anyhow::ensure!(x > 0.0, "negative x");
+
+                Ok(Root(scale * x.sqrt()))
+            })
+        }
+    }
+
+    fn root_registry() -> ModifierRegistry<ParamsInputs, RootInput> {
+        ModifierRegistry::new()
+            .with("x", ModifierRecipe::set_calc(|c: &mut RootInput, x: &f64| c.x = *x))
+            .with("scale", ModifierRecipe::set_calc(|c: &mut RootInput, s: &f64| c.scale = *s))
+    }
+
+    /// A row as `[x, scale, root]` and the error.
+    type Row = ([Option<f64>; 3], Option<String>);
+
+    /// Returns the rows of the part written by `worker` of `workers`, sorted by the values, and the
+    /// number of failed calculations.
+    fn rows(grid: serde_json::Value, worker: usize, workers: usize) -> (Vec<Row>, usize) {
+        let grid: Option<GridParams> = serde_json::from_value(grid).unwrap();
+        let execution = Execution {
+            parallelism: Parallelism::Rayon(2),
+            worker,
+            workers,
+        };
+        let (part, failed) = DependenceCalc::new(RootCalc, root_registry())
+            .write_part(
+                default_toy().system,
+                &RootInput { x: 9.0, scale: 1.0 },
+                grid.as_ref(),
+                execution,
+                |columns| Ok(PartWriter::new(Vec::new(), columns, HashMap::new())?),
+            )
+            .unwrap();
+
+        let mut rows: Vec<Row> = StreamReader::try_new(part.as_slice(), None)
+            .unwrap()
+            .map(|row| {
+                let row = row.unwrap();
+                assert_eq!(row.num_rows(), 1);
+                let values = ["x", "scale", "root"].map(|name| {
+                    let column = row.column_by_name(name)?.as_primitive::<Float64Type>();
+                    column.iter().next().unwrap()
+                });
+                let error = row["error"].as_string::<i32>().iter().next().unwrap();
+
+                (values, error.map(Into::into))
+            })
+            .collect();
+        rows.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+
+        (rows, failed)
+    }
+
+    fn points(name: &str, values: &[f64]) -> serde_json::Value {
+        json!({ "type": "points", "name": name, "values": values })
+    }
+
+    #[test]
+    fn test_named_parameters_and_points_without_result() {
+        let grid =
+            json!({ "type": "cartesian", "components": [points("scale", &[2.0]), points("x", &[-1.0, 0.0, 4.0, 16.0])] });
+        let failed_point = ([Some(-1.0), Some(2.0), None], Some("negative x".into()));
+        let expected = [
+            failed_point,
+            ([Some(0.0), Some(2.0), None], None),
+            ([Some(4.0), Some(2.0), Some(4.0)], None),
+            ([Some(16.0), Some(2.0), Some(8.0)], None),
+        ];
+        assert_eq!(rows(grid.clone(), 0, 1), (expected.to_vec(), 1));
+
+        // two workers write every point once
+        let [(mut first, _), (second, _)] = [0, 1].map(|worker| rows(grid.clone(), worker, 2));
+        assert_eq!((first.len(), second.len()), (2, 2));
+        first.extend(second);
+        first.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+        assert_eq!(first, expected);
+    }
+
+    /// A parameter is null at the points that do not set it, and has no column if the grid does
+    /// not.
+    #[test]
+    fn test_unset_parameters() {
+        let grid = json!({ "type": "sum", "components": [points("x", &[4.0]), points("scale", &[2.0])] });
+        let expected = [([None, Some(2.0), Some(6.0)], None), ([Some(4.0), None, Some(2.0)], None)];
+        assert_eq!(rows(grid, 0, 1), (expected.to_vec(), 0));
+
+        assert_eq!(
+            rows(serde_json::Value::Null, 0, 1),
+            (vec![([None, None, Some(3.0)], None)], 0)
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "modifier root has the name of a result column")]
+    fn test_column_name_collision() {
+        let recipe = ModifierRecipe::set_calc(|c: &mut RootInput, x: &f64| c.x = *x);
+        DependenceCalc::new(RootCalc, root_registry().with("root", recipe));
     }
 }

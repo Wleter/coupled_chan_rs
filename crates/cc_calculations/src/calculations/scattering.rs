@@ -6,7 +6,6 @@ use cc_dataset::arrow_array::{
     Float64Array,
     StructArray,
     UInt32Array,
-    new_null_array,
 };
 use cc_dataset::arrow_schema::{
     DataType,
@@ -73,11 +72,15 @@ use unit_systems::quantities::{
 };
 
 use crate::calculations::collision_w_matrix;
-use crate::dataset::Record;
 use crate::dependence::SingleCalc;
 use crate::modifier::{
     ModifierRecipe,
     ModifierRegistry,
+};
+use crate::record::{
+    Record,
+    float_list_row,
+    float_row,
 };
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
@@ -215,7 +218,6 @@ impl Record for ScatteringData {
     }
 
     fn row(&self) -> Vec<ArrayRef> {
-        let float = |x: f64| Arc::new(Float64Array::from(vec![x])) as ArrayRef;
         let s_matrix = &self.s_matrix;
 
         let channels = s_matrix.channels();
@@ -238,13 +240,13 @@ impl Record for ScatteringData {
         );
 
         vec![
-            float(self.total_energy),
-            float(self.red_mass),
+            float_row(self.total_energy),
+            float_row(self.red_mass),
             list_row(Arc::new(channels)),
             Arc::new(UInt32Array::from(vec![s_matrix.entrance_number() as u32])),
-            matrix_row(s_matrix.s_matrix()),
-            (s_matrix.short_range()).map_or_else(|| new_null_array(&list_type(DataType::Float64), 1), matrix_row),
-            float(s_matrix.flux_defect()),
+            matrix_row(Some(s_matrix.s_matrix())),
+            matrix_row(s_matrix.short_range()),
+            float_row(s_matrix.flux_defect()),
         ]
     }
 }
@@ -261,10 +263,8 @@ fn channel_fields() -> Fields {
 }
 
 /// Returns the list of the elements of `mat`, row by row, each as its real and imaginary part.
-fn matrix_row(mat: MatRef<c64>) -> ArrayRef {
-    let elements = mat.row_iter().flat_map(|row| row.iter().flat_map(|x| [x.re, x.im]));
-
-    list_row(Arc::new(Float64Array::from_iter_values(elements)))
+fn matrix_row(mat: Option<MatRef<c64>>) -> ArrayRef {
+    float_list_row(mat.map(|mat| mat.row_iter().flat_map(|row| row.iter().flat_map(|x| [x.re, x.im]))))
 }
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
@@ -627,34 +627,18 @@ impl Boundary {
 
 #[cfg(test)]
 mod tests {
-    use cc_dataset::arrow_array::RecordBatch;
     use cc_dataset::arrow_array::cast::AsArray;
     use cc_dataset::arrow_array::types::{
         Float64Type,
         UInt32Type,
     };
-    use cc_dataset::arrow_schema::Schema;
     use hilbert_space::faer::Mat;
 
     use super::*;
-
-    /// Returns the row of `data` with the types given by its columns.
-    fn row(data: &ScatteringData) -> RecordBatch {
-        let columns: Vec<_> = (ScatteringData::columns().into_iter())
-            .map(|(name, data_type)| Field::new(name, data_type, true))
-            .collect();
-
-        RecordBatch::try_new(Arc::new(Schema::new(columns)), data.row()).unwrap()
-    }
-
-    fn list(row: &RecordBatch, name: &str) -> Vec<f64> {
-        row[name]
-            .as_list::<i32>()
-            .value(0)
-            .as_primitive::<Float64Type>()
-            .values()
-            .to_vec()
-    }
+    use crate::record::test_utils::{
+        list,
+        record_batch,
+    };
 
     #[test]
     fn test_record() {
@@ -674,11 +658,11 @@ mod tests {
             total_energy: 3.0,
             red_mass: 0.5,
         };
-        let elastic = row(&data);
+        let elastic = record_batch(&data);
         assert!(elastic["s_0_matrix"].is_null(0));
 
         data.s_matrix = data.s_matrix.with_short_range(Mat::from_fn(1, 2, element));
-        let row = row(&data);
+        let row = record_batch(&data);
         assert_eq!(list(&row, "s_matrix"), [0.0, 0.5, 10.0, 0.5, 1.0, 0.5, 11.0, 0.5]);
         assert_eq!(list(&row, "s_0_matrix"), [0.0, 0.5, 10.0, 0.5]);
         assert_eq!(row["total_energy"].as_primitive::<Float64Type>().value(0), 3.0);

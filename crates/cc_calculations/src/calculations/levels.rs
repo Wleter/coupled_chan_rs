@@ -1,11 +1,28 @@
 use anyhow::Result;
+use cc_dataset::arrow_array::ArrayRef;
+use cc_dataset::arrow_schema::DataType;
+use cc_dataset::list_type;
 use cc_system::System;
-use serde::Serialize;
 
 use crate::dependence::SingleCalc;
+use crate::record::{
+    Record,
+    float_list_row,
+};
 
-#[derive(Clone, Debug, Serialize)]
+/// Energies in atomic units, as a [`Record`] the list `energies`.
+#[derive(Clone, Debug)]
 pub struct EnergyLevelsData(pub Vec<f64>);
+
+impl Record for EnergyLevelsData {
+    fn columns() -> Vec<(&'static str, DataType)> {
+        vec![("energies", list_type(DataType::Float64))]
+    }
+
+    fn row(&self) -> Vec<ArrayRef> {
+        vec![float_list_row(Some(self.0.iter().copied()))]
+    }
+}
 
 /// The eigenvalues of the asymptotic Hamiltonian, block by block.
 pub struct EnergyLevelsCalc;

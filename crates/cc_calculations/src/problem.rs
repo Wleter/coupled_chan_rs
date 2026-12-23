@@ -1,6 +1,9 @@
 //! Problems and their calculations, and the JSON input that selects and runs them.
 
-use std::collections::BTreeMap;
+use std::collections::{
+    BTreeMap,
+    HashMap,
+};
 
 use anyhow::{
     Context,
@@ -58,6 +61,19 @@ impl<B: InputData, P: InputData, I: InputData> TypedProblemInput<B, P, I> {
             worker: self.worker,
             workers: self.workers,
         }
+    }
+
+    /// Returns the header of the part with the results: the problem input (`input`, JSON), the
+    /// `worker` and number of `workers`, the version of this crate (`code_version`) and the `units`
+    /// of all numbers outside `input`.
+    pub(crate) fn header(&self) -> HashMap<String, String> {
+        HashMap::from([
+            ("input".into(), self.source.to_string()),
+            ("worker".into(), self.worker.to_string()),
+            ("workers".into(), self.workers.to_string()),
+            ("code_version".into(), env!("CARGO_PKG_VERSION").into()),
+            ("units".into(), "atomic".into()),
+        ])
     }
 }
 

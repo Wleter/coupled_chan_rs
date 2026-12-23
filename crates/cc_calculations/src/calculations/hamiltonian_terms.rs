@@ -1,11 +1,18 @@
+use std::sync::Arc;
+
 use anyhow::Result;
+use cc_dataset::arrow_array::{
+    ArrayRef,
+    StringArray,
+};
+use cc_dataset::arrow_schema::DataType;
+use cc_dataset::{
+    list_row,
+    list_type,
+};
 use cc_system::System;
 use coupled_chan::Interaction;
-use serde::ser::SerializeMap;
-use serde::{
-    Deserialize,
-    Serialize,
-};
+use serde::Deserialize;
 use unit_systems::atomic_units;
 use unit_systems::quantities::Scalar;
 use unit_systems::quantities::phys_quantities::Length;
@@ -16,6 +23,10 @@ use crate::modifier::{
     ModifierRecipe,
     ModifierRegistry,
 };
+use crate::record::{
+    Record,
+    float_list_row,
+};
 
 #[derive(Clone, Default, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
@@ -25,7 +36,7 @@ pub struct HamiltonianTermsInput {
     pub distance: Option<Scalar<Length>>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub struct OperatorData {
     pub matrix: Vec<Vec<f64>>,
     pub coupling: f64,
@@ -36,18 +47,31 @@ pub struct OperatorData {
 /// term.
 pub struct HamiltonianTermsCalc;
 
-/// Terms by name, serialized as a JSON object in the order of the system's terms.
+/// Terms by name, in the order of the system's terms.
+///
+/// As a [`Record`], `names` and `couplings` have an item per term, and `matrices` the elements of
+/// the matrices of all terms, one term after another, each row by row.
 #[derive(Clone, Debug)]
 pub struct TermsData(pub Vec<(Box<str>, OperatorData)>);
 
-impl Serialize for TermsData {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(self.0.len()))?;
-        for (name, data) in &self.0 {
-            map.serialize_entry(name, data)?;
-        }
+impl Record for TermsData {
+    fn columns() -> Vec<(&'static str, DataType)> {
+        vec![
+            ("names", list_type(DataType::Utf8)),
+            ("couplings", list_type(DataType::Float64)),
+            ("matrices", list_type(DataType::Float64)),
+        ]
+    }
 
-        map.end()
+    fn row(&self) -> Vec<ArrayRef> {
+        let names = self.0.iter().map(|(name, _)| name);
+        let terms = self.0.iter().map(|(_, data)| data);
+
+        vec![
+            list_row(Arc::new(StringArray::from_iter_values(names))),
+            float_list_row(Some(terms.clone().map(|x| x.coupling))),
+            float_list_row(Some(terms.flat_map(|x| x.matrix.iter().flatten().copied()))),
+        ]
     }
 }
 
@@ -111,10 +135,15 @@ pub fn hamiltonian_terms_mods<I: 'static>() -> ModifierRegistry<I, HamiltonianTe
 
 #[cfg(test)]
 mod tests {
+    use cc_dataset::arrow_array::cast::AsArray;
     use serde_json::json;
 
     use super::*;
     use crate::modifier::ModifierLookup;
+    use crate::record::test_utils::{
+        list,
+        record_batch,
+    };
     use crate::toy::{
         default_toy,
         rotation,
@@ -138,10 +167,6 @@ mod tests {
         );
         assert_eq!(terms.0[1].1.coupling, 0.25);
 
-        // the JSON object keeps the order of the terms
-        let json = serde_json::to_string(&terms).unwrap();
-        assert!(json.find("rotation").unwrap() < json.find("mixing").unwrap());
-
         input.distance = Some(Scalar::new(1.5, Length, "bohr"));
         let terms = single(HamiltonianTermsCalc.calculate(&mut toy.system, &mut input)).unwrap();
         assert_eq!(names(&terms), ["well"]);
@@ -155,6 +180,23 @@ mod tests {
         input.distance = None;
         let terms = single(HamiltonianTermsCalc.calculate(&mut toy.system, &mut input)).unwrap();
         assert_eq!(names(&terms), ["rotation"]);
+    }
+
+    #[test]
+    fn test_record() {
+        let term = |name: &str, coupling, matrix| (name.into(), OperatorData { matrix, coupling });
+        let row = record_batch(&TermsData(vec![
+            term("rotation", 2.0, vec![vec![1.0, 2.0], vec![3.0, 4.0]]),
+            term("mixing", 0.5, vec![vec![5.0, 6.0], vec![7.0, 8.0]]),
+        ]));
+
+        let names = row["names"].as_list::<i32>().value(0);
+        assert_eq!(
+            names.as_string::<i32>().iter().flatten().collect::<Vec<_>>(),
+            ["rotation", "mixing"]
+        );
+        assert_eq!(list(&row, "couplings"), [2.0, 0.5]);
+        assert_eq!(list(&row, "matrices"), [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
     }
 
     #[test]

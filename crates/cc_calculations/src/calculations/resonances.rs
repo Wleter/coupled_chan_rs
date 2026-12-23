@@ -1,12 +1,11 @@
 use std::mem::swap;
 
 use anyhow::Result;
+use cc_dataset::arrow_array::ArrayRef;
+use cc_dataset::arrow_schema::DataType;
 use cc_system::System;
 use hilbert_space::faer::complex::Complex64;
-use serde::{
-    Deserialize,
-    Serialize,
-};
+use serde::Deserialize;
 
 use crate::calculations::bound_states::{
     BoundStateCalcInput,
@@ -20,14 +19,16 @@ use crate::calculations::scattering::{
     ScatteringCalcInput,
 };
 use crate::dependence::SingleCalc;
+use crate::record::{
+    Record,
+    float_row,
+};
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug)]
 pub struct ResonancesData {
     parameter_res: f64,
     a_bg: Option<f64>,
     width: Option<f64>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
     decay_width: Option<f64>,
 }
 
@@ -39,6 +40,26 @@ impl ResonancesData {
             width: None,
             decay_width: None,
         }
+    }
+}
+
+impl Record for ResonancesData {
+    fn columns() -> Vec<(&'static str, DataType)> {
+        vec![
+            ("parameter_res", DataType::Float64),
+            ("a_bg", DataType::Float64),
+            ("width", DataType::Float64),
+            ("decay_width", DataType::Float64),
+        ]
+    }
+
+    fn row(&self) -> Vec<ArrayRef> {
+        vec![
+            float_row(self.parameter_res),
+            float_row(self.a_bg),
+            float_row(self.width),
+            float_row(self.decay_width),
+        ]
     }
 }
 
@@ -289,7 +310,12 @@ impl<I> SingleCalc<I> for ResonancesCalc<I> {
 mod tests {
     use cc_math_utils::assert_approx_eq;
 
+    use cc_dataset::arrow_array::RecordBatch;
+    use cc_dataset::arrow_array::cast::AsArray;
+    use cc_dataset::arrow_array::types::Float64Type;
+
     use super::*;
+    use crate::record::test_utils::record_batch;
 
     const FIT: ResonanceFit = ResonanceFit {
         t_min: 0.1,
@@ -330,5 +356,23 @@ mod tests {
 
         assert_eq!(data.parameter_res, 1.01);
         assert!(data.a_bg.is_none() && data.width.is_none());
+    }
+
+    #[test]
+    fn test_record() {
+        let mut data = ResonancesData {
+            parameter_res: 1.0,
+            a_bg: Some(2.0),
+            width: Some(3.0),
+            decay_width: None,
+        };
+        let value = |row: &RecordBatch, name: &str| row[name].as_primitive::<Float64Type>().iter().next().unwrap();
+
+        let row = record_batch(&data);
+        let values = ["parameter_res", "a_bg", "width", "decay_width"].map(|name| value(&row, name));
+        assert_eq!(values, [Some(1.0), Some(2.0), Some(3.0), None]);
+
+        data.decay_width = Some(4.0);
+        assert_eq!(value(&record_batch(&data), "decay_width"), Some(4.0));
     }
 }

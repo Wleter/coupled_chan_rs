@@ -1,16 +1,22 @@
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use anyhow::{
     Context,
     Result,
 };
+use cc_dataset::arrow_array::{
+    ArrayRef,
+    UInt64Array,
+};
+use cc_dataset::arrow_schema::DataType;
+use cc_dataset::list_type;
 use cc_system::{
     Coupling,
     System,
 };
 use coupled_chan::bound::{
-    self,
     BoundRegion,
     BoundSearch,
     BoundSetup,
@@ -19,12 +25,10 @@ use coupled_chan::bound::{
     NodeRange,
     SearchMethod,
     StateOrder,
+    WaveFunction,
 };
 use coupled_chan::coupling::CollisionWMatrix;
-use serde::{
-    Deserialize,
-    Serialize,
-};
+use serde::Deserialize;
 use serde_json::Number;
 use unit_systems::atomic_units;
 use unit_systems::quantities::Scalar;
@@ -46,6 +50,11 @@ use crate::modifier::{
     ModifierRecipe,
     ModifierRegistry,
     Modify,
+};
+use crate::record::{
+    Record,
+    float_list_row,
+    float_row,
 };
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
@@ -213,30 +222,42 @@ impl From<NodeRangeTarget> for NodeRange {
     }
 }
 
-#[derive(Clone, Debug, Serialize)]
+/// A located bound state.
+///
+/// As a [`Record`], `distances` and `wave_function` are the wave function: its values in all
+/// channels at the first distance, then at the second one, and so on. Outputs not asked for are
+/// null.
+#[derive(Clone, Debug)]
 pub struct BoundStateData {
     pub nodes: u64,
+    /// The value of the dependant parameter in atomic units.
     pub parameter: f64,
 
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub occupations: Option<Vec<f64>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub wave_function: Option<WaveFunctionData<Vec<f64>>>,
+    pub wave_function: Option<WaveFunction<Vec<f64>>>,
 }
 
-/// The serialised form of a [`bound::WaveFunction`].
-#[derive(Debug, Clone, Serialize)]
-pub struct WaveFunctionData<T> {
-    pub distances: Vec<f64>,
-    pub values: Vec<T>,
-}
+impl Record for BoundStateData {
+    fn columns() -> Vec<(&'static str, DataType)> {
+        vec![
+            ("nodes", DataType::UInt64),
+            ("parameter", DataType::Float64),
+            ("occupations", list_type(DataType::Float64)),
+            ("distances", list_type(DataType::Float64)),
+            ("wave_function", list_type(DataType::Float64)),
+        ]
+    }
 
-impl<T> From<bound::WaveFunction<T>> for WaveFunctionData<T> {
-    fn from(value: bound::WaveFunction<T>) -> Self {
-        Self {
-            distances: value.distances,
-            values: value.values,
-        }
+    fn row(&self) -> Vec<ArrayRef> {
+        let wave_function = self.wave_function.as_ref();
+
+        vec![
+            Arc::new(UInt64Array::from(vec![self.nodes])),
+            float_row(self.parameter),
+            float_list_row(self.occupations.as_ref().map(|x| x.iter().copied())),
+            float_list_row(wave_function.map(|x| x.distances.iter().copied())),
+            float_list_row(wave_function.map(|x| x.values.iter().flatten().copied())),
+        ]
     }
 }
 
@@ -262,7 +283,7 @@ impl StateOutputs {
     pub fn data(
         self,
         state: BoundState,
-        wave_function: impl FnOnce() -> anyhow::Result<Option<bound::WaveFunction<Vec<f64>>>>,
+        wave_function: impl FnOnce() -> anyhow::Result<Option<WaveFunction<Vec<f64>>>>,
     ) -> anyhow::Result<BoundStateData> {
         let mut occupations = None;
         let mut wave = None;
@@ -280,7 +301,7 @@ impl StateOutputs {
                 occupations = Some(function.occupations())
             }
             if self.wave_function {
-                wave = Some(function.into())
+                wave = Some(function)
             }
         }
 
@@ -500,6 +521,12 @@ pub fn bound_states_search_mods<I: 'static>() -> ModifierRegistry<I, BoundStateC
 
 #[cfg(test)]
 mod tests {
+    use cc_dataset::arrow_array::Array;
+    use cc_dataset::arrow_array::cast::AsArray;
+    use cc_dataset::arrow_array::types::{
+        Float64Type,
+        UInt64Type,
+    };
     use std::f64::consts::PI;
     use std::sync::Arc;
     use std::sync::atomic::AtomicUsize;
@@ -509,6 +536,10 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::record::test_utils::{
+        list,
+        record_batch,
+    };
     use crate::toy::{
         Params,
         ParamsInputs,
@@ -670,5 +701,28 @@ mod tests {
         let mut results: Vec<_> = calc.calculate(&mut toy.system, &mut mixed).into_iter().collect();
         assert_eq!(results.len(), 1);
         assert!(results.pop().unwrap().is_err());
+    }
+
+    #[test]
+    fn test_record() {
+        let mut data = BoundStateData {
+            nodes: 3,
+            parameter: -0.5,
+            occupations: Some(vec![0.25, 0.75]),
+            wave_function: Some(WaveFunction {
+                distances: vec![1.0, 2.0, 4.0],
+                values: vec![vec![0.1, 0.2], vec![0.3, 0.4], vec![0.5, 0.6]],
+            }),
+        };
+        let row = record_batch(&data);
+        assert_eq!(row["nodes"].as_primitive::<UInt64Type>().value(0), 3);
+        assert_eq!(row["parameter"].as_primitive::<Float64Type>().value(0), -0.5);
+        assert_eq!(list(&row, "distances"), [1.0, 2.0, 4.0]);
+        assert_eq!(list(&row, "wave_function"), [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]);
+        assert_eq!(list(&row, "occupations"), [0.25, 0.75]);
+
+        data.wave_function = None;
+        let row = record_batch(&data);
+        assert!(row["distances"].is_null(0) && row["wave_function"].is_null(0));
     }
 }

@@ -5,10 +5,18 @@
 //! orbital angular momentum `l` of the channel and the reduced mass of the system; the energy `E`
 //! is measured from the channel's threshold, so the asymptotic terms do not enter.
 
+use std::sync::Arc;
+
 use anyhow::{
     Result,
     ensure,
 };
+use cc_dataset::arrow_array::{
+    ArrayRef,
+    UInt64Array,
+};
+use cc_dataset::arrow_schema::DataType;
+use cc_dataset::list_type;
 use cc_system::System;
 use coupled_chan::cc_propagator::{
     Boundary as PropagationBoundary,
@@ -16,7 +24,10 @@ use coupled_chan::cc_propagator::{
 };
 use coupled_chan::scaled::Scaled;
 use coupled_chan::single_chan::airy::AiryMethod;
-use coupled_chan::single_chan::bound::BoundSetup;
+use coupled_chan::single_chan::bound::{
+    BoundSetup,
+    WaveFunction,
+};
 use coupled_chan::single_chan::log_derivative::LogDerivativeMethod;
 use coupled_chan::single_chan::s_matrix::SValue;
 use coupled_chan::single_chan::{
@@ -30,10 +41,7 @@ use coupled_chan::{
     DynInteraction,
 };
 use hilbert_space::faer::complex::Complex64;
-use serde::{
-    Deserialize,
-    Serialize,
-};
+use serde::Deserialize;
 use unit_systems::atomic_units;
 use unit_systems::quantities::Scalar;
 use unit_systems::quantities::phys_quantities::{
@@ -45,7 +53,6 @@ use crate::calculations::bound_states::{
     BoundSearchSettings,
     DependantSearch,
     RegionParams,
-    WaveFunctionData,
     bound_region,
     locate_states,
     set_parameter,
@@ -61,6 +68,11 @@ use crate::modifier::{
     ModifierRecipe,
     ModifierRegistry,
     Modify,
+};
+use crate::record::{
+    Record,
+    float_list_row,
+    float_row,
 };
 
 /// The potential of a single-channel system: the radial terms' curves scaled by their masking
@@ -179,12 +191,34 @@ pub struct SingleChanScatteringInput {
 }
 
 /// The S-matrix element of a single-channel collision and the quantities derived from it.
-#[derive(Debug, Clone, Copy, Serialize)]
+///
+/// As a [`Record`], `s_value` is the list of its real and imaginary part.
+#[derive(Debug, Clone, Copy)]
 pub struct SValueData {
     pub s_value: Complex64,
     pub momentum: f64,
     pub s_length: f64,
     pub cross_section: f64,
+}
+
+impl Record for SValueData {
+    fn columns() -> Vec<(&'static str, DataType)> {
+        vec![
+            ("s_value", list_type(DataType::Float64)),
+            ("momentum", DataType::Float64),
+            ("s_length", DataType::Float64),
+            ("cross_section", DataType::Float64),
+        ]
+    }
+
+    fn row(&self) -> Vec<ArrayRef> {
+        vec![
+            float_list_row(Some([self.s_value.re, self.s_value.im])),
+            float_row(self.momentum),
+            float_row(self.s_length),
+            float_row(self.cross_section),
+        ]
+    }
 }
 
 /// The S-matrix element of the channel, propagated outwards from `r_min` to `r_max`.
@@ -286,13 +320,37 @@ impl SingleChanBoundInput {
 }
 
 /// A located single-channel bound state.
-#[derive(Clone, Debug, Serialize)]
+///
+/// As a [`Record`], `distances` and `wave_function` are the wave function, null if not asked for.
+#[derive(Clone, Debug)]
 pub struct SingleChanBoundData {
     pub nodes: u64,
+    /// The value of the dependant parameter in atomic units.
     pub parameter: f64,
 
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub wave_function: Option<WaveFunctionData<f64>>,
+    pub wave_function: Option<WaveFunction<f64>>,
+}
+
+impl Record for SingleChanBoundData {
+    fn columns() -> Vec<(&'static str, DataType)> {
+        vec![
+            ("nodes", DataType::UInt64),
+            ("parameter", DataType::Float64),
+            ("distances", list_type(DataType::Float64)),
+            ("wave_function", list_type(DataType::Float64)),
+        ]
+    }
+
+    fn row(&self) -> Vec<ArrayRef> {
+        let wave_function = self.wave_function.as_ref();
+
+        vec![
+            Arc::new(UInt64Array::from(vec![self.nodes])),
+            float_row(self.parameter),
+            float_list_row(wave_function.map(|x| x.distances.iter().copied())),
+            float_list_row(wave_function.map(|x| x.values.iter().copied())),
+        ]
+    }
 }
 
 /// The bound states of the channel: the values of the dependant parameter (a system or
@@ -355,7 +413,7 @@ impl<I> SingleCalc<I> for SingleChanBoundStatesCalc<I> {
             move |evaluator, state| {
                 let wave_function = if get_wave_function {
                     let w_function = evaluator.w_function(state.parameter)?;
-                    Some(evaluator.setup.wave_function(&w_function).into())
+                    Some(evaluator.setup.wave_function(&w_function))
                 } else {
                     None
                 };
@@ -428,6 +486,12 @@ pub fn single_chan_bound_states_search_mods<I: 'static>() -> ModifierRegistry<I,
 
 #[cfg(test)]
 mod tests {
+    use cc_dataset::arrow_array::Array;
+    use cc_dataset::arrow_array::cast::AsArray;
+    use cc_dataset::arrow_array::types::{
+        Float64Type,
+        UInt64Type,
+    };
     use std::f64::consts::PI;
     use std::sync::Arc;
     use std::sync::atomic::AtomicUsize;
@@ -436,6 +500,10 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::record::test_utils::{
+        list,
+        record_batch,
+    };
     use crate::toy::{
         Params,
         ParamsInputs,
@@ -610,5 +678,40 @@ mod tests {
         let mut input = box_input("energy", [json!([-3.5, "au"]), json!([2.0, "au"]), json!([1e-12, "au"])], 0.0);
         let results: Vec<_> = calc().calculate(&mut toy.system, &mut input).into_iter().collect();
         assert!(matches!(results[..], [Err(_)]));
+    }
+
+    #[test]
+    fn test_record() {
+        let mut data = SingleChanBoundData {
+            nodes: 3,
+            parameter: -0.5,
+            wave_function: Some(WaveFunction {
+                distances: vec![1.0, 2.0, 4.0],
+                values: vec![0.1, 0.2, 0.3],
+            }),
+        };
+        let row = record_batch(&data);
+        assert_eq!(row["nodes"].as_primitive::<UInt64Type>().value(0), 3);
+        assert_eq!(row["parameter"].as_primitive::<Float64Type>().value(0), -0.5);
+        assert_eq!(list(&row, "distances"), [1.0, 2.0, 4.0]);
+        assert_eq!(list(&row, "wave_function"), [0.1, 0.2, 0.3]);
+
+        data.wave_function = None;
+        let row = record_batch(&data);
+        assert!(row["distances"].is_null(0) && row["wave_function"].is_null(0));
+    }
+
+    #[test]
+    fn test_scattering_record() {
+        let row = record_batch(&SValueData {
+            s_value: Complex64::new(0.6, 0.8),
+            momentum: 1.0,
+            s_length: 2.0,
+            cross_section: 3.0,
+        });
+
+        assert_eq!(list(&row, "s_value"), [0.6, 0.8]);
+        let values = ["momentum", "s_length", "cross_section"].map(|name| row[name].as_primitive::<Float64Type>().value(0));
+        assert_eq!(values, [1.0, 2.0, 3.0]);
     }
 }
