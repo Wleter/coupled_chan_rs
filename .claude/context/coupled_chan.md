@@ -1,4 +1,4 @@
-<!-- synced: 356da96 -->
+<!-- synced: bfa40b7 -->
 # coupled_chan
 
 Multi-channel collision physics on top of `cc_propagator::multi_channel`: radial couplings
@@ -17,8 +17,16 @@ External: `faer`, `num-complex`.
 ## Files
 
 ### `src/lib.rs`
-- Modules `bound`, `coupling`, `s_matrix`; re-exports (see above).
+- Modules `asymptotic`, `bound`, `coupling`, `s_matrix`; re-exports (see above).
 - `transform(m, u)` / `transform_rev(m, u)` (fns) — `U M Uᵀ` / `Uᵀ M U`, allocating (CC-4).
+
+### `src/asymptotic.rs` (RM-7)
+- `AsymptoticChannel { l, threshold, momentum, is_open }` — `free_with_derivative(r)`,
+  `free_at_two_points(r_prev, r)` → `FreeSolutions { regular, irregular }` (pairs of numbers; flux-normalised
+  Riccati–Bessel if open, scaled modified ones if closed).
+- `AsymptoticChannels` — `new(&Asymptote)`, derefs to the slice of all channels; `open()` (indices),
+  `open_momenta()`, `open_entrance()` (panics if closed), `open_block(mat)`. Also used by reactive
+  scattering in `cc_calculations`.
 
 ### `src/bound.rs` (RM-1 5c-iii)
 - Re-exports the shared `single_chan::bound` items (search, `BoundRegion`, `InvalidRegion`, `WaveFunction`); not the single-channel `BoundSetup`.
@@ -44,7 +52,9 @@ External: `faer`, `num-complex`.
 
 ### `src/s_matrix.rs`
 - `SMatrix` — open-channel S-matrix, momenta, entrance index among open channels.
-- `from_log_deriv` / `from_ratio` — match to (modified) Riccati–Bessel functions in the asymptotic eigenbasis, `S = (1 − iK)⁻¹(1 + iK)` (CC-3).
+- `from_log_deriv` / `from_ratio` — only the matched pair of numbers differs; both call the private
+  `from_matching`, which matches to the free solutions in the asymptotic eigenbasis,
+  `S = (1 − iK)⁻¹(1 + iK)`. Tested with waves of a known `K` (open `l = 0, 1`, one closed channel, rotated basis).
 - Observables (single partial wave): `scattering_length*`, `elastic_cross_sect`, `inelastic_cross_sect*`, `cross_sect*`.
 
 ## Conventions and invariants

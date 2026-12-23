@@ -179,7 +179,7 @@ Totals need only `l` and the threshold. Differential cross sections need channel
 1. [x] `cc_dataset`: writer with one file per process and a header, on the Arrow stream. QOL-9 is fixed
    for users only when 3 switches the scans to it.
 2. [ ] `coupled_chan`: channel table in `SMatrix`; one definition of partial elastic / inelastic /
-   reactive probabilities; shared asymptotic matching (CALC-19, CC-3).
+   reactive probabilities; shared asymptotic matching (done: `coupled_chan::asymptotic`).
 3. [ ] `cc_calculations`: scans write header and named parameters, no `index`, failed points
    recorded (CALC-9); both scattering scans write the record above (CALC-16, CALC-21).
 4. [ ] `cc_analysis`: reader (joins files, old JSON lines too), totals, `σ`, `K` with `g`, sum over

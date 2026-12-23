@@ -58,7 +58,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - QOL-7 **cc_qol_utils** — `DataSaver` small style issues
 - QOL-8 **cc_qol_utils** — `DatFormat` impls duplicate a loop
 - SPIN-1 **spin_algebra** — `From<Spin> for Angular` panics
-- CC-3 **coupled_chan** — `SMatrix::from_log_deriv`/`from_ratio` duplicate
 - CC-4 **coupled_chan** — `transform` duplicates `hilbert_space`
 - ATOM-3 **atomic_systems** — `LenardJones` misspelling
 - ATOM-4 **atomic_systems** — `Spline` scaling assert messages swapped
@@ -66,7 +65,7 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - CALC-9 **cc_calculations** — `ParallelExecutor::par_execute` swallows per-point errors
 - CLI-1 **coupled_chan_cli** — panicking `parse_input`, unused items
 - CALC-18 **cc_calculations** — `RegularSolutionInit` allocates an `N×N` matrix per step
-- CALC-19 **cc_calculations** — reactive scattering duplicates `TwoSegmentPropagator::propagate_to` and `SMatrix::from_log_deriv`
+- CALC-19 **cc_calculations** — `regular_solutions` duplicates `TwoSegmentPropagator::propagate_to`
 - CALC-20 **cc_calculations** — reactive scattering small style issues (wrapper, `Default`, fmt, dead code)
 - PRB-3 **cc_problems** — reusable graph-problem helpers live in the application crate `cc_problems::common`
 
