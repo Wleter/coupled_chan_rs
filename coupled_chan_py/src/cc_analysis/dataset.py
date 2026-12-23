@@ -1,4 +1,4 @@
-"""Reader of the datasets written by the scattering calculations of `cc_calculations`.
+"""Readers of the datasets written by the calculations of `cc_calculations`.
 
 A dataset is a directory of Arrow streams (`*.arrows`), one per process that calculated a part of
 the points. All numbers are in atomic units, except the inputs in `input.*` columns.
@@ -7,8 +7,9 @@ the points. All numbers are in atomic units, except the inputs in `input.*` colu
 from __future__ import annotations
 
 import json
+import math
 import warnings
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -22,23 +23,15 @@ FORMAT_VERSION = "1"
 #: Last bytes of a stream closed by its writer.
 _END_MARK = b"\xff\xff\xff\xff\x00\x00\x00\x00"
 
-#: Columns of the results, the other columns of a part are the parameters of its grid.
-_RESULT_COLUMNS = (
-    "total_energy",
-    "reduced_mass",
-    "channels",
-    "entrance_channel",
-    "s_matrix",
-    "s_0_matrix",
-    "flux_defect",
-    "error",
-)
-
 #: Inputs that do not change the result of a point.
 _IGNORED_INPUTS = ("worker", "workers", *(f"calculation_parameters.{x}" for x in ("save_filepath", "grid", "parallelism")))
 
 #: Relative difference below which two values of a parameter are the same.
 _PARAMETER_TOLERANCE = 1e-10
+
+#: Difference of two results that is not reported: absolute for elements of S matrices, relative to
+#: the largest element for other numbers.
+_RESULT_TOLERANCE = 1e-6
 
 
 @dataclass(frozen=True, eq=False)
@@ -94,6 +87,38 @@ class SMatrix:
         return float(np.sum(np.abs(self.s_0[:, self.entrance_channels()]) ** 2))
 
 
+def read_dataset(path: str | Path) -> pd.DataFrame:
+    """Reads the dataset in the directory `path` of any calculation except scattering, for which
+    there is `read_scattering`. Every result, e.g. a bound state, is a row.
+
+    The columns are:
+
+    - the grid parameters by name, in atomic units;
+    - `input.<path>` for each input that differs between the files, as written in the input files;
+    - the results of the calculation by name, lists as arrays;
+    - `error`, the message of a failed calculation, missing for a successful one.
+
+    Results are missing in the row of a failed calculation and in the only row of a point where
+    nothing was found, e.g. no bound state in the searched range. Some results are reshaped:
+
+    - `wave_function` to `[distance, channel]`, also for a single channel;
+    - `matrices` of the Hamiltonian terms to `[term, i, j]`;
+    - `s_value` to a complex number.
+
+    Rows are sorted by the parameters, results of one point are in the order of their calculation.
+    Of points calculated several times, all rows of one file are kept: the newest one without errors,
+    if possible a finished one, with a warning if the results differ. Files whose writer was stopped
+    (or is still running) are read up to their last complete row, also with a warning; their last
+    points can lack some of the results.
+    """
+    parts = _read_parts(path)
+    results = parts[0].results
+    if "s_matrix" in results:
+        raise ValueError(f"{path} is a scattering dataset, use read_scattering")
+
+    return _join(parts, _row, results, compared=[x for x in results if x != "error"], single_row=False)
+
+
 def read_scattering(path: str | Path) -> pd.DataFrame:
     """Reads the scattering dataset in the directory `path`, one row per point.
 
@@ -109,32 +134,49 @@ def read_scattering(path: str | Path) -> pd.DataFrame:
     is kept, with a warning if the S matrices differ. Files whose writer was stopped (or is still
     running) are read up to their last complete point, also with a warning.
     """
+    parts = _read_parts(path)
+    if "s_matrix" not in parts[0].results:
+        raise ValueError(f"{path} is not a scattering dataset, use read_dataset")
+
+    results = ["total_energy", "reduced_mass", "flux_defect", "s_matrix", "error"]
+
+    return _join(parts, _scattering_row, results, compared=["s_matrix"], single_row=True)
+
+
+@dataclass(frozen=True, eq=False)
+class _Part:
+    """Content of one file."""
+
+    #: Flattened problem input.
+    input: dict[str, Any]
+    #: Names of the parameters of the grid.
+    grid: list[str]
+    #: Names of the other columns.
+    results: list[str]
+    #: Batches with one row each.
+    rows: list[pa.RecordBatch]
+    #: Whether the writer closed the file.
+    finished: bool
+
+
+def _read_parts(path: str | Path) -> list[_Part]:
+    """Returns the files of a dataset with at least one row, from the oldest to the newest."""
     files = sorted(Path(path).glob("*.arrows"))
     if not files:
         raise FileNotFoundError(f"no .arrows files in {path}")
 
-    # the names start with the creation time, so the newest file is the last one
-    parts = [part for file in files if (part := _read_part(file)) is not None]
-    rows = [row for _, part_rows in parts for row in part_rows]
-    if not rows:
+    # the names start with the creation time
+    parts = [part for file in files if (part := _read_part(file)) is not None and part.rows]
+    if not parts:
         raise ValueError(f"no points in {path}")
+    if any(part.results != parts[0].results for part in parts):
+        raise ValueError(f"{path} has results of different calculations")
 
-    grid = list(dict.fromkeys(name for row in rows for name in row if name not in _RESULT_COLUMNS))
-    scanned = {f"calculation_parameters.{name}" for name in grid}
-    inputs = _differing([{k: v for k, v in header.items() if k not in scanned} for header, _ in parts])
-    for (_, part_rows), values in zip(parts, inputs):
-        for row in part_rows:
-            row.update(values)
-
-    parameters = grid + list(inputs[0])
-    results = ["total_energy", "reduced_mass", "flux_defect", "s_matrix", "error"]
-    data = pd.DataFrame(rows, columns=parameters + results)
-
-    return _without_duplicates(data, parameters)
+    return parts
 
 
-def _read_part(path: Path) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
-    """Returns the flattened input and the rows of a file, `None` if it has no complete header."""
+def _read_part(path: Path) -> _Part | None:
+    """Returns the content of a file, `None` if it has no complete header."""
     stream = path.read_bytes()
     try:
         reader = pa.ipc.open_stream(stream)
@@ -153,20 +195,96 @@ def _read_part(path: Path) -> tuple[dict[str, Any], list[dict[str, Any]]] | None
             batch = reader.read_next_batch()
         except StopIteration:
             break
-        except (pa.ArrowInvalid, OSError):  # cut in the middle of a point
+        except (pa.ArrowInvalid, OSError):  # cut in the middle of a row
             break
-        rows.extend(_row(batch.slice(i, 1)) for i in range(batch.num_rows))
+        rows.extend(batch.slice(i, 1) for i in range(batch.num_rows))
 
-    if not stream.endswith(_END_MARK):
-        warnings.warn(f"{path} is not finished, {len(rows)} points read")
+    finished = stream.endswith(_END_MARK)
+    if not finished:
+        warnings.warn(f"{path} is not finished, {len(rows)} rows read")
 
-    return dict(_flatten(json.loads(metadata["input"]))), rows
+    problem_input = json.loads(metadata["input"])
+    grid = _grid_names(problem_input["calculation_parameters"].get("grid"))
+    results = [name for name in reader.schema.names if name not in grid]
+
+    return _Part(dict(_flatten(problem_input)), grid, results, rows, finished)
+
+
+def _grid_names(grid: dict[str, Any] | None) -> list[str]:
+    """Returns the names of the parameters of a grid in the problem input, each once."""
+    if grid is None:
+        return []
+    if "components" in grid:
+        return list(dict.fromkeys(name for x in grid["components"] for name in _grid_names(x)))
+
+    # points have a name, a linear or log grid has limits `{name: value}`
+    return [grid["name"]] if "name" in grid else list(grid["start"])
+
+
+def _join(
+    parts: list[_Part],
+    convert: Callable[[pa.RecordBatch], dict[str, Any]],
+    results: list[str],
+    compared: list[str],
+    single_row: bool,
+) -> pd.DataFrame:
+    """Returns the rows of all `parts` with the values given by `convert`, without duplicates.
+
+    The columns are the parameters and `results`. A point has one row if `single_row`, otherwise all
+    its rows in a file belong together. Duplicates that differ in the `compared` results are reported.
+    """
+    grid = list(dict.fromkeys(name for part in parts for name in part.grid))
+    scanned = {f"calculation_parameters.{name}" for name in grid}
+    inputs = _differing([{k: v for k, v in part.input.items() if k not in scanned} for part in parts])
+
+    rows = [convert(row) | values for part, values in zip(parts, inputs) for row in part.rows]
+    parameters = grid + list(inputs[0])
+    data = pd.DataFrame(rows, columns=parameters + results)
+
+    if single_row:
+        runs = list(range(len(rows)))
+        complete = [True] * len(rows)
+    else:
+        runs = [i for i, part in enumerate(parts) for _ in part.rows]
+        complete = [part.finished for part in parts for _ in part.rows]
+
+    kept, differing = _without_duplicates(_keys(data, parameters), runs, complete, rows, compared)
+    if differing:
+        warnings.warn(f"{differing} points were calculated several times with different results, one of them is kept")
+
+    return data.iloc[kept].reset_index(drop=True)
+
+
+def _value(column: pa.Array) -> Any:
+    """Returns the value of a column with one row, a list as an array."""
+    if not pa.types.is_list(column.type):
+        return column[0].as_py()
+    if not column[0].is_valid:
+        return None
+
+    return column.flatten().to_numpy(zero_copy_only=False)
 
 
 def _row(batch: pa.RecordBatch) -> dict[str, Any]:
-    """Returns the values of a batch with one row."""
+    """Returns the values of a batch with one row, see `read_dataset`."""
+    row = {name: _value(batch.column(name)) for name in batch.schema.names}
+
+    if row.get("wave_function") is not None:
+        row["wave_function"] = row["wave_function"].reshape(len(row["distances"]), -1)
+    if row.get("matrices") is not None:
+        terms = len(row["names"])
+        size = math.isqrt(len(row["matrices"]) // max(terms, 1))
+        row["matrices"] = row["matrices"].reshape(terms, size, size)
+    if row.get("s_value") is not None:
+        row["s_value"] = complex(*row["s_value"])
+
+    return row
+
+
+def _scattering_row(batch: pa.RecordBatch) -> dict[str, Any]:
+    """Returns the values of a batch with one row, see `read_scattering`."""
     row = {
-        name: batch.column(name)[0].as_py()
+        name: _value(batch.column(name))
         for name in batch.schema.names
         if name not in ("channels", "entrance_channel", "s_matrix", "s_0_matrix")
     }
@@ -231,30 +349,62 @@ def _groups(values: pd.Series) -> np.ndarray:
     return groups
 
 
-def _without_duplicates(data: pd.DataFrame, parameters: list[str]) -> pd.DataFrame:
-    """Returns the rows sorted by `parameters`, keeping one for each point."""
+def _keys(data: pd.DataFrame, parameters: list[str]) -> list[tuple[int, ...]]:
+    """Returns a key for each row, the same for rows of one point and ordered as the parameters."""
     if not parameters:
-        keys = np.zeros((len(data), 1), dtype=int)
-    else:
-        keys = np.column_stack([_groups(data[name]) for name in parameters])  # pyright: ignore[reportArgumentType]
+        return [()] * len(data)
 
-    points: dict[tuple[int, ...], list[int]] = {}
-    for i, key in enumerate(map(tuple, keys)):
-        points.setdefault(key, []).append(i)
+    return list(zip(*(_groups(data[name]) for name in parameters)))  # pyright: ignore[reportArgumentType]
 
-    matrices = list(data["s_matrix"])
+
+def _without_duplicates(
+    keys: list[tuple[int, ...]],
+    runs: list[int],
+    complete: list[bool],
+    rows: list[dict[str, Any]],
+    compared: list[str],
+) -> tuple[list[int], int]:
+    """Returns the positions of the `rows` of one run for each point, sorted by `keys`, and the number
+    of points with runs that differ in the `compared` values.
+
+    Of the runs of a point, the last one without errors is chosen, if possible a `complete` one. Only
+    complete runs without errors are compared.
+    """
+    points: dict[tuple[int, ...], dict[int, list[int]]] = {}
+    for i, (key, run) in enumerate(zip(keys, runs)):
+        points.setdefault(key, {}).setdefault(run, []).append(i)
+
     kept = []
     differing = 0
-    for _, rows in sorted(points.items()):
-        successful = [i for i in rows if matrices[i] is not None]
-        kept.append((successful or rows)[-1])
-        differing += any(not _agree(matrices[i], matrices[successful[-1]]) for i in successful[:-1])
+    for _, point in sorted(points.items()):
+        candidates = list(point.values())
+        successful = [x for x in candidates if all(rows[i]["error"] is None for i in x)]
+        finished = [x for x in successful if complete[x[0]]]
 
-    if differing:
-        warnings.warn(f"{differing} points were calculated several times with different S matrices, the newest are kept")
+        chosen = (finished or successful or candidates)[-1]
+        kept.extend(chosen)
+        differing += any(not _agree(rows, x, chosen, compared) for x in finished[:-1])
 
-    return data.iloc[kept].reset_index(drop=True)
+    return kept, differing
 
 
-def _agree(a: SMatrix, b: SMatrix) -> bool:
-    return a.s.shape == b.s.shape and np.allclose(a.s, b.s, rtol=0.0, atol=1e-6)
+def _agree(rows: list[dict[str, Any]], a: list[int], b: list[int], names: list[str]) -> bool:
+    """Returns whether the `rows` at `a` and `b` have the same values of `names` up to the tolerance."""
+    return len(a) == len(b) and all(_close(rows[i][name], rows[j][name]) for i, j in zip(a, b) for name in names)
+
+
+def _close(a: Any, b: Any) -> bool:
+    if a is None or b is None:
+        return a is b
+    if isinstance(a, SMatrix):
+        return a.s.shape == b.s.shape and np.allclose(a.s, b.s, rtol=0.0, atol=_RESULT_TOLERANCE)
+
+    a, b = np.asarray(a), np.asarray(b)
+    if a.shape != b.shape:
+        return False
+    if a.dtype.kind not in "iufc":
+        return np.array_equal(a, b)
+
+    scale = np.max(np.abs(b), initial=0.0)
+
+    return np.allclose(a, b, rtol=0.0, atol=_RESULT_TOLERANCE * scale, equal_nan=True)

@@ -5,7 +5,7 @@ import numpy as np
 import pyarrow as pa
 import pytest
 
-from cc_analysis.dataset import read_scattering
+from cc_analysis.dataset import read_dataset, read_scattering
 
 CHANNEL = pa.struct(
     [("index", pa.uint32()), ("state", pa.uint32()), ("l", pa.uint32()), ("threshold", pa.float64()), ("momentum", pa.float64())]
@@ -23,6 +23,18 @@ SCHEMA = pa.schema(
         ("error", pa.string()),
     ]
 )
+BOUND_SCHEMA = pa.schema(
+    [
+        ("magnetic_field", pa.float64()),
+        ("nodes", pa.uint64()),
+        ("parameter", pa.float64()),
+        ("occupations", pa.list_(pa.float64())),
+        ("distances", pa.list_(pa.float64())),
+        ("wave_function", pa.list_(pa.float64())),
+        ("error", pa.string()),
+    ]
+)
+FIELD_GRID = {"type": "linear", "start": {"magnetic_field": [0, "Gauss"]}, "end": {"magnetic_field": [1, "Gauss"]}, "n": 2}
 
 
 def elements(matrix):
@@ -42,15 +54,24 @@ def point(field, s=((1.0,),), s_0=None, states=(0,), entrance=0, error=None):
     return row
 
 
-def write(directory, name, points, projection=0):
+def state(field, nodes=None, parameter=None, error=None):
+    """A bound state, or the row of a point without one."""
+    return {"magnetic_field": field, "nodes": nodes, "parameter": parameter, "error": error}
+
+
+def write(directory, name, rows, projection=0, schema=SCHEMA, grid=FIELD_GRID):
     """Writes a finished part and returns its path."""
-    problem_input = {"basis_recipe": {"projection": projection}, "parameters": {"red_mass": [2, "u"]}}
+    problem_input = {
+        "basis_recipe": {"projection": projection},
+        "parameters": {"red_mass": [2, "u"]},
+        "calculation_parameters": {"save_filepath": name, "grid": grid},
+    }
     metadata = {"format_version": "1", "input": json.dumps(problem_input)}
 
     path = directory / f"{name}.arrows"
-    with pa.ipc.new_stream(path, SCHEMA.with_metadata(metadata)) as writer:
-        for x in points:
-            writer.write_batch(pa.RecordBatch.from_pylist([x], schema=SCHEMA))
+    with pa.ipc.new_stream(path, schema.with_metadata(metadata)) as writer:
+        for x in rows:
+            writer.write_batch(pa.RecordBatch.from_pylist([x], schema=schema))
 
     return path
 
@@ -124,7 +145,7 @@ def test_failed_point(tmp_path):
 def test_interrupted_part(tmp_path):
     path = write(tmp_path, "1", [point(1.0), point(2.0)])
     path.write_bytes(path.read_bytes()[:-20])
-    with pytest.warns(UserWarning, match="not finished, 1 points"):
+    with pytest.warns(UserWarning, match="not finished, 1 rows"):
         data = read_scattering(tmp_path)
     assert list(data["magnetic_field"]) == [1.0]
 
@@ -136,4 +157,101 @@ def test_interrupted_part(tmp_path):
 
 def test_no_files(tmp_path):
     with pytest.raises(FileNotFoundError):
+        read_scattering(tmp_path)
+
+
+def test_bound_states_rows(tmp_path):
+    # rows of the points are interleaved, as written by several threads
+    rows = [state(2.0, 5, -3.0), state(1.0, 5, -4.0), state(2.0, 6, -1.0), state(3.0), state(1.0, 6, -2.0)]
+    write(tmp_path, "1", rows, schema=BOUND_SCHEMA)
+    write(tmp_path, "2", [state(1.0, 5, -5.0)], projection=1, schema=BOUND_SCHEMA)
+
+    data = read_dataset(tmp_path)
+    assert list(data.columns) == ["magnetic_field", "input.basis_recipe.projection", *BOUND_SCHEMA.names[1:]]
+    assert list(data["magnetic_field"]) == [1, 1, 1, 2, 2, 3]
+    assert list(data["input.basis_recipe.projection"]) == [0, 0, 1, 0, 0, 0]
+    assert list(data["parameter"][:5]) == [-4, -2, -5, -3, -1]
+    assert data["parameter"].isna()[5] and data["error"].isna().all()
+
+
+def test_wave_function_layout(tmp_path):
+    # ψ_c(r) = 10 r + c in the channels c = 0, 1, 2
+    row = state(1.0, 0, -1.0) | {"occupations": [0.5, 0.3, 0.2], "distances": [1, 2], "wave_function": [10, 11, 12, 20, 21, 22]}
+    write(tmp_path, "1", [row, state(2.0, 0, -1.0)], schema=BOUND_SCHEMA)
+
+    data = read_dataset(tmp_path)
+    np.testing.assert_array_equal(data["wave_function"][0], [[10, 11, 12], [20, 21, 22]])
+    np.testing.assert_array_equal(data["occupations"][0], [0.5, 0.3, 0.2])
+    assert data["wave_function"][1] is None
+
+
+def test_bound_states_duplicates(tmp_path):
+    first = [state(1.0, 5, -4.0), state(1.0, 6, -2.0), state(2.0, 5, -3.0), state(3.0, 5, -1.0), state(3.0, error="failed")]
+    second = [state(1.0, 5, -4.0), state(1.0, 6, -2.0), state(2.0, error="failed"), state(3.0, 5, -1.0), state(3.0, 6, -0.5)]
+    write(tmp_path, "1", first, schema=BOUND_SCHEMA)
+    write(tmp_path, "2", second, schema=BOUND_SCHEMA)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        data = read_dataset(tmp_path)
+    assert list(zip(data["magnetic_field"], data["parameter"])) == [(1, -4), (1, -2), (2, -3), (3, -1), (3, -0.5)]
+    assert data["error"].isna().all()
+
+    # another number of states is a different result
+    write(tmp_path, "3", [state(1.0, 5, -4.0)], schema=BOUND_SCHEMA)
+    with pytest.warns(UserWarning, match="1 points were calculated several times"):
+        data = read_dataset(tmp_path)
+    assert list(data["parameter"]) == [-4, -3, -1, -0.5]
+
+
+def test_interrupted_point(tmp_path):
+    states = [state(1.0, 5, -4.0), state(1.0, 6, -2.0)]
+    write(tmp_path, "1", states, schema=BOUND_SCHEMA)
+    path = write(tmp_path, "2", states, schema=BOUND_SCHEMA)
+    path.write_bytes(path.read_bytes()[:-20])
+
+    # the newer file lacks a state, so the finished one is used
+    with pytest.warns(UserWarning) as warned:
+        data = read_dataset(tmp_path)
+    assert [str(x.message).partition(" is ")[2] for x in warned] == ["not finished, 1 rows read"]
+    assert list(data["parameter"]) == [-4, -2]
+
+
+def test_hamiltonian_terms(tmp_path):
+    fields = [("names", pa.list_(pa.string())), ("couplings", pa.list_(pa.float64())), ("matrices", pa.list_(pa.float64()))]
+    schema = pa.schema([*fields, ("error", pa.string())])
+    row = {"names": ["a", "b", "c"], "couplings": [1, 2, 3], "matrices": list(range(12)), "error": None}
+    write(tmp_path, "1", [row], schema=schema, grid=None)
+
+    data = read_dataset(tmp_path)
+    assert list(data["names"][0]) == ["a", "b", "c"]
+    np.testing.assert_array_equal(data["matrices"][0][1], [[4, 5], [6, 7]])
+
+
+def test_grid_names(tmp_path):
+    # components of the sum set different parameters, energy is missing in the second one
+    points = {"type": "points", "name": "l", "values": [0, 1]}
+    log = {"type": "log", "start": {"energy": [1, "K"]}, "end": {"energy": [2, "K"]}, "n": 2}
+    grid = {"type": "sum", "components": [{"type": "cartesian", "components": [log, points]}, points]}
+    schema = pa.schema(
+        [("energy", pa.float64()), ("l", pa.float64()), ("s_value", pa.list_(pa.float64())), ("error", pa.string())]
+    )
+    rows = [{"energy": e, "l": l, "s_value": [0.6, 0.8], "error": None} for e, l in [(None, 1), (2, 0), (1, 1), (1, 0)]]
+    write(tmp_path, "1", rows, schema=schema, grid=grid)
+
+    data = read_dataset(tmp_path)
+    np.testing.assert_array_equal(data[["energy", "l"]], [[1, 0], [1, 1], [2, 0], [np.nan, 1]])
+    assert data["s_value"][0] == 0.6 + 0.8j
+
+
+def test_wrong_calculation(tmp_path):
+    write(tmp_path, "1", [point(1.0)])
+    with pytest.raises(ValueError, match="use read_scattering"):
+        read_dataset(tmp_path)
+
+    write(tmp_path, "2", [state(1.0)], schema=BOUND_SCHEMA)
+    with pytest.raises(ValueError, match="different calculations"):
+        read_scattering(tmp_path)
+
+    (tmp_path / "1.arrows").unlink()
+    with pytest.raises(ValueError, match="use read_dataset"):
         read_scattering(tmp_path)
