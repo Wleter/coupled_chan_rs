@@ -158,8 +158,10 @@ Totals need only `l` and the threshold. Differential cross sections need channel
    - [x] 4a: `dataset.read_scattering` (joins parts, drops duplicates), `SMatrix` with scattering length and
      elastic / inelastic / reactive totals. Example data: `inputs/2li6/reactive_scattering.json5` (`r_min` = 6 bohr: singlet open, triplet closed).
    - [ ] 4b: `σ`, `K` with `g`, sum over `M`, thermal average. Test: constant `K(E)` gives `K(T) = K`.
-   - [ ] 4c: reader of the other scans (after 3c); joining, names and duplicates shared with `read_scattering`.
-     Several rows per point for bound states: a duplicate is the whole point, not a row.
+   - [x] 4c: `dataset.read_dataset`, all other scans, one row per result; joining, names and duplicates shared with
+     `read_scattering`. A duplicate is all rows of a point in one file, a finished file is preferred, as an interrupted
+     one can lack some states. Grid parameters are recognised from the grid in the header, so records of external
+     problems need no change of the reader. A point repeated within one grid keeps all its rows.
 5. [ ] Named channels with fixed phases (RM-6, CC-5); labels in the channel table.
 6. [ ] `cc_analysis`: differential cross sections. Test: their integral gives `σ`.
 7. [ ] Optional: skip points already done; merge a dataset into one Parquet file.
