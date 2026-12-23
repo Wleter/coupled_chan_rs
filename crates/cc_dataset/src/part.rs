@@ -23,6 +23,7 @@ use std::time::{
 };
 
 use arrow_array::RecordBatch;
+use arrow_array::temporal_conversions::timestamp_s_to_datetime;
 use arrow_ipc::MetadataVersion;
 use arrow_ipc::writer::{
     IpcWriteOptions,
@@ -62,7 +63,8 @@ pub enum DatasetError {
 /// Creates a new part of the dataset in the directory `dir`, which is created if it does not
 /// exist.
 ///
-/// The file is named `<seconds since the Unix epoch>-<random number>.arrows`. The random number
+/// The file is named `<date>-<time>-<random number>.arrows` after its creation in UTC, for example
+/// `20261223-164752-d617854deb01f6a4.arrows`, so that names are sorted by time. The random number
 /// keeps the names of parts created at the same time by different processes apart. An existing file
 /// is never opened. Rows are forced to disk as described for [`SyncedFile`]; call its
 /// [`sync`](SyncedFile::sync) after [`PartWriter::finish`] to include the last ones.
@@ -83,13 +85,20 @@ pub fn create_part(
     };
     create_dir_all(dir).map_err(create_error(dir))?;
 
-    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |x| x.as_secs());
+    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |x| x.as_secs() as i64);
     // the hasher is seeded with random numbers of the operating system
     let random = RandomState::new().hash_one(std::process::id());
-    let path = dir.join(format!("{seconds}-{random:016x}.{PART_EXTENSION}"));
+    let path = dir.join(part_name(seconds, random));
     let file = File::create_new(&path).map_err(create_error(&path))?;
 
     PartWriter::new(SyncedFile::new(file), columns, header)
+}
+
+/// Returns the name of a part created at `seconds` since the Unix epoch.
+fn part_name(seconds: i64, random: u64) -> String {
+    let time = timestamp_s_to_datetime(seconds).expect("the clock is set to a year with 4 digits");
+
+    format!("{}-{random:016x}.{PART_EXTENSION}", time.format("%Y%m%d-%H%M%S"))
 }
 
 /// Returns the paths of the parts in the directory `dir`, in arbitrary order; none if it does not
@@ -232,6 +241,14 @@ mod tests {
         let rows: Vec<_> = read(&part).into_iter().map(Result::unwrap).collect();
         let expected: Vec<_> = (0..3).map(|i| row(i).columns().to_vec()).collect();
         assert_eq!(rows, expected);
+    }
+
+    #[test]
+    fn test_part_name() {
+        // times from `date -u -d @<seconds>`
+        assert_eq!(part_name(1798044472, 0xd617), "20261223-164752-000000000000d617.arrows");
+        assert_eq!(part_name(1835395199, 0), "20280228-235959-0000000000000000.arrows");
+        assert_eq!(part_name(0, u64::MAX), "19700101-000000-ffffffffffffffff.arrows");
     }
 
     #[test]
