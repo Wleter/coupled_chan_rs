@@ -1,4 +1,4 @@
-<!-- synced: bfa40b7 -->
+<!-- synced: e9233ee -->
 # coupled_chan
 
 Multi-channel collision physics on top of `cc_propagator::multi_channel`: radial couplings
@@ -21,11 +21,12 @@ External: `faer`, `num-complex`.
 - `transform(m, u)` / `transform_rev(m, u)` (fns) — `U M Uᵀ` / `Uᵀ M U`, allocating (CC-4).
 
 ### `src/asymptotic.rs` (RM-7)
-- `AsymptoticChannel { l, threshold, momentum, is_open }` — `free_with_derivative(r)`,
+- `AsymptoticChannel { index, state, l, threshold, momentum, is_open }` — `free_with_derivative(r)`,
   `free_at_two_points(r_prev, r)` → `FreeSolutions { regular, irregular }` (pairs of numbers; flux-normalised
   Riccati–Bessel if open, scaled modified ones if closed).
 - `AsymptoticChannels` — `new(&Asymptote)`, derefs to the slice of all channels; `open()` (indices),
-  `open_momenta()`, `open_entrance()` (panics if closed), `open_block(mat)`. Also used by reactive
+  `open_channels()`, `open_entrance()` (panics if closed), `open_block(mat)`. `state` numbers the distinct
+  thresholds from the lowest (equal within 1e-12 of the largest absolute one; private `states`). Also used by reactive
   scattering in `cc_calculations`.
 
 ### `src/bound.rs` (RM-1 5c-iii)
@@ -51,11 +52,15 @@ External: `faer`, `num-complex`.
 - `asymptote_dep` is `todo!()` for `Composite` and `Diagonal` (CC-2).
 
 ### `src/s_matrix.rs`
-- `SMatrix` — open-channel S-matrix, momenta, entrance index among open channels.
+- `SMatrix` — open-channel S-matrix (`S_ij` from `j` to `i`), `channels()`, entrance index among open
+  channels, optional reactive loss per channel (`with_reaction`, `reactive`).
+- `PartialProbabilities { channel, elastic, inelastic, reactive }` — for a collision starting in one
+  channel; elastic = all channels of the same state. `probabilities_from(j)`,
+  `entrance_probabilities()` (every partial wave of the entrance state), `flux_defect()`.
 - `from_log_deriv` / `from_ratio` — only the matched pair of numbers differs; both call the private
   `from_matching`, which matches to the free solutions in the asymptotic eigenbasis,
   `S = (1 − iK)⁻¹(1 + iK)`. Tested with waves of a known `K` (open `l = 0, 1`, one closed channel, rotated basis).
-- Observables (single partial wave): `scattering_length*`, `elastic_cross_sect`, `inelastic_cross_sect*`, `cross_sect*`.
+- Single pairs of channels: `scattering_length*`, `cross_sect*`.
 
 ## Conventions and invariants
 
