@@ -155,7 +155,7 @@ Totals need only `l` and the threshold. Differential cross sections need channel
      results are `Record`s, written by `DependenceCalc`; a row of nulls for points without results.
 4. `cc_analysis`:
    - [x] 4a: `dataset.read_scattering` (joins parts, drops duplicates), `SMatrix` with scattering length and
-     elastic / inelastic / reactive totals. Example data: `inputs/2li6/reactive_scattering.json5` (`r_min` = 6 bohr: singlet open, triplet closed).
+     elastic / inelastic / reactive totals. Example data: `example_inputs/2li6/reactive_scattering.json5` (`r_min` = 6 bohr: singlet open, triplet closed).
    - [x] 4b: `cc_analysis.rates`: `cross_sections` (`σ`, `K` with `g`), `sum_over` (e.g. `M`; NaN if a term is
      missing, error if the entrance thresholds differ, as `entrance` can be another state at another `M`),
      `thermal_average` (`K` linear in `√E` between the energies, constant outside, warning above 1% of the
@@ -167,8 +167,8 @@ Totals need only `l` and the threshold. Differential cross sections need channel
 5. [ ] Named channels with fixed phases (RM-6, CC-5); labels in the channel table.
 6. [ ] `cc_analysis`: differential cross sections. Test: their integral gives `σ`.
 7. [ ] Optional: skip points already done; merge a dataset into one Parquet file.
-8. [ ] Tracked examples directory (after 4c): inputs, a jupytext `%` analysis script, a README on how to obtain the
-   data; `analysis/outputs` ignored.
+8. [x] Tracked examples: `example_inputs/2li6`, `example_analysis/li2.py` (jupytext `%` script), `example_analysis/README.md`
+   on how to obtain the data; `example_analysis/outputs` ignored.
 
 ### Order
 
