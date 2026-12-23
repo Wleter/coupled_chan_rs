@@ -54,7 +54,6 @@ monomer state (every `l`, `m_l`):
   Hamiltonian have an arbitrary sign, separately in each `l` block, and equal-energy channels
   (e.g. different `m_l`) are arbitrary mixtures. Totals over a state do not depend on this, but
   differential cross sections interfere different `l`, so the saved full `S` is not enough for them (5).
-- **No** `σ`, `K`, factor `g` and sum over `M` in the reader (4b).
 
 ## File format
 
@@ -157,7 +156,10 @@ Totals need only `l` and the threshold. Differential cross sections need channel
 4. `cc_analysis`:
    - [x] 4a: `dataset.read_scattering` (joins parts, drops duplicates), `SMatrix` with scattering length and
      elastic / inelastic / reactive totals. Example data: `inputs/2li6/reactive_scattering.json5` (`r_min` = 6 bohr: singlet open, triplet closed).
-   - [ ] 4b: `σ`, `K` with `g`, sum over `M`, thermal average. Test: constant `K(E)` gives `K(T) = K`.
+   - [x] 4b: `cc_analysis.rates`: `cross_sections` (`σ`, `K` with `g`), `sum_over` (e.g. `M`; NaN if a term is
+     missing, error if the entrance thresholds differ, as `entrance` can be another state at another `M`),
+     `thermal_average` (`K` linear in `√E` between the energies, constant outside, warning above 1% of the
+     distribution). `K` counts collisions, not lost particles. States of equal threshold are summed until 5.
    - [x] 4c: `dataset.read_dataset`, all other scans, one row per result; joining, names and duplicates shared with
      `read_scattering`. A duplicate is all rows of a point in one file, a finished file is preferred, as an interrupted
      one can lack some states. Grid parameters are recognised from the grid in the header, so records of external
