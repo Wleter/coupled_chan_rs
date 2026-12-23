@@ -1,0 +1,31 @@
+{
+  $schema: "../schemes/diatom_in_b_field_scheme.json",
+  calculation: "scattering scan",
+  calculation_parameters: {
+    entrance: 0,
+    energy: [1e-7, "Kelvin"],
+
+    r_min: [4.0, "bohr"],
+    r_max: [1500.0, "bohr"],
+
+    propagator: {
+      type: "quasi_adiabatic_log_deriv",
+      step: {
+        type: "local_wavelength",
+        dr_min: [1e-4, "bohr"],
+        dr_max: [10., "bohr"],
+        wave_ratio: 200
+      }
+    },
+    segment_change: [20, "bohr"],
+    long_range_propagator: {
+      type: "airy_log_deriv",
+      step: {
+        type: "error_estimated",
+        dr_min: [1e-2, "bohr"],
+        dr_max: [1e2, "bohr"],
+        tolerance: 1e-7
+      }
+    }
+  }
+}

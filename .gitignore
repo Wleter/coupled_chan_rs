@@ -1,6 +1,7 @@
 /target
 /data
 /analysis
+/example_analysis/outputs
 __pycache__/
 .venv
 *.egg-info

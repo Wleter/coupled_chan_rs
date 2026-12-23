@@ -1,0 +1,49 @@
+{
+  $schema: "../schemes/diatom_in_b_field_scheme.json",
+  problem_name: "diatom in B field",
+  basis_recipe: {
+    atom_a: {
+      name: "Li6",
+      s: 0.5,
+      i: 1.0
+    },
+    atom_b: {
+      name: "Li6",
+      s: 0.5,
+      i: 1.0
+    },
+    l: {
+      single: 0
+    },
+    projection: 0.0
+  },
+  parameters: {
+    atom_a: {
+      a_hifi: [152.13333, "MHz"],
+      g_e: [-2.00231930436092, "mu_bohr"]
+    },
+    atom_b: {
+      a_hifi: [152.13333, "MHz"],
+      g_e: [-2.00231930436092, "mu_bohr"]
+    },
+    red_mass: [3.007561, "u"],
+    pecs: {
+      triplet: {
+        analytic: {
+          power_law: [
+            { n: 6, d: [-1381.0, "Hartree"], r_e: [1, "bohr"] },
+            { n: 12, d: [2.19348e8, "Hartree"], r_e: [1, "bohr"] },
+          ]
+        }
+      },
+      singlet: {
+        analytic: {
+          power_law: [
+            { n: 6, d: [-1381.0, "Hartree"], r_e: [1, "bohr"] },
+            { n: 12, d: [1.112e7, "Hartree"], r_e: [1, "bohr"] },
+          ]
+        }
+      }
+    }
+  },
+}

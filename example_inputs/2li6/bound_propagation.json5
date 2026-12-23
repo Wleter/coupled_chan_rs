@@ -1,0 +1,31 @@
+{
+  $schema: "../schemes/diatom_in_b_field_scheme.json",
+  calculation: "bound states scan",
+  calculation_parameters: {
+    entrance: 0,
+
+    r_min: [4.0, "bohr"],
+    r_match: [20, "bohr"],
+    r_max: [500.0, "bohr"],
+
+    propagator: {
+      type: "quasi_adiabatic_log_deriv",
+      step: {
+        type: "local_wavelength",
+        dr_min: [1e-4, "bohr"],
+        dr_max: [1., "bohr"],
+        wave_ratio: 200
+      }
+    },
+
+    propagator_in: {
+      type: "airy_log_deriv",
+      step: {
+        type: "error_estimated",
+        dr_min: [1e-2, "bohr"],
+        dr_max: [10, "bohr"],
+        tolerance: 1e-7
+      }
+    }
+  }
+}

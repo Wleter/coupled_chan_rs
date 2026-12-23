@@ -1,0 +1,36 @@
+# Example analysis
+
+Analysis of the calculations defined in `example_inputs`. The scripts are Jupyter notebooks in the `# %%` format of
+[jupytext](https://jupytext.readthedocs.io). The calculated data go to `outputs`, which is not tracked by git.
+
+| Script | Inputs | Content |
+|--------|--------|---------|
+| `li2.py` | `example_inputs/2li6` | ⁶Li₂ in a magnetic field: scattering length with and without a reaction, Feshbach resonances, levels, bound states |
+
+## Python environment
+
+Install the analysis package, from the root of the repository:
+
+    python -m venv .venv
+    .venv/bin/pip install -e "coupled_chan_py[dev]" ipykernel
+
+## Calculating the outputs
+
+Run the inputs from the root of the repository (here in bash, about 80 s on 12 threads), as the paths in
+`save_filepath` are relative to the working directory:
+
+    for name in scattering reactive_scattering resonances levels bounds fields; do
+        cargo run --release -p coupled_chan_cli -- problem -i example_inputs/2li6/$name.json5
+    done
+
+Each calculation writes the dataset `outputs/<name>`. Running it again adds a file to the dataset and does not replace
+the old one; of points calculated several times, the reader keeps the newest. After changing an input, remove its
+dataset first, otherwise the points of both versions are read.
+
+## Running the analysis
+
+Open the script as a notebook, in VS Code or in Jupyter with jupytext, with this directory as the working directory. To
+only check that it runs, without showing the figures:
+
+    cd example_analysis
+    MPLBACKEND=agg ../.venv/bin/python li2.py

@@ -1,0 +1,23 @@
+{
+  $schema: "../schemes/diatom_in_b_field_scheme.json",
+  defaults: ["6li_2.json5", "bound_propagation.json5"],
+  calculation: "bound states scan",
+  calculation_parameters: {
+    grid: {
+        type: "linear",
+        start: {
+          magnetic_field: [0.0, "Gauss"]
+        },
+        end: {
+          magnetic_field: [1200.0, "Gauss"],
+        },
+        n: 1201
+    },
+    dependant: {
+      min: { energy: [-2, "GHz"] },
+      max: { energy: [-0, "GHz"] },
+      err: { energy: [1, "Hz"] }
+    },
+    save_filepath: "./example_analysis/outputs/bounds",
+  }
+}
