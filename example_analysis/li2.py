@@ -36,7 +36,7 @@ REACTIVE_COLOR = "#eb6834"
 def scattering_lengths(name: str) -> tuple[NDArray[np.float64], NDArray[np.complex128]]:
     """Returns the magnetic fields in gauss and the scattering lengths in bohr of a dataset."""
     data = read_scattering(CFG.DATA_PATH / name).dropna(subset=["s_matrix"])
-    field = np.asarray(data["magnetic_field"], dtype=np.float64) * (1.0 * Gauss)
+    field = np.asarray(data["magnetic_field"], dtype=np.float64) * Gauss
     lengths = [s.scattering_length() for s in data["s_matrix"] if isinstance(s, SMatrix)]
 
     return field, np.array(lengths, dtype=np.complex128)
@@ -98,8 +98,8 @@ ax.legend();
 # %%
 resonances = read_dataset(CFG.DATA_PATH / "resonances").dropna(subset=["parameter_res"])
 resonances = resonances.assign(
-    b_res=resonances["parameter_res"] * (1.0 * Gauss),
-    width=resonances["width"] * (1.0 * Gauss),
+    b_res=resonances["parameter_res"] * Gauss,
+    width=resonances["width"] * Gauss,
 ).sort_values("b_res")
 resonances[["b_res", "width", "a_bg"]]
 
@@ -142,7 +142,7 @@ levels = read_dataset(CFG.DATA_PATH / "levels")
 
 fig, ax = plot(figsize=(8, 5), layout="constrained")
 
-ax.plot(levels["magnetic_field"] * (1.0 * Gauss), np.stack(levels["energies"]) * (1.0 * GHz), lw=2, color=NON_REACTIVE_COLOR)
+ax.plot(levels["magnetic_field"] * Gauss, np.array(list(levels["energies"])) * GHz, lw=2, color=NON_REACTIVE_COLOR)
 ax.set_xlabel("Magnetic field [G]")
 ax.set_ylabel("Energy [GHz]")
 ax.set_xlim(0, 1200);
@@ -159,9 +159,9 @@ ax.set_xlim(0, 1200);
 STATE_COLORS = ["#1baf7a", "#4a3aa7"]
 
 bounds = read_dataset(CFG.DATA_PATH / "bounds").dropna(subset=["parameter"])
-bounds = bounds.assign(b=bounds["magnetic_field"] * (1.0 * Gauss), e=bounds["parameter"] * (1.0 * GHz))
+bounds = bounds.assign(b=bounds["magnetic_field"] * Gauss, e=bounds["parameter"] * GHz)
 fields = read_dataset(CFG.DATA_PATH / "fields").dropna(subset=["parameter"])
-fields = fields.assign(b=fields["parameter"] * (1.0 * Gauss), e=fields["energy"] * (1.0 * GHz))
+fields = fields.assign(b=fields["parameter"] * Gauss, e=fields["energy"] * GHz)
 
 fig, axes = plot_many(1, 2, figsize=(13, 5), layout="constrained")
 

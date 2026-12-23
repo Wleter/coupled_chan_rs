@@ -32,6 +32,10 @@ class Unit:
     quantity: Quantity
     to_si: float
 
+    # numpy arrays leave `array * unit` to `__rmul__` as a whole, otherwise they apply it to each element
+    # and return an array of objects
+    __array_ufunc__ = None
+
     def __rmul__(self, other):
         return other * ATOMIC_UNITS_TABLE.as_si(self.quantity.dimension()) / self.to_si
 
