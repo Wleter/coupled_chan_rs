@@ -16,6 +16,13 @@ plausible bug (sign, factor, off-by-one, wrong branch, lost precision) would mak
 - Keep them fast (well under a second per crate), deterministic (no randomness without a fixed
   seed) and free of file or network I/O.
 
+- Integration tests in `crates/coupled_chan_cli/tests` run the program on `<system>_inputs`, which take the
+  inputs of `example_inputs` as `defaults` and calculate a few points. Two exceptions hold only for them:
+  they read and write files (in `CARGO_TARGET_TMPDIR`), and their reference values, which guard against
+  regressions, may come from the program itself, calculated with another propagator and much smaller
+  steps. State those settings next to the values. A changed value is a finding: explain it before
+  updating it.
+
 ## What to check
 
 1. **Reference values.** Every public function gets at least one comparison against an

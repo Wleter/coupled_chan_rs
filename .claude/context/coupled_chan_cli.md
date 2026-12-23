@@ -30,6 +30,11 @@ External: `clap`, `serde`, `serde_json`, `json_comments`, `json5`, `toml`, `anyh
 ### `src/scheme.rs`
 - `SchemeArgs { problem_name, save_path }` — `generate_scheme` writes the pretty JSON schema.
 
+### `tests/li2.rs`, `tests/li2_inputs/`
+- Runs of the program on a few points of `example_inputs/2li6` (the test inputs list them as `defaults`): scattering
+  lengths, bound states, resonances against converged values, levels against Breit-Rabi, workers against a single run,
+  the tracked schema of `example_inputs/schemes` against the `scheme` command. ~1 s.
+
 ## Conventions and invariants
 
 - Input top-level keys: `problem_name`, `basis_recipe`, `parameters`, `calculation`,

@@ -44,6 +44,7 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - MATH-1 **cc_math_utils** — `interpolations` gated behind unused feature `faer`
 - MATH-2 **cc_math_utils** — `test_airy` clippy `excessive_precision`
 - MATH-3 **cc_math_utils** — `RootError` `Display` ends with a newline
+- UNIT-3 **coupled_chan_py** — `reduced_planck` truncated, units differ from Rust by 1.8e-9
 - UNIT-2 **unit_systems** — `UNITS_CONVERTER` `RwLock` never written (possible)
 - MATU-2 **cc_matrix_utils** — failed factorisations panic instead of `Result`
 - MATU-3 **cc_matrix_utils** — backend traits and `nalgebra`/`ndarray` modules unused
