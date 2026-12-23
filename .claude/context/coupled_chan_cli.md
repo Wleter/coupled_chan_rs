@@ -33,7 +33,7 @@ External: `clap`, `serde`, `serde_json`, `json_comments`, `json5`, `toml`, `anyh
 ### `tests/li2.rs`, `tests/li2_inputs/`
 - Runs of the program on a few points of `example_inputs/2li6` (the test inputs list them as `defaults`): scattering
   lengths, bound states, resonances against converged values, levels against Breit-Rabi, workers against a single run,
-  the tracked schema of `example_inputs/schemes` against the `scheme` command. ~1 s.
+  the tracked schemas of `example_inputs/schemes` (both problems) against the `scheme` command. ~1 s.
 
 ## Conventions and invariants
 

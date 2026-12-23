@@ -50,7 +50,7 @@ cross sections, rate constants, sums over `M`, thermal averages; tests in `coupl
 `../.venv/bin/python -m pytest`); not part of the
 Cargo workspace.
 
-`example_inputs/` (tracked inputs `2li6` with shared propagation files, problem schemas) and `example_analysis/` (jupytext scripts reading `outputs/<script>/`, untracked data;
+`example_inputs/` (tracked inputs `2li6` with shared propagation files, `2CaF` shielding with a shared adiabats file, problem schemas) and `example_analysis/` (jupytext scripts reading `outputs/<script>/`, untracked data;
 README on how to calculate them) are the examples; `inputs/`, `analysis/`, `data/` are the author's untracked files.
 
 ## Dependency layers
