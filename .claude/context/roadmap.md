@@ -37,4 +37,9 @@ whole; read a plan file only when working on it.
   `|ñ1 m_n1⟩|ñ2 m_n2⟩|l m_l⟩` for molecule pairs) instead of an index. Open: naming eigenstates
   of coupled monomer Hamiltonians (rotation + spins + fields), where no quantum number but the
   projection is exact — e.g. rank within a conserved-projection block correlated to a reference
-  limit (as `ñ` now), or largest overlap with a chosen reference coupling scheme — idea
+  limit (as `ñ` now), or largest overlap with a chosen reference coupling scheme — idea;
+  also needed by RM-7 (labels and fixed phases of channels, see its plan)
+- RM-7 **cc_qol_utils, coupled_chan, cc_calculations, coupled_chan_py** — scattering output usable for
+  totals over many points: one file per writer with a header (Arrow stream), points
+  identified by parameter values, channel table with full `S`, reader with rates in `cc_analysis`;
+  shares named channels with RM-6 — designing — plans/scattering_output.md
