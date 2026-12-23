@@ -57,7 +57,8 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   mutex. Private `write_part` is generic over the output (tests: `Vec`), `scan` is the grid loop
   (failed results are printed and counted; an invalid point or a failed write stops it), `evaluate`
   copies the system and calc input per point, applies all modifiers, then calculates; `validate`
-  rejects a `.jsonl` `save_filepath`.
+  rejects a `.jsonl` `save_filepath`. With `ProblemInput::replace`, `run` lists the parts present at its start and
+  removes them after a run without failures (single worker only).
 - `Execution { parallelism, worker, workers }`, `check_failed(n)` (error if any failed).
 - `DependenceCalcInput<C>` — `save_filepath` (a directory), flattened `calc`,
   `grid`, `parallelism`.

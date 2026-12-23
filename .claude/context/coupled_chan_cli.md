@@ -22,10 +22,10 @@ External: `clap`, `serde`, `serde_json`, `json_comments`, `json5`, `toml`, `anyh
   themselves).
 
 ### `src/problem.rs`
-- `ProblemArgs { input, plugin, workers, worker }` — `run_problems` (CLI-1).
+- `ProblemArgs { input, plugin, workers, worker, replace }` — `run_problems` (CLI-1).
 - `parse_input(path)` — parses by file extension (CLI-1).
 - `parse_input_defaults` (private) — merges `defaults` files (relative to the input) under the input.
-- `into_problem_input(value, worker, workers)` — via private `ProgramInput`.
+- `into_problem_input(value, worker, workers, replace)` — via private `ProgramInput`.
 
 ### `src/scheme.rs`
 - `SchemeArgs { problem_name, save_path }` — `generate_scheme` writes the pretty JSON schema.
@@ -37,6 +37,7 @@ External: `clap`, `serde`, `serde_json`, `json_comments`, `json5`, `toml`, `anyh
 
 ## Conventions and invariants
 
+- `--replace` (`-r`) removes the older files of the dataset after a successful run; an error with `-W` > 1.
 - Input top-level keys: `problem_name`, `basis_recipe`, `parameters`, `calculation`,
   `calculation_parameters`, optional `defaults`; later defaults override earlier ones, the input
   overrides all.
