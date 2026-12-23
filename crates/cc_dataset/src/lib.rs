@@ -1,0 +1,24 @@
+//! Datasets of calculation results written by many processes at once.
+//!
+//! A dataset is a directory of part files. Every writer creates its own part ([`create_part`]) and
+//! never opens the part of another one, so any number of processes, also on different nodes of a
+//! cluster, can add to a dataset at the same time without locks.
+//!
+//! A part is an [Arrow IPC stream]: a schema with the names and types of the columns and a header
+//! of key–value pairs, followed by batches of rows. It is complete in itself and can be read by any
+//! Arrow implementation, for example `pyarrow.ipc.open_stream`. If a writer is interrupted, its
+//! part keeps all rows written before.
+//!
+//! [Arrow IPC stream]: https://arrow.apache.org/docs/format/Columnar.html#ipc-streaming-format
+
+mod part;
+
+pub use arrow_array;
+pub use arrow_schema;
+pub use part::{
+    DatasetError,
+    FORMAT_VERSION,
+    PART_EXTENSION,
+    PartWriter,
+    create_part,
+};
