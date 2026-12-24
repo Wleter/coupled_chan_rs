@@ -31,6 +31,7 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - CALC-5 **cc_calculations** — integer `num_linspace` runs past `end` when `|end - start| < n - 1`
 - CALC-13 **cc_calculations** — `refine_resonance` samples at the fitted pole; a NaN fit counts as converged
 - CALC-15 **cc_calculations** — `refine_resonance` rejects broad resonances: fixed ±50·`err` window around the bound-state crossing
+- CALC-23 **cc_calculations** — a panic at one grid point aborts the scan without an `error` row
 - MATH-4 **cc_math_utils** — `brent_root_method` needs > 30 iterations on a kinked root function (possible)
 - CC-5 **coupled_chan** — sign and degenerate mixing of asymptotic eigenvectors not fixed: saved `S` unusable for differential cross sections
 
@@ -55,6 +56,7 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - CALC-18 **cc_calculations** — `RegularSolutionInit` allocates an `N×N` matrix per step
 - CALC-19 **cc_calculations** — `regular_solutions` duplicates `TwoSegmentPropagator::propagate_to`
 - CALC-20 **cc_calculations** — reactive scattering small style issues (wrapper, fmt, dead code)
+- CALC-24 **cc_calculations** — `Calc` cannot be usefully implemented outside the crate: `TypedProblemInput` has no public access
 - PRB-3 **cc_problems** — reusable graph-problem helpers live in the application crate `cc_problems::common`
 
 ## Test coverage

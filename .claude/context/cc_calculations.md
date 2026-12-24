@@ -1,4 +1,4 @@
-<!-- synced: 1cd20ef -->
+<!-- synced: 568bda8 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -47,6 +47,10 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 - Private helpers: `problem_schema`, `parse_input` (validate with `jsonschema` + deserialize
   basis and params), `validate_calc_parameters`, `unknown_calculation` (sorted names),
   `schema_validate`. `ValidationError`/`ValidationErrors` — readable `path: message` list.
+  `push_error` flattens errors of enums and `Option`s (`oneOf`/`anyOf`): those of the variant the value
+  was meant to be (`intended_variant`, by `VariantFit`), else a list of the allowed variants. The
+  schemas are therefore strict at every level (`schemars(deny_unknown_fields)`, exact unit names);
+  grid values are only deserialized, so modifier value structs need `serde(deny_unknown_fields)`.
 
 ### `src/dependence.rs`
 - `SingleCalc<I>` (trait: `Input`, `Data: Record`, `validate_input`, `calculate(&mut System<I>, &mut
