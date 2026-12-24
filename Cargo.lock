@@ -219,7 +219,6 @@ name = "atomic_systems"
 version = "0.1.0"
 dependencies = [
  "cc_math_utils",
- "cc_qol_utils",
  "cc_system",
  "coupled_chan",
  "hilbert_space",
@@ -429,21 +428,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "cc_qol_utils"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "downcast-rs",
- "dyn-clone",
- "serde",
-]
-
-[[package]]
 name = "cc_system"
 version = "0.1.0"
 dependencies = [
  "cc_derive",
- "cc_qol_utils",
  "coupled_chan",
  "hilbert_space",
  "incremental_graph",
@@ -580,7 +568,6 @@ dependencies = [
  "cc_math_utils",
  "cc_matrix_utils",
  "cc_propagator",
- "cc_qol_utils",
  "faer",
  "num-complex 0.4.6",
  "single_chan",
@@ -2427,7 +2414,6 @@ version = "0.1.0"
 dependencies = [
  "cc_math_utils",
  "cc_propagator",
- "cc_qol_utils",
  "num-complex 0.4.6",
  "spline-interpolation",
 ]

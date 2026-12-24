@@ -63,7 +63,19 @@ pub trait Interaction {
     fn asymptote_dep(&self) -> AsymptoteDep;
 }
 
-pub use cc_qol_utils::Pair;
+/// Sum of two interactions or couplings, possibly of different types.
+#[derive(Debug, Clone)]
+pub struct Pair<P, V> {
+    pub first: P,
+    pub second: V,
+}
+
+impl<P, V> Pair<P, V> {
+    pub fn new(first: P, second: V) -> Self {
+        Self { first, second }
+    }
+}
+
 impl<P: Interaction, V: Interaction> Interaction for Pair<P, V> {
     fn value(&self, r: f64) -> f64 {
         self.first.value(r) + self.second.value(r)
@@ -74,7 +86,30 @@ impl<P: Interaction, V: Interaction> Interaction for Pair<P, V> {
     }
 }
 
-pub use cc_qol_utils::Composite;
+/// Sum of any number of interactions or couplings of the same type.
+#[derive(Debug, Clone)]
+pub struct Composite<P> {
+    pub components: Vec<P>,
+}
+
+impl<P> Default for Composite<P> {
+    fn default() -> Self {
+        Self { components: Vec::new() }
+    }
+}
+
+impl<P> Composite<P> {
+    pub fn new(components: Vec<P>) -> Self {
+        Self { components }
+    }
+
+    pub fn add_component(&mut self, component: P) -> &mut Self {
+        self.components.push(component);
+
+        self
+    }
+}
+
 impl<P: Interaction> Interaction for Composite<P> {
     fn value(&self, r: f64) -> f64 {
         self.components.iter().fold(0., |acc, p| acc + p.value(r))

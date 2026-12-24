@@ -1,11 +1,13 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use cc_qol_utils::Composite;
-use coupled_chan::DynInteraction;
 use coupled_chan::coupling::AngularBlocks;
 use coupled_chan::coupling::masked::Masked;
 use coupled_chan::multi_channel::Matrix;
+use coupled_chan::{
+    Composite,
+    DynInteraction,
+};
 use hilbert_space::factor_space::Basis;
 use hilbert_space::product_transform::TransformedBasis;
 use incremental_graph::{

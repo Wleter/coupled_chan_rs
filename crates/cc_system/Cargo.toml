@@ -9,5 +9,3 @@ hilbert_space = {path = "../hilbert_space"}
 incremental_graph = {path = "../incremental_graph"}
 
 cc_derive = { path = "../cc_derive" }
-
-cc_qol_utils = { path = "../cc_qol_utils" }

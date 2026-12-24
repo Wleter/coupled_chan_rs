@@ -1,6 +1,6 @@
 use crate::coupling::RCoupling;
 use cc_propagator::multi_channel::Matrix;
-pub use cc_qol_utils::Pair;
+pub use single_chan::interaction::Pair;
 
 impl<P: RCoupling, C: RCoupling> RCoupling for Pair<P, C> {
     fn value_inplace(&self, r: f64, channels: &mut Matrix) {

@@ -61,9 +61,11 @@
 //! assert_eq!(blocks[0].nrows(), 4);
 //! ```
 
-use cc_qol_utils::Pair;
-use coupled_chan::DynInteraction;
 use coupled_chan::dispersion::PowerLaw;
+use coupled_chan::{
+    DynInteraction,
+    Pair,
+};
 use hilbert_space::factor_operator::FactorOperator;
 use hilbert_space::factor_space::{
     FactorId,

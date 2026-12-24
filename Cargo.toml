@@ -2,7 +2,6 @@
 members = [
     "benches",
 
-    "crates/cc_qol_utils",
     "crates/cc_dataset",
     "crates/incremental_graph",
     "crates/cc_math_utils",

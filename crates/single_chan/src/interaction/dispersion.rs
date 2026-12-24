@@ -1,7 +1,6 @@
-use cc_qol_utils::Composite;
-
 use crate::interaction::{
     AsymptoteDep,
+    Composite,
     Interaction,
 };
 

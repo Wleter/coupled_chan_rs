@@ -7,5 +7,4 @@ edition.workspace = true
 cc_propagator = {path = "../cc_propagator", features = ["single_channel"]}
 num-complex = {workspace = true}
 cc_math_utils = {path = "../cc_math_utils"}
-cc_qol_utils = {path = "../cc_qol_utils"}
 spline-interpolation = { git = "https://github.com/Wleter/spline-interpolation.git" }

@@ -5,7 +5,6 @@ edition.workspace = true
 
 [dependencies]
 unit_systems = {workspace = true}
-cc_qol_utils = { path = "../cc_qol_utils" }
 
 coupled_chan = {path = "../coupled_chan"}
 hilbert_space = {path = "../hilbert_space"}

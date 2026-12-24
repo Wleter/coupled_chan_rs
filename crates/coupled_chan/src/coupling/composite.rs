@@ -1,7 +1,7 @@
 use crate::coupling::RCoupling;
 
 use cc_propagator::multi_channel::Matrix;
-pub use cc_qol_utils::Composite;
+pub use single_chan::interaction::Composite;
 
 impl<P: RCoupling> RCoupling for Composite<P> {
     fn value_inplace(&self, r: f64, channels: &mut Matrix) {

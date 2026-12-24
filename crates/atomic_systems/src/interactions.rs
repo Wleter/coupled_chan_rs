@@ -5,7 +5,6 @@ use std::fmt::Display;
 use std::fs::File;
 use std::path::PathBuf;
 
-use cc_qol_utils::Composite;
 use coupled_chan::dispersion::{
     AnalyticInteraction,
     ExpLaw,
@@ -20,6 +19,7 @@ use coupled_chan::interpolated::{
 };
 use coupled_chan::scaled::Scaled;
 use coupled_chan::{
+    Composite,
     DynInteraction,
     NullInteraction,
     morse_long_range,
