@@ -53,7 +53,7 @@ elements" in `SKILL.md`), so test in two layers:
 1. **Theorem helpers** (`spin_algebra`): check each factor once against an elementary definition
    — `proj_z`/`ladder_*`/`dot`, closed-form `⟨l'm|cos θ|l m⟩`, or the operator built in an
    uncoupled basis and transformed to the coupled basis with Clebsch–Gordan coefficients
-   (`hilbert_space::operator_transform_mel!`).
+   (`spin_algebra::coupling`, `FactorOperator::transformed`).
 2. **Operators** (`atomic_systems`): check assembly (subsystem, rank, selection-rule conditions,
    prefactors) by
    - comparing the operator matrix element by element with a reference built in an uncoupled

@@ -20,7 +20,7 @@ External: `faer`, `num-complex`.
 - Modules `asymptotic`, `bound`, `coupling`, `s_matrix`; re-exports (see above).
 - `transform(m, u)` / `transform_rev(m, u)` (fns) — `U M Uᵀ` / `Uᵀ M U`, allocating (CC-4).
 
-### `src/asymptotic.rs` (RM-7)
+### `src/asymptotic.rs`
 - `AsymptoticChannel { index, state, l, threshold, momentum, is_open }` — `free_with_derivative(r)`,
   `free_at_two_points(r_prev, r)` → `FreeSolutions { regular, irregular }` (pairs of numbers; flux-normalised
   Riccati–Bessel if open, scaled modified ones if closed).
@@ -29,11 +29,10 @@ External: `faer`, `num-complex`.
   thresholds from the lowest (equal within 1e-12 of the largest absolute one; private `states`). Also used by reactive
   scattering in `cc_calculations`.
 
-### `src/bound.rs` (RM-1 5c-iii)
+### `src/bound.rs`
 - Re-exports the shared `single_chan::bound` items (search, `BoundRegion`, `InvalidRegion`, `WaveFunction`); not the single-channel `BoundSetup`.
 - `MultiChanMismatch` — ascending eigenvalues of `Y_out - Y_in` at `r_match`, `propagated_nodes`; `Mismatch` with `nodes = propagated + #negative`, root value = eigenvalue `target - propagated` (`None` out of range); private `eigen_index`.
 - `BoundSetup<P> { region, outwards, inwards }` — `new`, `region`; for `P: multi_channel::LogDerivMethod`: `mismatch(w)`, `wave_function(w, target) -> Option<WaveFunction<Vec<f64>>>` (eigenvector of the target's eigenvalue at `r_match`, normalised), private `propagate`.
-- Tests: two Morse channels (second shifted by 3) under a constant 0.3 rotation: levels interleaved vs analytic (`dr = 0.01`, ≤ 5.2e-9 relative), occupations `cos²/sin²` exact to rounding; matching eigenvalues rotation-invariant; `MultiChanMismatch` indexing.
 
 ### `src/coupling.rs`
 - `CollisionParams { mass, energy, entrance }` — reduced mass, energy above entrance threshold, entrance index.

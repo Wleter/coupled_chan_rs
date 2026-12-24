@@ -4,8 +4,7 @@
 Coupled-channel problem systems on an `incremental_graph` graph: parameters become graph inputs,
 the asymptotic Hamiltonian (`AngularBlocks`, one block per `l`) and the radial coupling (masked
 potentials) are derived nodes, so changing an input recomputes only what depends on it. Entry
-points: `#[derive(Parameters)]`, `SystemBuilder`, `System`. Built in RM-1 (plan
-`plans/hamiltonian_graph.md`).
+points: `#[derive(Parameters)]`, `SystemBuilder`, `System`.
 
 **Depends on (internal):** `coupled_chan` (`AngularBlocks`, `Masked`, `Composite`, `DynInteraction`,
 `Matrix`), `hilbert_space` (`Basis`; `FactorSpace`/`FactorOperator` in tests),

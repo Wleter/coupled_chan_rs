@@ -1,4 +1,4 @@
-<!-- synced: 356da96 -->
+<!-- synced: 568bda8 -->
 # single_chan
 
 Single-channel collision physics on top of `cc_propagator::single_channel`: the `Interaction`
@@ -19,7 +19,7 @@ External: `num-complex`, `spline-interpolation` (author's git repo, re-exported 
 - Modules `bound`, `interaction`, `s_matrix`; `pub use cc_propagator::single_channel::*` and `cc_propagator`.
 
 ### `src/bound.rs`
-- Bound-state search shared by single- and multi-channel problems (RM-1 5c); module docs with a `no_run` energy-search example; re-exports `region`, `search`, `single`, `wave`.
+- Bound-state search shared by single- and multi-channel problems; module docs with a `no_run` energy-search example; re-exports `region`, `search`, `single`, `wave`.
 
 ### `src/bound/region.rs` (shared with `coupled_chan`)
 - `BoundRegion` — radii plus `cc_propagator::BoundaryCondition` at `r_min` (`inner`) and `r_max` (`outer`); — `new(r_min, r_match, r_max) -> Result<_, InvalidRegion>` (finite, increasing), `with_boundaries(inner, outer)`, getters.
@@ -31,7 +31,6 @@ External: `num-complex`, `spline-interpolation` (author's git repo, re-exported 
 ### `src/bound/single.rs`
 - `SingleChanMismatch` — `value() = Y_out - Y_in` at `r_match`, `propagated_nodes()`; `Mismatch` with `nodes = propagated + (value < 0)`, root value when `propagated == target`.
 - `BoundSetup<P> { region, outwards, inwards }` — `new`, `region`; for `P: SingleChanLogDerivMethod` (from `cc_propagator::single_channel`): `mismatch(w)`, `wave_function(w)` (halves scaled to 1 at `r_match`, normalised; radii are step ends without `r_min`/`r_max`), private `propagate(w, watchers)`.
-- Tests: Morse levels (`dr = 0.01` Johnson, error ≤ 2.6e-9, `dr^4` convergence ratio 15–17); Brent vs bisection (37 vs 172 evaluations); Morse wave functions (sign changes = nodes, ground state vs analytic to 2.4e-9); box with `Set` conditions (exact, rounding only; zero value at `r_min` because of PROP-18).
 
 ### `src/bound/search.rs`
 - `Mismatch` (trait) — matching result at one parameter `p`: `nodes()` (states on the falling side of `p`) and `root_value(target)` (positive on the `N = target` side of the state, negative on `N = target + 1`, `None` if unavailable).
@@ -43,7 +42,6 @@ External: `num-complex`, `spline-interpolation` (author's git repo, re-exported 
 - `BoundStates<M, F>` — lazy `Iterator<Item = Result<BoundState, BoundSearchError>>`; private `bisect` (shared by both methods, stop condition as closure) and `brent` (a missing root value during Brent returns 0 so it stops, then `LostBracket`).
 - `Brackets<M>` (private) — arena of evaluated points with per-target `lower`/`upper` closest-point indices; `insert`, `bracket(target)`.
 - `BoundSearchError` — `InvalidRange`, `InvalidTolerance`, `Root { nodes, error: RootError }`, `LostBracket { nodes }`.
-- Tests: model mismatch `-tan(pi phase)` with states at integer phase; Brent/bisection accuracy (tolerance, tolerance/2), falling node count and both orders, node ranges, no states, lost bracket, Brent non-convergence, constructor errors.
 
 ### `src/interaction.rs`
 - `AsymptoteDep` (enum) — large-`r` behaviour (`Const`, `ExpVanishing`, `PowerLawVanishing(n)`, `Growing`, `Other`, `Unknown`); `PartialOrd` by vanishing speed.

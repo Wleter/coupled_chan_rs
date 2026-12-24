@@ -1,7 +1,7 @@
 <!-- synced: 46e67b0 -->
 # incremental_graph
 
-Generic incremental computation (RM-1 layer 1): a graph of input nodes and derived nodes
+Generic incremental computation: a graph of input nodes and derived nodes
 (closures) that computes values on demand, records each computation's reads as dependencies,
 and after input changes recomputes only nodes whose dependencies changed. No physics, no
 internal dependencies. Entry points: `GraphBuilder`, `Graph::get`/`set`, `derived!`.
@@ -34,5 +34,7 @@ Crate docs and re-exports.
   inconsistent state behind.
 - Graph shape is fixed at `build`; node definitions are shared (`Arc<[NodeDef]>`), slots are
   per clone, so clones are independent and keep the cache (one clone per grid thread).
+- Not `salsa`: its clones share one cache, setting an input cancels other handles, and queries are
+  static functions.
 - `&mut self` throughout, no interior mutability; values are `Send + Sync + 'static` behind
   `Arc<dyn Any>`, downcast through the typed handle.

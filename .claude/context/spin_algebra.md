@@ -34,7 +34,7 @@ Spin types, traits, the `spin!` macro and basis builders; `pub use clebsch_gorda
 - `angular_range(l_max)` (fn) — `Angular(l, 0)` for `l = 0..=l_max`, partial-wave list (`m` is a placeholder).
 
 ### `src/coupling.rs`
-- `coupling(space, pair: FactorId<InnerState>, first, second) -> FactorTransform<SpinPair<A::Magnitude, B::Magnitude>>` — sparse CG transform (`FactorTransform::sparse`) of a basis factor of `|j1 m1⟩|j2 m2⟩` to `|(j1 j2) J M⟩`; groups uncoupled states by `(j1, j2, M)`; order: `(j1, j2)` by first appearance, `J`, `M` ascending; only `M` present; an incomplete `(j1, j2, M)` group panics in the orthonormality check. Tests: two spins ½ (explicit `U`, `s·i` diagonal), fixed `M`, nested `(f1 f2) F` with `s1·i1` through all levels, incomplete basis.
+- `coupling(space, pair: FactorId<InnerState>, first, second) -> FactorTransform<SpinPair<..>>` — sparse CG transform of `|j1 m1⟩|j2 m2⟩` to `|(j1 j2) J M⟩`; order `(j1, j2)` by first appearance, then `J`, `M` ascending; panics on an incomplete `(j1, j2, M)` group.
 
 ### `src/ops.rs`
 Matrix-element functions on `Braket`s returning `f64` (`0.0` for forbidden transitions); module

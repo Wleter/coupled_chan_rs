@@ -143,9 +143,7 @@ theorem factors in `spin_algebra::ops`: `wigner_eckart_factor`, the reduced reco
 (`red_first/second_subsystem_mel_factor`, `red_dot_product_factor`,
 `red_tensor_product_factor`), `dot_product_separation`/`tensor_product_separation`, and
 reduced elements (`red_spin_mel`, `red_reduced_harmonics_mel`). Do not expand phases and
-3j/6j/9j products by hand. The hand-expanded functions in `atomic_systems/src/operator_mel.rs`
-(`*_tram_mel`, `percival_coef*`, `p1_factor`, `p3_factor`, `spin_phase_factor`) are old versions;
-don't copy their style and don't use them as test references.
+3j/6j/9j products by hand.
 
 ## Testing
 

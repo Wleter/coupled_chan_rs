@@ -1,7 +1,6 @@
 # RM-6: named channels with fixed phases, differential cross sections
 
-Status: designing; to be done on a new branch from `experimental`. Takes over subtasks 5 and 6 of RM-7
-(`scattering_output.md`).
+Status: designing; to be done on a new branch from `experimental`.
 
 ## Goal
 
@@ -10,7 +9,7 @@ Status: designing; to be done on a new branch from `experimental`. Takes over su
   are written to the channel table of the datasets.
 - The phases of the channels are fixed, so that differential cross sections can be calculated from saved S matrices.
 
-## Why (limits of the output of RM-7)
+## Why (limits of the present datasets)
 
 - Channels have `l`, threshold and state number, but no `m_l` or name of the state.
 - Channel numbers are not stable: closed channels are dropped, so positions shift when a threshold opens; `index` and
@@ -40,6 +39,6 @@ Status: designing; to be done on a new branch from `experimental`. Takes over su
 
 ## Subtasks
 
-1. [ ] Named channels with fixed phases (CC-5); labels in the channel table (RM-7 subtask 5). To be split after the
+1. [ ] Named channels with fixed phases (CC-5); labels in the channel table. To be split after the
    naming is settled.
-2. [ ] `cc_analysis`: differential cross sections (RM-7 subtask 6). Test: their integral gives `σ`.
+2. [ ] `cc_analysis`: differential cross sections. Test: their integral gives `σ`.

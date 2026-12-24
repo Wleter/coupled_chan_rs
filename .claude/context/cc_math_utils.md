@@ -1,4 +1,4 @@
-<!-- synced: a2351d8 -->
+<!-- synced: 568bda8 -->
 # cc_math_utils
 
 Foundation crate of scalar numerical routines: Riccati–Bessel and modified spherical Bessel
@@ -6,10 +6,9 @@ functions (asymptotic matching, S-matrix extraction), scaled Airy functions (Air
 Legendre polynomials, grid generation, Brent root finding, and approximate-equality macros used
 by tests across the workspace. External: `puruspe`.
 
-**Depends on (internal):** none · **Used by:** `cc_propagator` (Airy), `single_chan` and
-`coupled_chan` (Bessel functions in `s_matrix.rs`), `cc_calculations` and `cc_problems`
-(`brent_root_method`); dev only (`assert_approx_eq!`): `unit_systems`, `atomic_systems`,
-`spin_algebra`, `cc_matrix_utils`.
+**Depends on (internal):** none · **Used by:** `cc_propagator` (Airy), `single_chan` (Bessel functions,
+`brent_root_method`), `coupled_chan` (Bessel functions in `asymptotic.rs`); other crates use only
+`assert_approx_eq!` in tests (a dev-dependency, except in `cc_calculations`).
 
 **Features:** `faer`, `nalgebra`, `ndarray` (optional, off by default); only `faer` gates
 anything, the `interpolations` module (MATH-1).

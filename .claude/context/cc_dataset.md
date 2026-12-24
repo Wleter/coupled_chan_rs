@@ -1,7 +1,7 @@
-<!-- synced: efda03a -->
+<!-- synced: 568bda8 -->
 # cc_dataset
 
-Datasets of calculation results written by many processes at once (RM-7): a directory of part files,
+Datasets of calculation results written by many processes at once: a directory of part files,
 one per writer, each an Arrow IPC stream with a header.
 
 **Depends on (internal):** none · **Used by:** `cc_calculations`.
@@ -30,4 +30,8 @@ External: `arrow-array`, `arrow-schema` (both re-exported), `arrow-buffer`, `arr
 - Header values are strings; structured ones are JSON.
 - `write` flushes every call, so rows survive a killed process; with `SyncedFile` a crash of the node
   loses the rows since the last sync (≥ 5 s, more if no later row triggers the next one).
+- Writers are usually processes on different cluster nodes, so nothing may rely on file locks (no SQLite
+  or shared file); an interrupted part lacks the end mark but keeps its complete rows.
+- The reader (`cc_analysis.dataset`) joins the parts, compares parameters with a relative tolerance and
+  keeps the newest successful of duplicate points.
 - 8-byte buffer alignment instead of the default 64, for the size of one-row batches.

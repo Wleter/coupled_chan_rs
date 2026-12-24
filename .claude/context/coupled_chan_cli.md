@@ -1,4 +1,4 @@
-<!-- synced: 40c5c02 -->
+<!-- synced: 568bda8 -->
 # coupled_chan_cli
 
 Command-line front end (`clap`): reads a problem input file (JSON/JSONC/JSON5/TOML, with optional

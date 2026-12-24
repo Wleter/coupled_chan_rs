@@ -13,7 +13,7 @@ one file under `calculations/`. The most-used items are re-exported at the root.
 (`CollisionWMatrix`, `Asymptote`, `SMatrix`, `bound`, propagators via `cc_propagator` re-export),
 `atomic_systems` (PEC/PES scaling types, `OrbitalRecipe`), `hilbert_space`, `cc_math_utils` (only tests use
 it, though it is a normal dependency), `cc_dataset`,
-`unit_systems`, `spin_algebra` (declared) · **Used by:** `cc_problems`, `coupled_chan_cli`.
+`unit_systems` · **Used by:** `cc_problems`, `coupled_chan_cli`.
 
 External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), `smallvec`,
 `serde_json`, `schemars`, `anyhow`.
@@ -32,7 +32,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 
 ### `src/problem.rs`
 - `ProblemInput` — raw JSON input (`problem_name`, `basis_recipe`, `parameters`, `calculation`,
-  `calculation_parameters`, `worker`, `workers`); `TypedProblemInput<B, P, I>` — deserialized,
+  `calculation_parameters`, `worker`, `workers`, `replace`); `TypedProblemInput<B, P, I>` — deserialized,
   with the raw input (`source`), `execution(parallelism)` and `header()` (of the part: `input`, `worker`, `workers`, `code_version`, `units`).
 - `Inputs<B, P> { basis, params }` (Copy), `ProblemInputs<P>`.
 - `Problem` (trait) — `BasisRecipe`/`Params: InputData + Parameters`, `NAME`, `DESCRIPTION`,
@@ -206,7 +206,12 @@ Calculations on any one-channel `System<I>`.
 - Node count for bound states = propagator nodes + negative eigenvalues of the log-derivative
   mismatch at `r_match`.
 - `W` follows `coupled_chan`: positive eigenvalues = locally open channels.
-- Output of every calculation is a dataset;
-  distributed runs split the grid by `worker`/`workers` (indices `worker, worker + workers, …`).
+- Output of every calculation is a dataset (layout under `src/dependence.rs`, `src/record.rs`). A point is
+  identified by its parameter values, scanned and in the header, never by an index, so a denser scan or a
+  run at another `M` is just another file. Every point is written as soon as it is calculated: don't put
+  a buffer in front of the writer.
+- The full open-channel `S` and `S_0` are always saved; cross sections, rates and the identical-particle
+  factor are left to `cc_analysis`.
+- Distributed runs split the grid by `worker`/`workers` (indices `worker, worker + workers, …`).
   Failed points are printed and written as rows with `error`, the others are calculated, and
   the run returns an error at the end.

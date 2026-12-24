@@ -1,4 +1,4 @@
-<!-- synced: f9d4f93 -->
+<!-- synced: 568bda8 -->
 # atomic_systems
 
 Physics building blocks for concrete systems: serde/schema *recipes* that push atom, diatom and
@@ -12,8 +12,8 @@ converted to atomic units.
 `hilbert_space` (`FactorSpace`, `factor_mel!`, `Braket`), `spin_algebra` (spins, Wigner
 symbols, reduced matrix elements), `unit_systems` (`Scalar`, converter, `CODATA_2022`);
 dev: `cc_math_utils` · **Used by:** `cc_problems` (problem
-definitions), `cc_calculations` (`graph/potential_scalings.rs` uses the PEC/PES scaling types,
-`graph/modifier.rs` `OrbitalRecipe`).
+definitions), `cc_calculations` (`potential_scalings.rs` uses the PEC/PES scaling types,
+`modifier.rs` `OrbitalRecipe`).
 
 ## Files
 
@@ -23,8 +23,7 @@ definitions), `cc_calculations` (`graph/potential_scalings.rs` uses the PEC/PES 
 - `ExchangeSymmetry { Distinguishable, Bosons, Fermions }` — exchange symmetry of a pair of
   identical/different subsystems, `sign() -> Option<i32>` (eigenvalue of the exchange); used by
   `rotor_rotor`.
-- `HalfU32Scheme`, `HalfI32Scheme` — schema-only stand-ins for `HalfU32`/`HalfI32` fields
-  (ATOM-1).
+- `HalfU32Scheme`, `HalfI32Scheme` — schema-only stand-ins for `HalfU32`/`HalfI32` fields.
 
 ### `src/orbital.rs` (no `cc_system` use)
 - `OrbitalRecipe` (serde enum, `Copy`, `PartialEq`, default `Single(0)`) — `Single(l)`,
@@ -33,14 +32,14 @@ definitions), `cc_calculations` (`graph/potential_scalings.rs` uses the PEC/PES 
 - `OrbitalParity` (serde enum, `PartialEq`) — `All`/`Even`/`Odd`, `allows(l)`; used by problem
   inputs.
 
-### `src/atom.rs` — RM-1 atoms on `FactorSpace` (no `cc_system` use)
+### `src/atom.rs` — atoms on `FactorSpace` (no `cc_system` use)
 - `AtomRecipe { name, s, i }` — equal recipes mean identical atoms
   (`DiatomRecipe::is_homonuclear`); `TwiceSpin` = `SpinPair<HalfU32, HalfU32>`.
 - `AtomStructure` (trait) — `push(space, recipe)`, `projection(ProductLabels)`, coefficient-free
   `FactorOperator`s `hifi` (`s·i`), `zeeman_e` (`−s_z`), `zeeman_n` (`−i_z`).
-- `UncoupledAtom { s, i }`, `CoupledAtom { f }` implement it. Tests: states, equal spectra.
+- `UncoupledAtom { s, i }`, `CoupledAtom { f }` implement it.
 
-### `src/diatom.rs` — RM-1 diatoms on `FactorSpace`
+### `src/diatom.rs` — diatoms on `FactorSpace`
 - `DiatomRecipe { atom_a, atom_b, l: OrbitalRecipe }`, `is_homonuclear`; aliases `SpinSTot`, `SpinITot`, `SpinFTot`; `homo_nuclear_symmetry(S, I, l)`.
 - `Atom { A, B }` with private reduced elements of one atom's spin in a coupled pair / in `F`
   (`red_spin_in_pair`, `red_s_in_f`, `red_i_in_f`), shared by all coupled representations.
@@ -50,7 +49,6 @@ definitions), `cc_calculations` (`graph/potential_scalings.rs` uses the PEC/PES 
   `UncoupledDiatom`, `CoupledFDiatom`; `CoupledSIDiatom { s_tot, i_tot, l }` (+
   `spin_projector(S)`, `second_order_so()`), `CoupledFTotDiatom { f_tot, l }`, `CoupledDiatom
   { fl_tot }` (all `m_l` always); the last three have `allowed_for_identical_atoms(labels)`.
-- Tests: states, identical-atom counts, equal spectra of all five (8.7e-15 relative).
 - `spin_spin_curve(second_order_so: Option<&Interactions>)` — `−α²/r³` plus the optional curve
   (radial part of `second_order_so`).
 
@@ -59,7 +57,7 @@ definitions), `cc_calculations` (`graph/potential_scalings.rs` uses the PEC/PES 
 - `TRAMRecipe { n_max, l_max, n_tot, parity }` (`PartialEq`), `basis()` — states ordered by `l`,
   `n`, then `N`, `M_N`; `TotalRotationRecipe` (`Single`, `SingleWithProjection`,
   `SingleWithProjections` (one `N`, all `M_N`), `UpTo`,
-  `UpToAllProjections`), `max_value()`. Tests: each variant.
+  `UpToAllProjections`), `max_value()`.
 
 ### `src/rotor.rs` — rotor with spins and its field dressing
 - `RotorRecipe { name, s, i_a, i_b }` (`PartialEq`), `is_fermion` (half-integer total spin).
@@ -74,11 +72,8 @@ definitions), `cc_calculations` (`graph/potential_scalings.rs` uses the PEC/PES 
 - `DressedRotation { n_tilde, m }` — dressed label; not an angular momentum.
 - `Rotor { spins, rot }` — `push(space, recipe, n_max)`, `projection`, `spin_e_rot`,
   `spin_n_rot(atom)`, `aniso_hifi(atom)` (uncoupled `n`).
-- Tests: Stark elements vs closed form, dressing labels/truncation at zero field, weak-field
-  energies vs second-order perturbation theory, `Rotor` operators equal element by element to
-  `RotorAtom` ones for `l = 0` and a spinless atom.
 
-### `src/rotor_rotor.rs` — two rotors + `|l m_l⟩`, undressed and dressed (RM-1 7c)
+### `src/rotor_rotor.rs` — two rotors + `|l m_l⟩`, undressed and dressed
 - `RotorRotorRecipe { rotor_a, rotor_b, n_max, l: OrbitalRecipe }` (serde), `is_identical`,
   `exchange_symmetry` (identical → bosons/fermions by `RotorRecipe::is_fermion`, i.e. half-integer
   `s + i_a + i_b`; else distinguishable).
@@ -95,17 +90,13 @@ definitions), `cc_calculations` (`graph/potential_scalings.rs` uses the PEC/PES 
   `exchange_partner`.
 - Operators are built in the undressed space and assembled only after `operator` (undressed
   rotation factors have `(n_max + 1)²` states).
-- Tests: exchange symmetry from spins, dipole–dipole vs the Cartesian form (`l` basis enlarged by
-  one, truncated), dressed operator vs explicit `Tᵀ O T` (distinguishable, different fields),
-  boson/fermion state counts and no coupling between exchange signs, dressed projection, panics.
 
-### `src/rotor_atom.rs` — RM-1 rotor + atom on `FactorSpace`
+### `src/rotor_atom.rs` — rotor + atom on `FactorSpace`
 - `RotorAtomRecipe { rotor: RotorRecipe, atom, tram }` (`PartialEq`).
 - `RotorAtom { rotor: RotorSpins, atom: UncoupledAtom, tram }` — `push` (factor order `s, i, s_r,
   i_ra, i_rb, tram`), `projection`, `l` (block key); operators `rot_energy` (`n²`),
   `rot_energy_distortion` (`−n⁴`), `spin_e_rot`, `spin_n_rot(atom)`, `aniso_hifi(atom)`,
   `pes_legendre_component(λ, S)` (spin projector × `P_λ`), `second_order_so`.
-- Tests: states, rotation and spin–rotation spectra, `λ = 0` projectors sum to 1.
 
 ### `src/atom_operators.rs`
 - `ELECTRON_G_FACTOR`, `electron_g_e()`.
