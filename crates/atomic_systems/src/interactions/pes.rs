@@ -178,7 +178,7 @@ impl PesPolarizationScalings {
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, schemars::JsonSchema)]
-#[schemars(deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct PesPolarizationScaling {
     pub scaling: f64,
     #[serde(default)]

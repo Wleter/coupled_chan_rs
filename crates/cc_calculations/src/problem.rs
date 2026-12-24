@@ -380,43 +380,124 @@ impl std::fmt::Display for ValidationErrors {
 
 impl std::error::Error for ValidationErrors {}
 
+/// Adds the problems of the input described by `err` to `out`.
+///
+/// A value that matches no variant of an enum has the problems of the variant it was meant to be
+/// ([`intended_variant`]), or a list of the allowed variants if that is not clear.
 fn push_error(err: &jsonschema::ValidationError<'_>, out: &mut Vec<ValidationError>) {
-    let path = path_of(err);
-
-    match &err.kind() {
-        // todo! enums with fields have cryptic
-        // error context, for now pass the validation
-        // and let serde_json throw an error on them.
-        ValidationErrorKind::OneOfNotValid { context: _ } | ValidationErrorKind::AnyOf { context: _ } => {}
-        ValidationErrorKind::Enum { options } => {
-            let array = options.as_array().expect("Enum options must be a JSON array");
-
-            let total_count = array.len();
-
-            if total_count == 0 {
-                out.push(ValidationError {
-                    path,
-                    message: format!(r#"Empty "enum" does not allow {}"#, err.instance()),
-                });
-            } else {
-                let mut f = format!("{}", array[0]);
-                for v in array.iter().skip(1) {
-                    f.push_str(&format!(", {}", v));
+    let message = match err.kind() {
+        ValidationErrorKind::OneOfNotValid { context } | ValidationErrorKind::AnyOf { context } => {
+            if let Some(errors) = intended_variant(err, context) {
+                for err in errors {
+                    push_error(err, out);
                 }
-
-                out.push(ValidationError {
-                    path,
-                    message: format!("{} is not one of allowed variants: {}", err.instance(), f),
-                });
+                return;
             }
+
+            not_allowed_message(err, &variant_names(err, context))
         }
-        _ => {
-            out.push(ValidationError {
-                path,
-                message: err.to_string(),
-            });
+        ValidationErrorKind::Enum { options } => {
+            let options = options.as_array().expect("Enum options must be a JSON array");
+
+            not_allowed_message(err, &options.iter().collect::<Vec<_>>())
+        }
+        _ => err.to_string(),
+    };
+
+    out.push(ValidationError {
+        path: path_of(err),
+        message,
+    });
+}
+
+/// Returns the message of the value with the error `err` that is none of `allowed`.
+fn not_allowed_message(err: &jsonschema::ValidationError<'_>, allowed: &[&Value]) -> String {
+    if allowed.is_empty() {
+        return err.to_string();
+    }
+    let allowed: Vec<String> = allowed.iter().map(|x| x.to_string()).collect();
+
+    format!("{} is not one of allowed variants: {}", err.instance(), allowed.join(", "))
+}
+
+/// Returns how many levels the value with the error `inner` is below the one with the error `outer`
+/// that contains it.
+fn depth(inner: &jsonschema::ValidationError<'_>, outer: &jsonschema::ValidationError<'_>) -> usize {
+    inner.instance_path().into_iter().count() - outer.instance_path().into_iter().count()
+}
+
+/// How well a value fits a variant of an enum that it is not valid for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum VariantFit {
+    /// Only the content of the variant is wrong.
+    Content,
+    /// The value lacks a field and has an unknown one, as if it named another variant by its key
+    /// (`{"variant": ..}`).
+    OtherKey,
+    /// The value has another type or tag (`{"type": "variant", ..}`).
+    OtherVariant,
+}
+
+impl VariantFit {
+    /// Returns the fit of the value with the error `err` to the variant with the errors `variant`.
+    fn new(err: &jsonschema::ValidationError<'_>, variant: &[jsonschema::ValidationError<'_>]) -> Self {
+        let has = |max_depth, is_kind: fn(&ValidationErrorKind) -> bool| {
+            variant.iter().any(|x| depth(x, err) <= max_depth && is_kind(x.kind()))
+        };
+
+        if has(0, |x| {
+            matches!(x, ValidationErrorKind::Type { .. } | ValidationErrorKind::Enum { .. })
+        }) || has(1, |x| matches!(x, ValidationErrorKind::Constant { .. }))
+        {
+            Self::OtherVariant
+        } else if has(0, |x| matches!(x, ValidationErrorKind::Required { .. }))
+            && has(0, |x| matches!(x, ValidationErrorKind::AdditionalProperties { .. }))
+        {
+            Self::OtherKey
+        } else {
+            Self::Content
         }
     }
+}
+
+/// Returns the errors of the variant that the value with the error `err` was meant to be, from the
+/// errors of each of the `variants`, or `None` if it is not clear.
+fn intended_variant<'a, 'b>(
+    err: &jsonschema::ValidationError<'_>,
+    variants: &'a [Vec<jsonschema::ValidationError<'b>>],
+) -> Option<&'a Vec<jsonschema::ValidationError<'b>>> {
+    let with_fit = |fit| variants.iter().filter(move |x| VariantFit::new(err, x) == fit);
+
+    // a missing tag is an error of the content of every variant, so the one with the fewest others
+    // is taken
+    if let Some(variant) = with_fit(VariantFit::Content).min_by_key(|x| x.len()) {
+        return Some(variant);
+    }
+    let mut candidates = with_fit(VariantFit::OtherKey);
+
+    candidates.next().filter(|_| candidates.next().is_none())
+}
+
+/// Returns the names of the `variants`, given by their errors, that the value with the error `err`
+/// does not have.
+fn variant_names<'a>(
+    err: &jsonschema::ValidationError<'_>,
+    variants: &'a [Vec<jsonschema::ValidationError<'_>>],
+) -> Vec<&'a Value> {
+    let mut names = Vec::new();
+    for variant in variants {
+        let is_key = VariantFit::new(err, variant) == VariantFit::OtherKey;
+        for x in variant {
+            match (x.kind(), depth(x, err)) {
+                (ValidationErrorKind::Constant { expected_value }, 0 | 1) => names.push(&**expected_value),
+                (ValidationErrorKind::Enum { options }, 0) => names.extend(options.as_array().into_iter().flatten()),
+                (ValidationErrorKind::Required { property }, 0) if is_key => names.push(property),
+                _ => {}
+            }
+        }
+    }
+
+    names
 }
 
 /// Human-friendly location of a validation error, e.g. `shape.radius`.
@@ -434,4 +515,88 @@ fn path_of(err: &jsonschema::ValidationError<'_>) -> String {
         })
         .collect::<Vec<_>>()
         .join(".")
+}
+
+#[cfg(test)]
+mod tests {
+    use atomic_systems::interactions::Interactions;
+    use serde_json::json;
+
+    use super::*;
+    use crate::calculations::scattering::LinearRefStep;
+    use crate::grid::GridParams;
+
+    /// Returns the paths and messages of the problems of `value` as a `T`.
+    fn problems<T: JsonSchema>(value: Value) -> Vec<(String, String)> {
+        match schema_validate(schemars::schema_for!(T).as_value(), &value) {
+            Ok(()) => vec![],
+            Err(error) => (error.downcast::<ValidationErrors>().unwrap().0.into_iter())
+                .map(|x| (x.path, x.message))
+                .collect(),
+        }
+    }
+
+    /// Checks that `value` as a `T` has a single problem, at `path` and with `message` in its
+    /// message.
+    #[track_caller]
+    fn assert_problem<T: JsonSchema>(value: Value, path: &str, message: &str) {
+        let problems = problems::<T>(value);
+        assert!(
+            matches!(&problems[..], [(p, m)] if p == path && m.contains(message)),
+            "{problems:?}"
+        );
+    }
+
+    /// Regression: problems inside enums and `Option`s were dropped, so unknown fields there were
+    /// ignored without a message.
+    #[test]
+    fn test_unknown_field_in_enum() {
+        let step = json!({ "type": "error_estimated", "dr_min": [1.0, "bohr"], "dr_max": [2.0, "bohr"] });
+        assert_eq!(problems::<Option<LinearRefStep>>(step.clone()), []);
+
+        let mut unknown = step.clone();
+        unknown["tolerence"] = json!(1e-3);
+        assert_problem::<LinearRefStep>(unknown.clone(), "(root)", "'tolerence' was unexpected");
+        assert_problem::<Option<LinearRefStep>>(unknown.clone(), "(root)", "'tolerence' was unexpected");
+
+        let nested = json!({ "type": "transitioned", "transition_point": [1.0, "bohr"], "before": step, "after": unknown });
+        assert_problem::<LinearRefStep>(nested, "after", "'tolerence' was unexpected");
+
+        let power = json!({ "n": 6, "d": [-1.0, "Hartree"], "r_e": [1.0, "bohr"], "dd": 3 });
+        let pec = json!({ "analytic": { "power_law": [power] } });
+        assert_problem::<Interactions>(pec, "analytic.power_law.0", "'dd' was unexpected");
+    }
+
+    #[test]
+    fn test_wrong_enum_content() {
+        // an unknown field instead of a required one: both are reported for the tagged variant
+        let step = json!({ "type": "fixed", "drr": [1.0, "bohr"] });
+        let messages: Vec<String> = problems::<LinearRefStep>(step).into_iter().map(|x| x.1).collect();
+        assert_eq!(messages.len(), 2, "{messages:?}");
+        assert!(messages.iter().any(|x| x.contains("'drr' was unexpected")), "{messages:?}");
+        assert!(
+            messages.iter().any(|x| x.contains("\"dr\" is a required property")),
+            "{messages:?}"
+        );
+
+        assert_problem::<LinearRefStep>(json!({ "dr": [1.0, "bohr"] }), "(root)", "\"type\" is a required property");
+
+        let grid = json!({ "type": "cartesian", "components": [{ "type": "points", "name": "x", "values": 1 }] });
+        assert_problem::<GridParams>(grid, "components.0.values", "is not of type \"array\"");
+    }
+
+    #[test]
+    fn test_unknown_variant() {
+        // the unit is wrong as well, but its variants are not those of the step
+        let step = json!({ "type": "fixd", "dr": [1.0, "bhor"] });
+        let variants = "allowed variants: \"fixed\", \"error_estimated\", \"transitioned\"";
+        assert_problem::<LinearRefStep>(step, "(root)", variants);
+
+        for value in [json!({ "analitic": {} }), json!("analitic")] {
+            let problems = problems::<Interactions>(value);
+            assert_eq!(problems.len(), 1, "{problems:?}");
+            assert!(problems[0].1.contains("allowed variants"), "{problems:?}");
+        }
+        assert_problem::<Interactions>(json!({ "analitic": {} }), "(root)", "\"analytic\"");
+    }
 }
