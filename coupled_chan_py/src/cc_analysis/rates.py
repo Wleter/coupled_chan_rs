@@ -31,7 +31,7 @@ _NODES = 32
 _MAX_OUTSIDE = 0.01
 
 
-def cross_sections(data: pd.DataFrame, g: float = 1.0) -> pd.DataFrame:
+def cross_sections(data: pd.DataFrame, g: float = 1.0, m_degeneracy: bool = False) -> pd.DataFrame:
     """Returns the cross sections and rate constants of each point of `data` from `read_scattering`.
 
     The columns are the parameters of `data` and
@@ -48,9 +48,16 @@ def cross_sections(data: pd.DataFrame, g: float = 1.0) -> pd.DataFrame:
     `P` is summed over the partial waves in the calculation, so with a conserved projection these are
     only contributions to be added with `sum_over`. States of equal threshold count as one entrance
     state and are summed, not averaged.
+
+    With `m_degeneracy`, each partial wave `l` of the entrance state is counted `2l + 1` times. It is
+    only for bases of the states `|l 0⟩` (`single` and `l_max` of the input `l`), when `l` is
+    conserved and the results do not depend on its projection. If the projections are in the basis
+    (`l_max_projections`) or are added with `sum_over`, it overcounts them. It is also not for the
+    coupled states `|(n l) N 0⟩`, where the degeneracy is `2N + 1`: include it in `g` for a
+    calculation of a single `N`.
     """
     rows = [
-        _cross_sections(s, mass, g) if isinstance(s, SMatrix) else {}
+        _cross_sections(s, mass, g, m_degeneracy) if isinstance(s, SMatrix) else {}
         for s, mass in zip(data["s_matrix"], data["reduced_mass"])
     ]
     calculated = pd.DataFrame(rows, columns=_ENTRANCE + _SUMMED, index=data.index, dtype=float)
@@ -58,12 +65,12 @@ def cross_sections(data: pd.DataFrame, g: float = 1.0) -> pd.DataFrame:
     return data.drop(columns=SCATTERING_RESULTS).join(calculated)
 
 
-def _cross_sections(s: SMatrix, mass: float, g: float) -> dict[str, float]:
+def _cross_sections(s: SMatrix, mass: float, g: float, m_degeneracy: bool) -> dict[str, float]:
     momentum = s.momentum[s.entrance]
     row = {"entrance_threshold": s.threshold[s.entrance], "collision_energy": momentum**2 / (2 * mass)}
 
     for process in _PROCESSES:
-        sigma = g * math.pi / momentum**2 * getattr(s, process)()
+        sigma = g * math.pi / momentum**2 * getattr(s, process)(m_degeneracy)
         row |= {f"sigma_{process}": sigma, f"rate_{process}": momentum / mass * sigma}
 
     return row

@@ -50,6 +50,22 @@ def test_processes():
         assert rates[f"rate_{process}"][0] == pytest.approx(math.pi / (0.1 * MASS) * probability)
 
 
+def test_m_degeneracy():
+    # l = 0, 1 of the entrance state and l = 2 of another one, the weights are of the entrance channels
+    s = s_matrix([[0.1, 0.2, 0.0], [0.3, 0.4, 0.0], [0.5, 0.6, 0.0]], [[0.7, 0.8, 0.0]], state=(0, 0, 1))
+    data = dataset([(1.0, 0, s)])
+
+    for args, w in [({}, 1), ({"m_degeneracy": True}, 3)]:
+        rates = cross_sections(data, **args)
+        for process, probability in [
+            ("elastic", 0.9**2 + 0.3**2 + w * (0.2**2 + 0.6**2)),
+            ("inelastic", 0.5**2 + w * 0.6**2),
+            ("reactive", 0.7**2 + w * 0.8**2),
+        ]:
+            assert rates[f"sigma_{process}"][0] == pytest.approx(math.pi / 0.1**2 * probability)
+            assert rates[f"rate_{process}"][0] == pytest.approx(math.pi / (0.1 * MASS) * probability)
+
+
 def test_sum_over_projections():
     # 0.1 + 0.2 and 0.3 are the same field
     fields = [(0.3, 0, 0.5), (2.0, 0, 0.6), (0.1 + 0.2, 1, 0.7), (2.0, 1, 0.8)]
