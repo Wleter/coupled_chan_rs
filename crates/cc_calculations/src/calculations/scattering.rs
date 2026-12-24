@@ -132,6 +132,7 @@ impl ScatteringCalcInput {
 
 /// The S matrix of a collision, propagated outwards from `r_min`, where all channels must be
 /// locally closed.
+#[derive(Default)]
 pub struct ScatteringCalc;
 
 impl<I> SingleCalc<I> for ScatteringCalc {

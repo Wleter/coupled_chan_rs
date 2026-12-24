@@ -79,6 +79,7 @@ pub fn reactive_scattering_mods<I: 'static>() -> ModifierRegistry<I, ReactiveSca
         )
 }
 
+#[derive(Default)]
 pub struct ReactiveScatteringCalc(ScatteringCalc);
 
 impl ReactiveScatteringCalc {
