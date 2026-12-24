@@ -1,4 +1,4 @@
-<!-- synced: 63960ed -->
+<!-- synced: f9d4f93 -->
 # coupled_chan
 
 Multi-channel collision physics on top of `cc_propagator::multi_channel`: radial couplings
@@ -8,8 +8,8 @@ Multi-channel collision physics on top of `cc_propagator::multi_channel`: radial
 crates use it as their propagation entry point.
 
 **Depends on (internal):** `cc_propagator[multi_channel]`, `single_chan`,
-`cc_matrix_utils[faer]` (`diagonalize`), `cc_math_utils` (Riccati–Bessel), `cc_qol_utils`
-(`Pair`, `Composite`) · **Used by:** `cc_system`, `atomic_systems`, `cc_calculations`,
+`cc_matrix_utils[faer]` (`diagonalize`), `cc_math_utils` (Riccati–Bessel) ·
+**Used by:** `cc_system`, `atomic_systems`, `cc_calculations`,
 `cc_problems`, `coupled_chan_cli`.
 
 External: `faer`, `num-complex`.

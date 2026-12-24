@@ -1,4 +1,4 @@
-<!-- synced: 44c2cf0 -->
+<!-- synced: f9d4f93 -->
 # atomic_systems
 
 Physics building blocks for concrete systems: serde/schema *recipes* that push atom, diatom and
@@ -10,8 +10,8 @@ converted to atomic units.
 
 **Depends on (internal):** `cc_system` (`Parameters` derive on `AtomParams`), `coupled_chan` (interactions, `DynInteraction`),
 `hilbert_space` (`FactorSpace`, `factor_mel!`, `Braket`), `spin_algebra` (spins, Wigner
-symbols, reduced matrix elements), `unit_systems` (`Scalar`, converter, `CODATA_2022`),
-`cc_qol_utils` (`Composite`, `Pair`); dev: `cc_math_utils` · **Used by:** `cc_problems` (problem
+symbols, reduced matrix elements), `unit_systems` (`Scalar`, converter, `CODATA_2022`);
+dev: `cc_math_utils` · **Used by:** `cc_problems` (problem
 definitions), `cc_calculations` (`graph/potential_scalings.rs` uses the PEC/PES scaling types,
 `graph/modifier.rs` `OrbitalRecipe`).
 

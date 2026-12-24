@@ -10,8 +10,8 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - Index line: `- <ID> **<crate>** — <a few words>`; add "(possible)" when unconfirmed.
 - IDs are `<PREFIX>-<n>`, numbered per prefix and never reused. Prefixes: ATOM atomic_systems,
   CALC cc_calculations, CC coupled_chan, CLI coupled_chan_cli, DRV cc_derive, HS hilbert_space,
-  MATH cc_math_utils, MATU cc_matrix_utils, PRB cc_problems, PROP cc_propagator, QOL
-  cc_qol_utils, SCH single_chan, SPIN spin_algebra, UNIT unit_systems, WS workspace / several
+  MATH cc_math_utils, MATU cc_matrix_utils, PRB cc_problems, PROP cc_propagator,
+  SCH single_chan, SPIN spin_algebra, UNIT unit_systems, WS workspace / several
   crates.
 - Adding: next free number of the prefix, an index line here and a detail line there.
   Fixing: remove both lines and mention the ID in the change summary.
@@ -20,8 +20,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 
 - MATU-1 **cc_matrix_utils** — unpivoted LDLᵀ on indefinite matrices (possible)
 - MATU-4 **cc_matrix_utils** — `diagonalize` panics on an empty matrix
-- QOL-1 **cc_qol_utils** — `HashVec::extend_sep` wrong start index
-- QOL-2 **cc_qol_utils** — `HashVec::from_hashmap` order is random per run (possible)
 - CC-1 **coupled_chan** — size-0 coupling makes a 0×0 `W` (possible)
 - PROP-3 **cc_propagator** — constant-reference node count wrong for steps over `λ/2` (possible, unrealistic steps)
 - PROP-4 **cc_propagator** — multi Numerov LDLᵀ drops asymmetry of `R` (possible)
@@ -48,9 +46,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - UNIT-2 **unit_systems** — `UNITS_CONVERTER` `RwLock` never written (possible)
 - MATU-2 **cc_matrix_utils** — failed factorisations panic instead of `Result`
 - MATU-3 **cc_matrix_utils** — backend traits and `nalgebra`/`ndarray` modules unused
-- QOL-4 **cc_qol_utils** — legacy unused public items
-- QOL-5 **cc_qol_utils** — `HashVec` fields are `pub`
-- QOL-6 **cc_qol_utils** — `HashVec` impl bounds too strict, double `into_iter`
 - SPIN-1 **spin_algebra** — `From<Spin> for Angular` panics
 - CC-4 **coupled_chan** — `transform` duplicates `hilbert_space`
 - ATOM-3 **atomic_systems** — `LenardJones` misspelling
@@ -59,7 +54,7 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - CLI-1 **coupled_chan_cli** — panicking `parse_input`, unused items
 - CALC-18 **cc_calculations** — `RegularSolutionInit` allocates an `N×N` matrix per step
 - CALC-19 **cc_calculations** — `regular_solutions` duplicates `TwoSegmentPropagator::propagate_to`
-- CALC-20 **cc_calculations** — reactive scattering small style issues (wrapper, `Default`, fmt, dead code)
+- CALC-20 **cc_calculations** — reactive scattering small style issues (wrapper, fmt, dead code)
 - PRB-3 **cc_problems** — reusable graph-problem helpers live in the application crate `cc_problems::common`
 
 ## Test coverage

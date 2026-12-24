@@ -6,8 +6,8 @@ trait and potential implementations, the `CollisionWFunction` that turns an inte
 propagators' `W(r)`, and S-matrix extraction from a propagated solution. Re-exports
 `cc_propagator` and its `single_channel` module.
 
-**Depends on (internal):** `cc_propagator[single_channel]`, `cc_math_utils` (Riccati–Bessel, Brent),
-`cc_qol_utils` (`Pair`, `Composite`) · **Used by:** `coupled_chan` (re-exports
+**Depends on (internal):** `cc_propagator[single_channel]`, `cc_math_utils` (Riccati–Bessel, Brent) ·
+**Used by:** `coupled_chan` (re-exports
 `single_chan::interaction::*`); other crates reach it only through `coupled_chan`.
 
 External: `num-complex`, `spline-interpolation` (author's git repo, re-exported from
@@ -49,7 +49,7 @@ External: `num-complex`, `spline-interpolation` (author's git repo, re-exported 
 - `AsymptoteDep` (enum) — large-`r` behaviour (`Const`, `ExpVanishing`, `PowerLawVanishing(n)`, `Growing`, `Other`, `Unknown`); `PartialOrd` by vanishing speed.
 - `slowest(a, b)` (private fn) — combines asymptotes of summed interactions.
 - `Interaction` (trait) — `value(r)` of `V(r)` and `asymptote_dep()`.
-- `impl Interaction for Pair<P, V>` and `Composite<P>` — sum, asymptote folded with `slowest`.
+- `Pair<P, V> { first, second }`, `Composite<P> { components: Vec<P> }` (structs) — sums of two / any number of terms; `Interaction` impls here (asymptote folded with `slowest`), `RCoupling` impls in `coupled_chan`.
 - `NullInteraction` (struct) — `V = 0`.
 - `RedCentrifugal(u32)` (struct) — `l(l+1)/r²` as a `WFunction`.
 - `CollisionWFunction<I>` (struct) — `W(r) = 2m (E - V(r)) - l(l+1)/r²`; `new(interaction, mass, energy, l)`, `value_interaction`.
