@@ -559,7 +559,7 @@ mod tests {
         let mut system = MoleculeShieldingProblem::system(basis, params.clone());
 
         for entrance in 0..system.channels().size() {
-            let w_matrix = collision_w_matrix(&mut system, 1e-12, entrance);
+            let w_matrix = collision_w_matrix(&mut system, 1e-12, &entrance.into()).unwrap();
             let channels = AsymptoticChannels::new(w_matrix.asymptote());
             let entrance = channels[entrance];
 
@@ -571,7 +571,7 @@ mod tests {
         }
 
         // |00⟩|00⟩, bosons with M = 0: l = 0 and 2 with m_l = 0
-        let w_matrix = collision_w_matrix(&mut system, 1e-12, 0);
+        let w_matrix = collision_w_matrix(&mut system, 1e-12, &0.into()).unwrap();
         let channels = AsymptoticChannels::new(w_matrix.asymptote());
         let lowest: Vec<_> = channels.iter().filter(|x| x.state == 0).map(|x| x.l).collect();
         assert_eq!(lowest, [0, 2]);

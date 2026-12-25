@@ -29,6 +29,9 @@ _IGNORED_INPUTS = ("worker", "workers", *(f"calculation_parameters.{x}" for x in
 #: Columns of `read_scattering` that are not parameters.
 SCATTERING_RESULTS = ["total_energy", "reduced_mass", "flux_defect", "s_matrix", "error"]
 
+#: Columns of a scattering dataset that describe the S matrix and its channels.
+_S_MATRIX_COLUMNS = ("channels", "channel_fields", "entrance_channel", "exchange_factor", "s_matrix", "s_0_matrix")
+
 #: Relative difference below which two values of a parameter are the same.
 _PARAMETER_TOLERANCE = 1e-10
 
@@ -108,7 +111,7 @@ def read_dataset(path: str | Path) -> pd.DataFrame:
 
     - the grid parameters by name, in atomic units;
     - `input.<path>` for each input that differs between the files, as written in the input files;
-    - the results of the calculation by name, lists as arrays;
+    - the results of the calculation by name, lists as arrays and `channels` as a list of dictionaries;
     - `error`, the message of a failed calculation, missing for a successful one.
 
     Results are missing in the row of a failed calculation and in the only row of a point where
@@ -129,7 +132,7 @@ def read_dataset(path: str | Path) -> pd.DataFrame:
     if "s_matrix" in results:
         raise ValueError(f"{path} is a scattering dataset, use read_scattering")
 
-    return _join(parts, _row, results, compared=[x for x in results if x != "error"], single_row=False)
+    return _join(parts, _row, results, compared=[x for x in results if x not in ("error", "channels")], single_row=False)
 
 
 def read_scattering(path: str | Path) -> pd.DataFrame:
@@ -267,11 +270,14 @@ def _join(
 
 
 def _value(column: pa.Array) -> Any:
-    """Returns the value of a column with one row, a list as an array."""
+    """Returns the value of a column with one row, a list as an array, but a list of
+    structures, e.g. channels, as a list of dictionaries."""
     if not pa.types.is_list(column.type):
         return column[0].as_py()
     if not column[0].is_valid:
         return None
+    if pa.types.is_struct(column.type.value_type):
+        return column[0].as_py()
 
     return column.flatten().to_numpy(zero_copy_only=False)
 
@@ -297,7 +303,7 @@ def _scattering_row(batch: pa.RecordBatch) -> dict[str, Any]:
     row = {
         name: _value(batch.column(name))
         for name in batch.schema.names
-        if name not in ("channels", "entrance_channel", "s_matrix", "s_0_matrix")
+        if name not in _S_MATRIX_COLUMNS
     }
     row["s_matrix"] = _s_matrix(batch) if row["error"] is None else None
 

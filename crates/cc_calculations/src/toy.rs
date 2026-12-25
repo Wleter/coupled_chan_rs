@@ -1,6 +1,9 @@
 //! A toy system and helpers for the tests of the calculations.
 
-use std::f64::consts::SQRT_2;
+use std::f64::consts::{
+    FRAC_1_SQRT_2,
+    SQRT_2,
+};
 use std::sync::Arc;
 use std::sync::atomic::{
     AtomicUsize,
@@ -9,10 +12,16 @@ use std::sync::atomic::{
 
 use anyhow::Result;
 use cc_system::{
+    ChannelName,
+    ChannelNames,
+    ChannelStates,
     Channels,
     GraphBuilder,
+    NameFields,
     Node,
     Parameters,
+    ParticleState,
+    QuantumNumber,
     System,
     SystemBuilder,
     derived,
@@ -42,6 +51,8 @@ pub struct Params {
     pub mixing: f64,
     pub depth: f64,
     pub red_mass: f64,
+    /// Whether the channels have the names of [`channel_states`], for `mixing > 0` and `m_max = 1`.
+    pub named: bool,
 }
 
 impl Default for Params {
@@ -53,6 +64,7 @@ impl Default for Params {
             mixing: 0.25,
             depth: -3.0,
             red_mass: 2.0,
+            named: false,
         }
     }
 }
@@ -111,6 +123,7 @@ pub fn toy(params: Params, builds: Arc<AtomicUsize>) -> Toy {
         mixing,
         depth,
         red_mass,
+        named,
     } = inputs;
 
     let basis = derived!(graph, no_eq, |l_max, m_max| {
@@ -125,16 +138,52 @@ pub fn toy(params: Params, builds: Arc<AtomicUsize>) -> Toy {
     let well_masking = derived!(graph, no_eq, |basis| well(m).assemble(&basis));
     let curve = derived!(graph, no_eq, |depth| DynInteraction::new(Constant(*depth)));
 
+    let states = derived!(graph, no_eq, |channels, named| named.then(|| channel_states(&channels)));
+
     let mut builder = SystemBuilder::new(graph, inputs, channels, red_mass);
     builder.asymptotic_term("rotation", b_field, rotation_blocks);
     builder.asymptotic_term("mixing", mixing, flip_blocks);
     builder.radial_term("well", well_masking, curve);
+    builder.channel_states(states);
 
     Toy {
         system: builder.build(),
         basis,
         l,
         m,
+    }
+}
+
+/// Returns the eigenstates of `flip` in every block of `channels`, with the labels `k = -1/2, 1/2,
+/// 3/2` of their levels, and a second particle with the only state `s = 0`.
+fn channel_states(channels: &Channels) -> ChannelStates {
+    let half = FRAC_1_SQRT_2;
+    let eigenstates = [[0.5, -half, 0.5], [half, 0.0, -half], [0.5, half, 0.5]];
+    let state = |level, label| ParticleState {
+        level,
+        labels: vec![label],
+    };
+    let names = (channels.l().iter())
+        .flat_map(|&l| {
+            (0..3).map(move |k| ChannelName {
+                relative: vec![QuantumNumber::from(l as i32)],
+                particles: [
+                    state(k, QuantumNumber::from_doubled(2 * k as i32 - 1)),
+                    state(0, QuantumNumber::from(0)),
+                ],
+                degeneracy: 2 * l + 1,
+            })
+        })
+        .collect();
+    let fields = NameFields {
+        relative: vec!["l".into()],
+        labels: [vec!["k".into()], vec!["s".into()]],
+        levels: ["level".into(), "level_s".into()],
+    };
+
+    ChannelStates {
+        blocks: vec![Mat::from_fn(3, 3, |i, k| eigenstates[k][i]); channels.l().len()],
+        names: ChannelNames::new(fields, names, false),
     }
 }
 

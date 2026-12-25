@@ -38,6 +38,7 @@ use unit_systems::quantities::phys_quantities::{
 };
 
 use crate::calculations::collision_w_matrix;
+use crate::calculations::entrance::Entrance;
 use crate::calculations::scattering::{
     Boundary,
     CoupledChanPropagator,
@@ -76,7 +77,8 @@ impl RegionParams {
 #[schemars(deny_unknown_fields)]
 pub struct BoundStateCalcInput {
     #[serde(default)]
-    pub entrance: usize,
+    #[schemars(extend("default" = 0))]
+    pub entrance: Entrance,
     #[serde(default)]
     pub energy: Scalar<Energy>,
 
@@ -382,6 +384,8 @@ impl<I> SingleCalc<I> for BoundStatesCalc<I> {
         let outputs = StateOutputs::of(input);
         let prepared = input.setup().and_then(|setup| {
             let dependant = DependantSearch::new(&self.registry, &input.dependant, &input.search)?;
+            // the dependant does not change the basis, so the channel exists at all of its values
+            input.entrance.index(&system.asymptotic_states())?;
             let evaluator = Evaluator {
                 system,
                 input,
@@ -396,7 +400,7 @@ impl<I> SingleCalc<I> for BoundStatesCalc<I> {
             prepared,
             |evaluator, p| {
                 let w_matrix =
-                    (evaluator.w_matrix(p)).expect("the dependant accepts the searched values, checked before the search");
+                    (evaluator.w_matrix(p)).expect("the dependant and the entrance channel are checked before the search");
                 evaluator.setup.mismatch(&w_matrix)
             },
             move |evaluator, state| {
@@ -480,7 +484,7 @@ impl<I> Evaluator<'_, '_, I> {
         self.modifier.apply(&mut self.system.inputs_mut(), self.input);
 
         let energy = atomic_units::units_converter().scalar_value(&self.input.energy);
-        Ok(collision_w_matrix(self.system, energy, self.input.entrance))
+        collision_w_matrix(self.system, energy, &self.input.entrance)
     }
 }
 

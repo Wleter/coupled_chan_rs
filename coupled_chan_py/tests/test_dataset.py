@@ -255,3 +255,22 @@ def test_wrong_calculation(tmp_path):
     (tmp_path / "1.arrows").unlink()
     with pytest.raises(ValueError, match="use read_dataset"):
         read_scattering(tmp_path)
+
+
+def test_channels_of_levels(tmp_path):
+    channel = pa.struct([("index", pa.uint32()), ("threshold", pa.float64()), ("label", pa.list_(pa.float64()))])
+    results = [("energies", pa.list_(pa.float64())), ("channels", pa.list_(channel)), ("channel_fields", pa.list_(pa.string()))]
+    schema = pa.schema([("magnetic_field", pa.float64()), *results, ("error", pa.string())])
+
+    def levels(energy):
+        channels = [{"index": 0, "threshold": energy, "label": [0.0, 0.5]}]
+        return {"magnetic_field": 1.0, "energies": [energy], "channels": channels, "channel_fields": ["l", "f"], "error": None}
+
+    # equal up to rounding, so without a warning
+    write(tmp_path, "1", [levels(1.0)], schema=schema)
+    write(tmp_path, "2", [levels(1.0 + 1e-12)], schema=schema)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        data = read_dataset(tmp_path)
+    assert data["channels"][0] == [{"index": 0, "threshold": 1.0 + 1e-12, "label": [0.0, 0.5]}]
+    assert list(data["channel_fields"][0]) == ["l", "f"]

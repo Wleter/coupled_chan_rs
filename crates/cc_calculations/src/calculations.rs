@@ -3,6 +3,7 @@
 //!
 //! [`SingleCalc`]: crate::SingleCalc
 
+use anyhow::Result;
 use cc_system::{
     Coupling,
     System,
@@ -14,8 +15,12 @@ use coupled_chan::coupling::{
 };
 use hilbert_space::faer::MatRef;
 
+use crate::calculations::entrance::Entrance;
+
 pub mod adiabats;
 pub mod bound_states;
+mod channel_record;
+pub mod entrance;
 pub mod hamiltonian_terms;
 pub mod levels;
 pub mod reactive_scattering;
@@ -25,16 +30,24 @@ pub mod single_channel;
 
 /// Returns the W matrix of `system` at the collision energy `energy` (atomic units) above the
 /// threshold of the asymptotic channel `entrance`.
-pub fn collision_w_matrix<I>(system: &mut System<I>, energy: f64, entrance: usize) -> CollisionWMatrix<Coupling> {
+///
+/// # Errors
+///
+/// Returns an error if there is no such channel ([`Entrance::index`]).
+pub fn collision_w_matrix<I>(
+    system: &mut System<I>,
+    energy: f64,
+    entrance: &Entrance,
+) -> Result<CollisionWMatrix<Coupling>> {
+    let states = system.asymptotic_states();
     let collision_params = CollisionParams {
         mass: system.red_mass(),
         energy,
-        entrance,
+        entrance: entrance.index(&states)?,
     };
-    let eigenstates = system.asymptotic_states().eigenstates.clone();
-    let asymptote = Asymptote::new_eigenstates(&system.asymptotic(), eigenstates, collision_params);
+    let asymptote = Asymptote::new_eigenstates(&system.asymptotic(), states.eigenstates.clone(), collision_params);
 
-    CollisionWMatrix::new(Coupling::clone(&system.coupling()), asymptote)
+    Ok(CollisionWMatrix::new(Coupling::clone(&system.coupling()), asymptote))
 }
 
 /// Returns the rows of `mat`.
@@ -64,7 +77,7 @@ mod tests {
         let mut toy = default_toy();
         let (r, energy, red_mass) = (1.5, 0.1, Params::default().red_mass);
 
-        let w_matrix = collision_w_matrix(&mut toy.system, energy, 0);
+        let w_matrix = collision_w_matrix(&mut toy.system, energy, &0.into()).unwrap();
         let mut w = w_matrix.id().clone();
         w_matrix.value_inplace(r, &mut w);
 

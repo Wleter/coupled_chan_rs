@@ -1,5 +1,6 @@
 // Based on "Cold Collision Dynamics of NH Radicals" Janssen
 
+use anyhow::Result;
 use cc_system::System;
 use coupled_chan::asymptotic::{
     AsymptoticChannels,
@@ -31,9 +32,11 @@ use unit_systems::quantities::phys_quantities::{
     Length,
 };
 
+use crate::calculations::entrance::Entrance;
 use crate::calculations::scattering::{
     ScatteringData,
     TwoSegmentPropagator,
+    ensure_open_entrance,
 };
 use crate::{
     ModifierRecipe,
@@ -45,7 +48,7 @@ use crate::{
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct ReactiveScatteringCalcInput {
-    pub entrance: usize,
+    pub entrance: Entrance,
     pub energy: Scalar<Energy>,
 
     pub r_min: Scalar<Length>,
@@ -75,7 +78,7 @@ pub fn reactive_scattering_mods<I: 'static>() -> ModifierRegistry<I, ReactiveSca
         )
         .with(
             "entrance",
-            ModifierRecipe::set_calc(|c: &mut ReactiveScatteringCalcInput, s: &usize| c.entrance = *s),
+            ModifierRecipe::set_calc(|c: &mut ReactiveScatteringCalcInput, s: &usize| c.entrance = (*s).into()),
         )
 }
 
@@ -96,131 +99,140 @@ impl<I> SingleCalc<I> for ReactiveScatteringCalc {
         &self,
         system: &mut System<I>,
         input: &mut ReactiveScatteringCalcInput,
-    ) -> impl IntoIterator<Item = anyhow::Result<ScatteringData>> {
-        let converter = atomic_units::units_converter();
-        let energy = converter.scalar_value(&input.energy);
-        let w_matrix = crate::collision_w_matrix(system, energy, input.entrance);
-
-        let r_min = converter.scalar_value(&input.r_min);
-        let r_max = converter.scalar_value(&input.r_max);
-
-        let boundary_out = Boundary {
-            r_start: r_min,
-            direction: Direction::Outwards,
-            value: w_matrix.id().to_owned(),
-            derivative: 0. * w_matrix.id(),
-        };
-        let boundary_in = Boundary {
-            r_start: r_max,
-            direction: Direction::Inwards,
-            value: w_matrix.id().to_owned(),
-            derivative: 0. * w_matrix.id(),
-        };
-
-        let (f_0, f_n) = regular_solutions(&input.propagator, boundary_out, r_max, &w_matrix);
-        let f_0 = Mat::from_fn(f_0.nrows(), f_0.ncols(), |i, j| c64::from(f_0[(i, j)]));
-        let f_n = Mat::from_fn(f_n.nrows(), f_n.ncols(), |i, j| c64::from(f_n[(i, j)]));
-
-        let (g_n, g_0) = regular_solutions(&input.propagator, boundary_in, r_min, &w_matrix);
-        let g_0 = Mat::from_fn(g_0.nrows(), g_0.ncols(), |i, j| c64::from(g_0[(i, j)]));
-        let g_n = Mat::from_fn(g_n.nrows(), g_n.ncols(), |i, j| c64::from(g_n[(i, j)]));
-
-        let size = w_matrix.size();
-        let asymptote = &w_matrix.asymptote();
-        let channels = AsymptoticChannels::new(asymptote);
-
-        let transf: Mat<c64> = if let Some(transformation) = asymptote.transformation() {
-            Mat::from_fn(transformation.nrows(), transformation.ncols(), |i, j| {
-                c64::from(transformation[(i, j)])
-            })
-        } else {
-            Mat::identity(size, size)
-        };
-
-        let mut outflux_n = Diag::zeros(size);
-        let mut outflux_deriv_n = Diag::zeros(size);
-        let mut influx_n = Diag::zeros(size);
-        let mut influx_deriv_n = Diag::zeros(size);
-
-        for (i, channel) in channels.iter().enumerate() {
-            let FreeSolutions {
-                regular: [j, j_deriv],
-                irregular: [n, n_deriv],
-            } = channel.free_with_derivative(r_max);
-
-            if channel.is_open {
-                influx_n[i] = c64::new(j, n);
-                influx_deriv_n[i] = c64::new(j_deriv, n_deriv);
-
-                outflux_n[i] = c64::new(j, -n);
-                outflux_deriv_n[i] = c64::new(j_deriv, -n_deriv);
-            } else {
-                influx_n[i] = c64::from(j);
-                influx_deriv_n[i] = c64::from(j_deriv);
-
-                outflux_n[i] = c64::from(n);
-                outflux_deriv_n[i] = c64::from(n_deriv);
-            }
-        }
-
-        let influx_n = &transf * influx_n;
-        let influx_deriv_n = &transf * influx_deriv_n;
-        let outflux_n = &transf * outflux_n;
-        let outflux_deriv_n = &transf * outflux_deriv_n;
-
-        let mut values = Matrix::zeros(size, size);
-        w_matrix.value_inplace(r_min, &mut values);
-
-        let levels = values.self_adjoint_eigen(Side::Lower).unwrap();
-
-        let is_open_channel_0 = levels.S().column_vector().iter().map(|&val| val > 0.).collect::<Vec<bool>>();
-        let momenta_0: Vec<f64> = levels.S().column_vector().iter().map(|&val| val.abs().sqrt()).collect();
-
-        let mut outflux_0 = Diag::zeros(size);
-        let mut outflux_deriv_0 = Diag::zeros(size);
-        let transf_0 = levels.U();
-        let transf_0 = Mat::from_fn(size, size, |i, j| c64::from(transf_0[(i, j)]));
-
-        for i in 0..size {
-            let momentum = momenta_0[i];
-            if is_open_channel_0[i] {
-                outflux_0[i] = c64::from_polar(1. / momentum.sqrt(), -momentum * r_min);
-                outflux_deriv_0[i] = -c64::i() * c64::from_polar(momentum.sqrt(), -momentum * r_min);
-            } else {
-                // outflux_0[i] = c64::from(momentum * r_min);
-                // outflux_deriv_0[i] = c64::from(momentum * r_min) * momentum;
-
-                outflux_0[i] = c64::from(1.);
-                outflux_deriv_0[i] = c64::from(momentum);
-            }
-        }
-
-        let outflux_0 = &transf_0 * outflux_0;
-        let outflux_deriv_0 = &transf_0 * outflux_deriv_0;
-
-        let g_o_terms = (&g_0 * &outflux_deriv_0 - &outflux_0).partial_piv_lu().inverse();
-        let g_o_g_o_terms = &g_n * &outflux_deriv_0 * &g_o_terms * &f_0;
-
-        let denominator = (&f_n * &outflux_deriv_n - &outflux_n) - &g_o_g_o_terms * &outflux_deriv_n;
-        let numerator = (&f_n * &influx_deriv_n - &influx_n) - &g_o_g_o_terms * &influx_deriv_n;
-
-        let s_n_matrix = -denominator.partial_piv_lu().inverse() * numerator;
-
-        let s_0_matrix = -g_o_terms * &f_0 * (&influx_deriv_n + &outflux_deriv_n * &s_n_matrix);
-
-        let open_0: Vec<usize> = (0..size).filter(|&i| is_open_channel_0[i]).collect();
-        let open_n = channels.open();
-        let short_range = Mat::from_fn(open_0.len(), open_n.len(), |i, j| s_0_matrix[(open_0[i], open_n[j])]);
-
-        let s_matrix = SMatrix::new(
-            channels.open_block(s_n_matrix.as_ref()),
-            channels.open_channels(),
-            channels.open_entrance(),
-        )
-        .with_short_range(short_range);
-
-        [Ok(ScatteringData::new(s_matrix, asymptote))]
+    ) -> impl IntoIterator<Item = Result<ScatteringData>> {
+        [reactive_scattering(system, input)]
     }
+}
+
+/// Returns the S matrix of a collision with the absorbing boundary at `r_min`.
+fn reactive_scattering<I>(system: &mut System<I>, input: &ReactiveScatteringCalcInput) -> Result<ScatteringData> {
+    let converter = atomic_units::units_converter();
+    let energy = converter.scalar_value(&input.energy);
+    let w_matrix = crate::collision_w_matrix(system, energy, &input.entrance)?;
+    ensure_open_entrance(w_matrix.asymptote())?;
+
+    let r_min = converter.scalar_value(&input.r_min);
+    let r_max = converter.scalar_value(&input.r_max);
+
+    let boundary_out = Boundary {
+        r_start: r_min,
+        direction: Direction::Outwards,
+        value: w_matrix.id().to_owned(),
+        derivative: 0. * w_matrix.id(),
+    };
+    let boundary_in = Boundary {
+        r_start: r_max,
+        direction: Direction::Inwards,
+        value: w_matrix.id().to_owned(),
+        derivative: 0. * w_matrix.id(),
+    };
+
+    let (f_0, f_n) = regular_solutions(&input.propagator, boundary_out, r_max, &w_matrix);
+    let f_0 = Mat::from_fn(f_0.nrows(), f_0.ncols(), |i, j| c64::from(f_0[(i, j)]));
+    let f_n = Mat::from_fn(f_n.nrows(), f_n.ncols(), |i, j| c64::from(f_n[(i, j)]));
+
+    let (g_n, g_0) = regular_solutions(&input.propagator, boundary_in, r_min, &w_matrix);
+    let g_0 = Mat::from_fn(g_0.nrows(), g_0.ncols(), |i, j| c64::from(g_0[(i, j)]));
+    let g_n = Mat::from_fn(g_n.nrows(), g_n.ncols(), |i, j| c64::from(g_n[(i, j)]));
+
+    let size = w_matrix.size();
+    let asymptote = &w_matrix.asymptote();
+    let channels = AsymptoticChannels::new(asymptote);
+
+    let transf: Mat<c64> = if let Some(transformation) = asymptote.transformation() {
+        Mat::from_fn(transformation.nrows(), transformation.ncols(), |i, j| {
+            c64::from(transformation[(i, j)])
+        })
+    } else {
+        Mat::identity(size, size)
+    };
+
+    let mut outflux_n = Diag::zeros(size);
+    let mut outflux_deriv_n = Diag::zeros(size);
+    let mut influx_n = Diag::zeros(size);
+    let mut influx_deriv_n = Diag::zeros(size);
+
+    for (i, channel) in channels.iter().enumerate() {
+        let FreeSolutions {
+            regular: [j, j_deriv],
+            irregular: [n, n_deriv],
+        } = channel.free_with_derivative(r_max);
+
+        if channel.is_open {
+            influx_n[i] = c64::new(j, n);
+            influx_deriv_n[i] = c64::new(j_deriv, n_deriv);
+
+            outflux_n[i] = c64::new(j, -n);
+            outflux_deriv_n[i] = c64::new(j_deriv, -n_deriv);
+        } else {
+            influx_n[i] = c64::from(j);
+            influx_deriv_n[i] = c64::from(j_deriv);
+
+            outflux_n[i] = c64::from(n);
+            outflux_deriv_n[i] = c64::from(n_deriv);
+        }
+    }
+
+    let influx_n = &transf * influx_n;
+    let influx_deriv_n = &transf * influx_deriv_n;
+    let outflux_n = &transf * outflux_n;
+    let outflux_deriv_n = &transf * outflux_deriv_n;
+
+    let mut values = Matrix::zeros(size, size);
+    w_matrix.value_inplace(r_min, &mut values);
+
+    let levels = values.self_adjoint_eigen(Side::Lower).unwrap();
+
+    let is_open_channel_0 = levels.S().column_vector().iter().map(|&val| val > 0.).collect::<Vec<bool>>();
+    let momenta_0: Vec<f64> = levels.S().column_vector().iter().map(|&val| val.abs().sqrt()).collect();
+
+    let mut outflux_0 = Diag::zeros(size);
+    let mut outflux_deriv_0 = Diag::zeros(size);
+    let transf_0 = levels.U();
+    let transf_0 = Mat::from_fn(size, size, |i, j| c64::from(transf_0[(i, j)]));
+
+    for i in 0..size {
+        let momentum = momenta_0[i];
+        if is_open_channel_0[i] {
+            outflux_0[i] = c64::from_polar(1. / momentum.sqrt(), -momentum * r_min);
+            outflux_deriv_0[i] = -c64::i() * c64::from_polar(momentum.sqrt(), -momentum * r_min);
+        } else {
+            // outflux_0[i] = c64::from(momentum * r_min);
+            // outflux_deriv_0[i] = c64::from(momentum * r_min) * momentum;
+
+            outflux_0[i] = c64::from(1.);
+            outflux_deriv_0[i] = c64::from(momentum);
+        }
+    }
+
+    let outflux_0 = &transf_0 * outflux_0;
+    let outflux_deriv_0 = &transf_0 * outflux_deriv_0;
+
+    let g_o_terms = (&g_0 * &outflux_deriv_0 - &outflux_0).partial_piv_lu().inverse();
+    let g_o_g_o_terms = &g_n * &outflux_deriv_0 * &g_o_terms * &f_0;
+
+    let denominator = (&f_n * &outflux_deriv_n - &outflux_n) - &g_o_g_o_terms * &outflux_deriv_n;
+    let numerator = (&f_n * &influx_deriv_n - &influx_n) - &g_o_g_o_terms * &influx_deriv_n;
+
+    let s_n_matrix = -denominator.partial_piv_lu().inverse() * numerator;
+
+    let s_0_matrix = -g_o_terms * &f_0 * (&influx_deriv_n + &outflux_deriv_n * &s_n_matrix);
+
+    let open_0: Vec<usize> = (0..size).filter(|&i| is_open_channel_0[i]).collect();
+    let open_n = channels.open();
+    let short_range = Mat::from_fn(open_0.len(), open_n.len(), |i, j| s_0_matrix[(open_0[i], open_n[j])]);
+
+    let s_matrix = SMatrix::new(
+        channels.open_block(s_n_matrix.as_ref()),
+        channels.open_channels(),
+        channels.open_entrance(),
+    )
+    .with_short_range(short_range);
+
+    Ok(ScatteringData {
+        names: system.asymptotic_states().names.clone(),
+        ..ScatteringData::new(s_matrix, asymptote)
+    })
 }
 
 fn regular_solutions(
@@ -347,7 +359,7 @@ mod tests {
             ..Default::default()
         };
         let mut system = toy(params(), Default::default()).system;
-        let w_matrix = crate::collision_w_matrix(&mut system, ENERGY, 0);
+        let w_matrix = crate::collision_w_matrix(&mut system, ENERGY, &0.into()).unwrap();
         let channels = AsymptoticChannels::new(w_matrix.asymptote()).open_channels();
         assert_eq!(channels.iter().map(|x| x.l).collect::<Vec<_>>(), [0, 0, 0, 1]);
 
@@ -390,5 +402,26 @@ mod tests {
                 assert!((s[(j, k)] - s[(k, j)]).norm() < 1e-9, "S not symmetric at ({j}, {k})");
             }
         }
+    }
+
+    #[test]
+    fn test_named_entrance() {
+        let params = Params {
+            named: true,
+            ..Default::default()
+        };
+        let mut system = toy(params, Default::default()).system;
+        let mut calculate = |entrance| {
+            let mut input = ReactiveScatteringCalcInput { entrance, ..input(0) };
+            single(ReactiveScatteringCalc::new().calculate(&mut system, &mut input))
+        };
+
+        let name = serde_json::from_value(json!({ "type": "labels", "l": 0, "k": 0.5, "s": 0 })).unwrap();
+        let (named, indexed) = (calculate(name).unwrap(), calculate(1.into()).unwrap());
+        assert_eq!(named.s_matrix.channels()[named.s_matrix.entrance_number()].index, 1);
+        assert_eq!(named.s_matrix.s_matrix(), indexed.s_matrix.s_matrix());
+        assert_eq!(named.names.unwrap().exchange_factor(1), 1);
+
+        assert!(calculate(6.into()).is_err());
     }
 }

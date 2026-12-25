@@ -74,10 +74,8 @@
           ]
         },
         "entrance": {
-          "default": 0,
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
+          "$ref": "#/$defs/Entrance",
+          "default": 0
         },
         "get_occupations": {
           "default": false,
@@ -354,12 +352,13 @@
           ]
         },
         "entrance": {
-          "default": null,
-          "format": "uint",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Entrance"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "grid": {
@@ -413,10 +412,8 @@
           ]
         },
         "entrance": {
-          "default": 0,
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
+          "$ref": "#/$defs/Entrance",
+          "default": 0
         },
         "get_occupations": {
           "default": false,
@@ -545,9 +542,7 @@
           "$ref": "#/$defs/Scalar%3CEnergy%3E"
         },
         "entrance": {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
+          "$ref": "#/$defs/Entrance"
         },
         "grid": {
           "anyOf": [
@@ -673,9 +668,7 @@
           "$ref": "#/$defs/Scalar%3CEnergy%3E"
         },
         "entrance": {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
+          "$ref": "#/$defs/Entrance"
         },
         "grid": {
           "anyOf": [
@@ -760,6 +753,59 @@
         "save_filepath"
       ],
       "type": "object"
+    },
+    "Entrance": {
+      "anyOf": [
+        {
+          "description": "index of the channel, counted from 0 in the order of `l`, then of the threshold",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "$ref": "#/$defs/EntranceName",
+          "description": "name of the channel"
+        }
+      ],
+      "description": "The entrance channel in the input of a calculation."
+    },
+    "EntranceName": {
+      "description": "The name of the entrance channel: the numbers of the channel by their fields, see\n[`ChannelNames::find`](cc_system::ChannelNames::find).",
+      "oneOf": [
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/HalfI32Scheme"
+          },
+          "description": "quantum numbers of the channel, e.g. `l`, `m_l` and `f`, `m_f` of each atom;\nthose of the relative motion can be left out for the lowest `l`",
+          "properties": {
+            "type": {
+              "const": "labels",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "description": "quantum numbers of the relative motion and the energy level of each particle, counted from\n0; those of the relative motion can be left out for the lowest `l`",
+          "properties": {
+            "type": {
+              "const": "levels",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Exp": {
       "additionalProperties": false,
@@ -1652,9 +1698,7 @@
           "$ref": "#/$defs/Scalar%3CEnergy%3E"
         },
         "entrance": {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
+          "$ref": "#/$defs/Entrance"
         },
         "long_range_propagator": {
           "anyOf": [

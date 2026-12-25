@@ -7,6 +7,7 @@ use unit_systems::quantities::Scalar;
 use unit_systems::quantities::phys_quantities::Length;
 
 use crate::calculations::collision_w_matrix;
+use crate::calculations::entrance::Entrance;
 use crate::calculations::levels::EnergyLevelsData;
 use crate::dependence::SingleCalc;
 use crate::modifier::{
@@ -19,7 +20,7 @@ use crate::modifier::{
 #[schemars(deny_unknown_fields)]
 pub struct AdiabatsInput {
     pub distance: Scalar<Length>,
-    pub entrance: Option<usize>,
+    pub entrance: Option<Entrance>,
 }
 
 /// The adiabatic energies at a distance: the eigenvalues of the Hamiltonian without the radial
@@ -38,16 +39,19 @@ impl<I> SingleCalc<I> for AdiabatsCalc {
     ) -> impl IntoIterator<Item = Result<EnergyLevelsData>> {
         let converter = atomic_units::units_converter();
 
-        let mut w_matrix = collision_w_matrix(system, 0.0, input.entrance.unwrap_or_default());
-        if input.entrance.is_none() {
-            w_matrix.asymptote.energy = 0.0;
-        }
+        let entrance = input.entrance.clone().unwrap_or_default();
+        let adiabats = collision_w_matrix(system, 0.0, &entrance).and_then(|mut w_matrix| {
+            if input.entrance.is_none() {
+                w_matrix.asymptote.energy = 0.0;
+            }
 
-        let mut values = w_matrix.id().clone();
-        w_matrix.value_inplace(converter.scalar_value(&input.distance), &mut values);
-        let adiabats = (-values / (2.0 * system.red_mass()))
-            .self_adjoint_eigenvalues(hilbert_space::faer::Side::Lower)
-            .map_err(|err| anyhow::anyhow!("could not diagonalize adiabats: {err:?}"));
+            let mut values = w_matrix.id().clone();
+            w_matrix.value_inplace(converter.scalar_value(&input.distance), &mut values);
+
+            (-values / (2.0 * system.red_mass()))
+                .self_adjoint_eigenvalues(hilbert_space::faer::Side::Lower)
+                .map_err(|err| anyhow::anyhow!("could not diagonalize adiabats: {err:?}"))
+        });
 
         [adiabats.map(EnergyLevelsData)]
     }
@@ -91,7 +95,7 @@ mod tests {
         let adiabats = single(AdiabatsCalc.calculate(&mut toy.system, &mut input)).unwrap();
         assert_approx_eq!(iter => adiabats.0, expected, 1e-12);
 
-        input.entrance = Some(0);
+        input.entrance = Some(0.into());
         let adiabats = single(AdiabatsCalc.calculate(&mut toy.system, &mut input)).unwrap();
         let shifted: Vec<f64> = expected.iter().map(|e| e - THRESHOLD).collect();
         assert_approx_eq!(iter => adiabats.0, shifted, 1e-12);

@@ -200,6 +200,18 @@ impl ChannelNames {
         })
     }
 
+    /// Returns the factor of the cross sections from channel `index` due to the exchange symmetry:
+    /// 2 for identical particles in the same state, otherwise 1.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index` is out of range.
+    pub fn exchange_factor(&self, index: usize) -> u32 {
+        let [a, b] = &self.names[index].particles;
+
+        if self.identical && a.labels == b.labels { 2 } else { 1 }
+    }
+
     /// Returns the numbers of `name` with their fields.
     fn display(&self, form: NameForm, name: &ChannelName) -> String {
         display_numbers(self.fields(form).iter().zip(name.numbers(form)))
@@ -355,6 +367,12 @@ mod tests {
         assert_eq!(names(true).find(NameForm::Levels, &levels), Ok(3));
         assert!(names(false).find(NameForm::Labels, &labels).is_err());
         assert!(names(false).find(NameForm::Levels, &levels).is_err());
+    }
+
+    #[test]
+    fn test_exchange_factor() {
+        assert_eq!([0, 1, 2, 3].map(|i| names(true).exchange_factor(i)), [1, 1, 2, 1]);
+        assert_eq!([0, 1, 2, 3].map(|i| names(false).exchange_factor(i)), [1, 1, 1, 1]);
     }
 
     #[test]

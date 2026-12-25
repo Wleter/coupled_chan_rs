@@ -20,6 +20,7 @@ pub use arrow_array;
 pub use arrow_schema;
 pub use list::{
     list_row,
+    list_rows,
     list_type,
 };
 pub use part::{

@@ -1,23 +1,19 @@
 use std::sync::Arc;
 
-use anyhow::Result;
+use anyhow::{
+    Result,
+    ensure,
+};
 use cc_dataset::arrow_array::{
     ArrayRef,
-    Float64Array,
-    StructArray,
     UInt32Array,
 };
-use cc_dataset::arrow_schema::{
-    DataType,
-    Field,
-    Fields,
+use cc_dataset::arrow_schema::DataType;
+use cc_dataset::list_type;
+use cc_system::{
+    ChannelNames,
+    System,
 };
-use cc_dataset::{
-    list_row,
-    list_type,
-};
-use cc_system::System;
-use coupled_chan::asymptotic::AsymptoticChannel;
 use coupled_chan::cc_propagator::step_strategy::{
     ConstRefStepStrat,
     LinearRefStepStrat,
@@ -71,7 +67,15 @@ use unit_systems::quantities::{
     Scalar,
 };
 
+use crate::calculations::channel_record::{
+    ChannelRow,
+    channels_row,
+    channels_type,
+    fields_row,
+    fields_type,
+};
 use crate::calculations::collision_w_matrix;
+use crate::calculations::entrance::Entrance;
 use crate::dependence::SingleCalc;
 use crate::modifier::{
     ModifierRecipe,
@@ -86,7 +90,7 @@ use crate::record::{
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct ScatteringCalcInput {
-    pub entrance: usize,
+    pub entrance: Entrance,
     pub energy: Scalar<Energy>,
 
     #[serde(default)]
@@ -99,12 +103,24 @@ pub struct ScatteringCalcInput {
 }
 
 impl ScatteringCalcInput {
-    pub fn scattering(&self, w_matrix: &CollisionWMatrix<impl RCoupling>) -> ScatteringData {
+    /// Returns the S matrix of the solution propagated outwards from `r_min`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `r_min >= r_max`, a channel is locally open at `r_min`, or the entrance
+    /// channel is closed.
+    pub fn scattering(&self, w_matrix: &CollisionWMatrix<impl RCoupling>) -> Result<ScatteringData> {
+        ensure_open_entrance(w_matrix.asymptote())?;
         let converter = atomic_units::units_converter();
         let r_min = converter.scalar_value(&self.r_min);
         let r_max = converter.scalar_value(&self.r_max);
 
-        assert!(r_min < r_max, "Expected r_min < r_max");
+        ensure!(
+            r_min < r_max,
+            "expected r_min < r_max, got {:?} and {:?}",
+            self.r_min,
+            self.r_max
+        );
 
         let mut mat = Matrix::zeros(w_matrix.size(), w_matrix.size());
         w_matrix.value_inplace(r_min, &mut mat);
@@ -113,9 +129,9 @@ impl ScatteringCalcInput {
             .expect("Could not diagonalize w_matrix at r_min");
 
         for v in values {
-            assert!(
+            ensure!(
                 v < 0.0,
-                "Locally open channels at the r_min = {:?} of scattering calculation",
+                "locally open channels at r_min = {:?} of the scattering calculation",
                 self.r_min
             );
         }
@@ -126,8 +142,22 @@ impl ScatteringCalcInput {
             .multi_channel_boundary(r_min, Direction::Outwards, w_matrix);
         let sol = self.propagator.propagate_to(&self.r_max, boundary, w_matrix);
 
-        ScatteringData::new(SMatrix::from_log_deriv(&sol, w_matrix), w_matrix.asymptote())
+        Ok(ScatteringData::new(
+            SMatrix::from_log_deriv(&sol, w_matrix),
+            w_matrix.asymptote(),
+        ))
     }
+}
+
+/// Returns an error if the entrance channel of `asymptote` is closed.
+pub(crate) fn ensure_open_entrance(asymptote: &Asymptote) -> Result<()> {
+    ensure!(
+        asymptote.entrance_energy() < asymptote.energy,
+        "closed entrance channel at the collision energy {:e} hartree",
+        asymptote.system_params().energy
+    );
+
+    Ok(())
 }
 
 /// The S matrix of a collision, propagated outwards from `r_min`, where all channels must be
@@ -145,9 +175,13 @@ impl<I> SingleCalc<I> for ScatteringCalc {
         input: &mut ScatteringCalcInput,
     ) -> impl IntoIterator<Item = Result<ScatteringData>> {
         let energy = atomic_units::units_converter().scalar_value(&input.energy);
-        let w_matrix = collision_w_matrix(system, energy, input.entrance);
 
-        [Ok(input.scattering(&w_matrix))]
+        [collision_w_matrix(system, energy, &input.entrance).and_then(|w_matrix| {
+            Ok(ScatteringData {
+                names: system.asymptotic_states().names.clone(),
+                ..input.scattering(&w_matrix)?
+            })
+        })]
     }
 }
 
@@ -179,9 +213,14 @@ pub fn scattering_mods<I: 'static>() -> ModifierRegistry<I, ScatteringCalcInput>
 /// As a [`Record`] it has the columns:
 ///
 /// - `total_energy`, on the scale of the channel thresholds, and `reduced_mass`;
-/// - `channels`: a list of the open channels ([`AsymptoticChannel`]) with their `index`, `state`,
-///   `l`, `threshold` and `momentum`;
+/// - `channels`: a list of the open channels with the `index`, `state`, `l`, `threshold` and
+///   `momentum` of [`AsymptoticChannel`](coupled_chan::asymptotic::AsymptoticChannel), and the
+///   `degeneracy`, `label` and `levels` from their [`ChannelName`](cc_system::ChannelName), null
+///   without names;
+/// - `channel_fields`: what the numbers in `label` are, e.g. `l`, `m_l`, `f_a`, null without names;
 /// - `entrance_channel`: position of the entrance channel in `channels`;
+/// - `exchange_factor`: [`ChannelNames::exchange_factor`] of the entrance channel, null without
+///   names;
 /// - `s_matrix`: the elements `S_ij` from channel `j` to `i`, row by row, each as its real and
 ///   imaginary part;
 /// - `s_0_matrix`: the elements of [`SMatrix::short_range`] in the same form, with one column per
@@ -192,15 +231,18 @@ pub struct ScatteringData {
     pub s_matrix: SMatrix,
     pub total_energy: f64,
     pub red_mass: f64,
+    /// The names of all channels, open and closed, if the problem gives them.
+    pub names: Option<ChannelNames>,
 }
 
 impl ScatteringData {
-    /// Creates the data of `s_matrix` calculated with the channels of `asymptote`.
+    /// Creates the data of `s_matrix` calculated with the channels of `asymptote`, without names.
     pub fn new(s_matrix: SMatrix, asymptote: &Asymptote) -> Self {
         Self {
             s_matrix,
             total_energy: asymptote.energy,
             red_mass: asymptote.system_params().mass,
+            names: None,
         }
     }
 }
@@ -210,8 +252,10 @@ impl Record for ScatteringData {
         vec![
             ("total_energy", DataType::Float64),
             ("reduced_mass", DataType::Float64),
-            ("channels", list_type(DataType::Struct(channel_fields()))),
+            ("channels", channels_type(true)),
+            ("channel_fields", fields_type()),
             ("entrance_channel", DataType::UInt32),
+            ("exchange_factor", DataType::UInt32),
             ("s_matrix", list_type(DataType::Float64)),
             ("s_0_matrix", list_type(DataType::Float64)),
             ("flux_defect", DataType::Float64),
@@ -220,47 +264,24 @@ impl Record for ScatteringData {
 
     fn row(&self) -> Vec<ArrayRef> {
         let s_matrix = &self.s_matrix;
-
-        let channels = s_matrix.channels();
-        let numbers = |number: fn(&AsymptoticChannel) -> u32| {
-            Arc::new(UInt32Array::from_iter_values(channels.iter().map(number))) as ArrayRef
-        };
-        let floats = |number: fn(&AsymptoticChannel) -> f64| {
-            Arc::new(Float64Array::from_iter_values(channels.iter().map(number))) as ArrayRef
-        };
-        let channels = StructArray::new(
-            channel_fields(),
-            vec![
-                numbers(|x| x.index as u32),
-                numbers(|x| x.state as u32),
-                numbers(|x| x.l),
-                floats(|x| x.threshold),
-                floats(|x| x.momentum),
-            ],
-            None,
-        );
+        let channels: Vec<_> = s_matrix.channels().iter().map(ChannelRow::from).collect();
+        let momenta = s_matrix.channels().iter().map(|x| x.momentum).collect();
+        let names = self.names.as_ref();
+        let entrance = s_matrix.channels()[s_matrix.entrance_number()].index;
+        let exchange_factor = names.map(|names| names.exchange_factor(entrance));
 
         vec![
             float_row(self.total_energy),
             float_row(self.red_mass),
-            list_row(Arc::new(channels)),
+            channels_row(&channels, Some(momenta), names),
+            fields_row(names),
             Arc::new(UInt32Array::from(vec![s_matrix.entrance_number() as u32])),
+            Arc::new(UInt32Array::from(vec![exchange_factor])),
             matrix_row(Some(s_matrix.s_matrix())),
             matrix_row(s_matrix.short_range()),
             float_row(s_matrix.flux_defect()),
         ]
     }
-}
-
-/// Returns the fields of a channel in the column `channels` of [`ScatteringData`].
-fn channel_fields() -> Fields {
-    Fields::from(vec![
-        Field::new("index", DataType::UInt32, false),
-        Field::new("state", DataType::UInt32, false),
-        Field::new("l", DataType::UInt32, false),
-        Field::new("threshold", DataType::Float64, false),
-        Field::new("momentum", DataType::Float64, false),
-    ])
 }
 
 /// Returns the list of the elements of `mat`, row by row, each as its real and imaginary part.
@@ -633,12 +654,19 @@ mod tests {
         Float64Type,
         UInt32Type,
     };
+    use coupled_chan::asymptotic::AsymptoticChannel;
     use hilbert_space::faer::Mat;
+    use serde_json::json;
 
     use super::*;
     use crate::record::test_utils::{
         list,
         record_batch,
+    };
+    use crate::toy::{
+        Params,
+        single,
+        toy,
     };
 
     #[test]
@@ -658,9 +686,11 @@ mod tests {
             s_matrix: SMatrix::new(Mat::from_fn(2, 2, element), vec![channel(0, 2, -1.0), channel(3, 0, 2.0)], 1),
             total_energy: 3.0,
             red_mass: 0.5,
+            names: None,
         };
         let elastic = record_batch(&data);
         assert!(elastic["s_0_matrix"].is_null(0));
+        assert!(elastic["channel_fields"].is_null(0) && elastic["exchange_factor"].is_null(0));
 
         data.s_matrix = data.s_matrix.with_short_range(Mat::from_fn(1, 2, element));
         let row = record_batch(&data);
@@ -676,5 +706,38 @@ mod tests {
         let floats = |name: &str| channels[name].as_primitive::<Float64Type>().values().to_vec();
         assert_eq!([numbers("index"), numbers("state"), numbers("l")], [[0, 3], [0, 3], [2, 0]]);
         assert_eq!([floats("threshold"), floats("momentum")], [[-1.0, 2.0], [2.0, 1.0]]);
+        assert!(
+            ["degeneracy", "label", "levels"]
+                .iter()
+                .all(|x| channels[*x].null_count() == 2)
+        );
+    }
+
+    #[test]
+    fn test_grid_point_errors() {
+        let params = Params {
+            depth: 0.0,
+            ..Default::default()
+        };
+        let mut system = toy(params, Default::default()).system;
+        let mut message = |entrance: usize, energy: f64, r_min: f64| {
+            let mut input = serde_json::from_value(json!({
+                "entrance": entrance,
+                "energy": [energy, "au"],
+                "r_min": [r_min, "bohr"],
+                "r_max": [8.0, "bohr"],
+                "propagator": { "type": "johnson_log_deriv", "step": { "type": "fixed", "dr": [2e-3, "bohr"] } }
+            }))
+            .unwrap();
+
+            single(ScatteringCalc.calculate(&mut system, &mut input))
+                .unwrap_err()
+                .to_string()
+        };
+
+        assert!(message(6, 0.1, 3.0).contains("entrance channel 6 out of range"));
+        assert!(message(0, -0.1, 3.0).contains("closed entrance channel"));
+        assert!(message(0, 0.1, 9.0).contains("expected r_min < r_max"));
+        assert!(message(0, 0.1, 3.0).contains("locally open channels at r_min"));
     }
 }

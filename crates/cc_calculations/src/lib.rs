@@ -31,6 +31,10 @@ pub use calculations::bound_states::{
     bound_states_search_mods,
 };
 pub use calculations::collision_w_matrix;
+pub use calculations::entrance::{
+    Entrance,
+    EntranceName,
+};
 pub use calculations::hamiltonian_terms::{
     HamiltonianTermsCalc,
     TermsData,
