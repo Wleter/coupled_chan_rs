@@ -4,7 +4,7 @@ Obstacles to adding problems and calculations and to reading results, in this wo
 of it, with possible improvements (survey at `f9d4f93`). Not plans yet: an item that is taken up
 becomes a plan (`RM-<n>`) or a todo entry, and its row is removed once done. Sizes: S, M, L.
 
-Suggested order: CALC-23 (a panic at one grid point aborts the scan); use from outside: P1, P2, C1, C3,
+Suggested order: use from outside: P1, P2, C1, C3,
 then P6 to prove it; less boilerplate: C4 with R1 and R2 (one metadata design), then P4 and P3; RM-6 on
 its own.
 

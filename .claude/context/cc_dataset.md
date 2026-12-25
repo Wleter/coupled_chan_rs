@@ -1,4 +1,4 @@
-<!-- synced: 568bda8 -->
+<!-- synced: 5b4ccb8 -->
 # cc_dataset
 
 Datasets of calculation results written by many processes at once: a directory of part files,
@@ -22,7 +22,7 @@ External: `arrow-array`, `arrow-schema` (both re-exported), `arrow-buffer`, `arr
 ### `src/synced_file.rs`, `src/list.rs`
 - `SyncedFile` — `Write` for `File` whose `flush` forces data to disk (`sync_data`) at most every
   `SYNC_INTERVAL` (5 s); `sync()` forces it now (call after `finish`).
-- `list_type(item)`, `list_row(values)` — type and one row of a list column without null items.
+- `list_type(item)`, `list_row(values)`, `list_rows(values, lengths)` — type, one row and several rows of a list column without null items.
 
 ## Conventions and invariants
 

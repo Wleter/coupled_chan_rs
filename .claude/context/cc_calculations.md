@@ -1,4 +1,4 @@
-<!-- synced: 1d41a96 -->
+<!-- synced: 5b4ccb8 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -100,15 +100,21 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 ### `src/toy.rs` (`cfg(test)`)
 - Toy system (`|l m⟩`, blocked by `l`; asymptotic `rotation`, `mixing`; radial `well` with a
   constant curve; basis build counter); `default_toy()`, `single()` (one state), `THRESHOLD`,
-  `effective_hamiltonian(toy, r)` (dense reference for `W`/adiabats).
+  `effective_hamiltonian(toy, r)` (dense reference for `W`/adiabats); `Params::named` gives its channels names.
 
 ### `src/calculations.rs`
-- `collision_w_matrix(system, energy_au, entrance)` (asymptote from `system.asymptotic()` and the cached `system.asymptotic_states()`, mass
+- `collision_w_matrix(system, energy_au, &Entrance) -> Result` (asymptote from `system.asymptotic()` and the cached `system.asymptotic_states()`, mass
   `system.red_mass()`, coupling cloned; tested against `effective_hamiltonian`);
   `mat_as_nested_vec(MatRef)`.
 
+### `src/calculations/entrance.rs`, `channel_record.rs` (RM-6)
+- `Entrance` (untagged: `Index(usize)`, `Name(EntranceName)`), `EntranceName` (tag `type`: `Labels`, `Levels`, maps field → number);
+  `index(&AsymptoticStates) -> Result<usize>`. The grid modifier `entrance` is index-only.
+- Private `channel_record`: columns `channels` (struct list from `ChannelRow`s; `momentum` only for scattering; `degeneracy`,
+  `label`, `levels` null without names) and `channel_fields` (`channels_type`/`channels_row`, `fields_type`/`fields_row`).
+
 ### `src/calculations/levels.rs`, `adiabats.rs`, `hamiltonian_terms.rs`
-- `EnergyLevelsData(Vec<f64>)` (column `energies`), `EnergyLevelsCalc` (input `()`).
+- `EnergyLevelsData(Vec<f64>)` (column `energies`; adiabats, potential values); `EnergyLevelsCalc` (input `()`) → `ThresholdsData(Arc<AsymptoticStates>)` (`energies`, `channels`, `channel_fields`).
 - `AdiabatsInput { distance, entrance }`, `AdiabatsCalc` (entrance `None` → measured from
   zero), `adiabats_mods` (`distance`).
 - `HamiltonianTermsInput { term_name, distance }`, `OperatorData { matrix, coupling }`,
@@ -116,11 +122,11 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   columns `names`, `couplings`, `matrices` flat, term after term), `hamiltonian_terms_mods` (`distance`).
 
 ### `src/calculations/scattering.rs`
-- `ScatteringCalcInput` — `scattering(w_matrix)` propagates outwards from `r_min` (all channels
-  closed) and returns `ScatteringData`; `ScatteringCalc`, `scattering_mods` (`energy`, `r_min`,
+- `ScatteringCalcInput` — `scattering(w_matrix) -> Result<ScatteringData>` propagates outwards from `r_min`; `Err` for
+  a locally open channel at `r_min`, `r_min >= r_max`, a closed entrance (`ensure_open_entrance`, also in reactive scattering); `ScatteringCalc`, `scattering_mods` (`energy`, `r_min`,
   `r_max`, `step_scaling`).
-- `ScatteringData { s_matrix, total_energy, red_mass }` — `Record` of both scattering calculations
-  (columns `total_energy`, `reduced_mass`, `channels`, `entrance_channel`, `s_matrix`, `s_0_matrix`,
+- `ScatteringData { s_matrix, total_energy, red_mass, names }` — `Record` of both scattering calculations
+  (columns `total_energy`, `reduced_mass`, `channels`, `channel_fields`, `entrance_channel`, `exchange_factor`, `s_matrix`, `s_0_matrix`,
   `flux_defect`; matrices row-major as re, im pairs).
 - `CoupledChanPropagator` (serde) — `JohnsonLogDeriv`, `ManolopoulosLogDeriv`,
   `QuasiAdiabaticLogDeriv`, `AiryLogDeriv`; implements `LogDerivMethod` (delegating to the
@@ -210,8 +216,8 @@ Calculations on any one-channel `System<I>`.
   identified by its parameter values, scanned and in the header, never by an index, so a denser scan or a
   run at another `M` is just another file. Every point is written as soon as it is calculated: don't put
   a buffer in front of the writer.
-- The full open-channel `S` and `S_0` are always saved; cross sections, rates and the identical-particle
-  factor are left to `cc_analysis`.
+- The full open-channel `S` and `S_0` are always saved; the exchange factor is a column next to them, cross sections
+  and rates are left to `cc_analysis`.
 - Distributed runs split the grid by `worker`/`workers` (indices `worker, worker + workers, …`).
   Failed points are printed and written as rows with `error`, the others are calculated, and
   the run returns an error at the end.

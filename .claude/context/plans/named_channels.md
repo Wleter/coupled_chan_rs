@@ -1,6 +1,6 @@
 # RM-6: named channels with fixed phases, differential cross sections
 
-Status: in progress on branch `experimental`; subtasks 1a, 1b done.
+Status: in progress on branch `experimental`; subtasks 1a, 1b, 2 done.
 
 ## Goal
 
@@ -86,7 +86,7 @@ The propagation bases do not change; only the asymptotic transformation `U` is b
 - **atomic_systems** (public): eigenstates of one particle (labels, energies, level numbers, vectors) by `push_basis` + `lifted` +
   `FactorTransform::eigen`; overlaps with the pair bases: `CoupledSIDiatom` by Clebsch–Gordan coefficients (field-free part
   in its own node), `RotorAtom` by those of `(n l) N`. Shielding needs only names, `U = 1`.
-- **cc_calculations**: `Entrance` (untagged index/name) resolved in `collision_w_matrix`, which returns `Result` (part of CALC-23).
+- **cc_calculations**: `Entrance` (untagged index/name) resolved in `collision_w_matrix`, which returns `Result`.
 
 Checked with a separate numpy calculation (not the Rust code): Li-6 pair, `l = 0`, `M = 0`, at 0, 100, 543 G: the
 antisymmetrised products are complete (5 of 5) and give the thresholds of the diagonalised pair to 3e-13 MHz.
@@ -117,10 +117,11 @@ Each compiles and is reviewed on its own.
 
 1a. [x] cc_system: `ChannelNames` (names, fields, lookup with errors).
 1b. [x] cc_system + coupled_chan: `ChannelStates`, asymptote from `U`, `state` by particle states, fallback. Tested on a toy.
-2. [ ] cc_calculations: `Entrance`, `Result` of `collision_w_matrix`, output columns and levels.
+2. [x] cc_calculations: `Entrance`, `Result` of `collision_w_matrix`, output columns (also `exchange_factor`, per point) and levels.
 3. [ ] molecule shielding: names. Test: same `|S|²` as before; one name across the 21.55 kV/cm crossing. Simplify the
    CaF example (no `entrance` grid).
-4. [ ] cc_analysis: `channels`, `find`; `state` in `rates`.
+4. [ ] cc_analysis: `channels`, `find`; `state` in `rates`. Files from before and after subtask 2 in one directory are rejected
+   (different columns): decide whether to accept missing columns. Failed bare numbers of `entrance` (0.3) get the generic `oneOf` message.
 5. [ ] atomic_systems: atom eigenstates and `CoupledSIDiatom` overlaps; diatom names. Test: thresholds equal to the
    diagonalised ones, `UᵀU = 1`, homo- and heteronuclear, `A < 0`, `m_l ≠ 0`.
 6. [ ] rotor eigenstates and `RotorAtom` overlaps; rotor + atom names, complete and truncated.

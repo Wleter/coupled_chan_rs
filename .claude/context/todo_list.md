@@ -31,7 +31,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - CALC-5 **cc_calculations** — integer `num_linspace` runs past `end` when `|end - start| < n - 1`
 - CALC-13 **cc_calculations** — `refine_resonance` samples at the fitted pole; a NaN fit counts as converged
 - CALC-15 **cc_calculations** — `refine_resonance` rejects broad resonances: fixed ±50·`err` window around the bound-state crossing
-- CALC-23 **cc_calculations** — a panic at one grid point aborts the scan without an `error` row
 - MATH-4 **cc_math_utils** — `brent_root_method` needs > 30 iterations on a kinked root function (possible)
 - CC-5 **coupled_chan** — sign and degenerate mixing of asymptotic eigenvectors not fixed: saved `S` unusable for differential cross sections
 
