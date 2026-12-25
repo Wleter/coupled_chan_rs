@@ -1,4 +1,4 @@
-<!-- synced: f9d4f93 -->
+<!-- synced: 568bda8 -->
 # cc_system
 
 Coupled-channel problem systems on an `incremental_graph` graph: parameters become graph inputs,
@@ -8,6 +8,7 @@ points: `#[derive(Parameters)]`, `SystemBuilder`, `System`.
 
 **Depends on (internal):** `coupled_chan` (`AngularBlocks`, `Masked`, `Composite`, `DynInteraction`,
 `Matrix`), `hilbert_space` (`Basis`; `FactorSpace`/`FactorOperator` in tests),
+`spin_algebra` (`HalfI32`),
 `cc_derive` (re-exported `Parameters` derive), `incremental_graph` (re-exported `Graph`,
 `GraphBuilder`, `Input`, `Node`, `derived!`) ·
 **Used by:** `atomic_systems`, `cc_calculations`, `cc_problems`.
@@ -23,6 +24,10 @@ External: none.
 
 ### `src/parameters.rs`
 - `Parameters` (trait) — `Inputs: Copy + Send + Sync + 'static`, `add_inputs(self, &mut GraphBuilder)` moves values into graph inputs; implemented by the derive (`NameInputs` handle struct, nested via `#[parameter(nested)]`).
+
+### `src/channel_names.rs` (RM-6, not used by `System` yet)
+- `QuantumNumber = HalfI32`; `ParticleState { level, labels }`, `ChannelName { relative, particles: [_; 2], degeneracy }` (`numbers(form)`), `NameForm` (`Labels`, `Levels`), `NameFields { relative, labels, levels }`.
+- `ChannelNames` — `new(fields, names, identical)` (panics on duplicates, wrong lengths, or identical particles not in ascending label order), `names()`, `fields(form)`, `find(form, &BTreeMap<field, QuantumNumber>) -> Result<usize, ChannelNameError>` (fields of the relative motion can be left out = any; identical particles in either order).
 
 ### `src/system.rs`
 - `Channels` (`PartialEq`) — channel layout: `l` and size per block; `of_basis(basis, l_of_key)`, `of_transformed(transformed_basis, l_of_key)`, `l()`, `sizes()`, `size()`, `angular_blocks(Vec<Matrix>)` (attaches `l`, checks shapes), `zero_blocks()`.

@@ -64,7 +64,7 @@ Bottom-up; internal dependencies only (dev-deps in parentheses).
    `single_chan` ← `cc_propagator[single_channel]`, `cc_math_utils`.
 4. `coupled_chan` ← `cc_propagator[multi_channel]`, `single_chan`, `cc_matrix_utils[faer]`,
    `cc_math_utils`.
-5. `cc_system` ← `coupled_chan`, `hilbert_space`, `incremental_graph`, `cc_derive`.
+5. `cc_system` ← `coupled_chan`, `hilbert_space`, `spin_algebra`, `incremental_graph`, `cc_derive`.
 6. `atomic_systems` ← `cc_system`, `coupled_chan`, `hilbert_space`, `spin_algebra`,
    `unit_systems` (dev: `cc_math_utils`).
 7. `cc_calculations` ← `atomic_systems`, `cc_system`, `coupled_chan`, `hilbert_space`,

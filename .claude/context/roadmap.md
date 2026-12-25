@@ -32,8 +32,8 @@ whole; read a plan file only when working on it.
 - RM-6 **cc_system, coupled_chan, cc_calculations, cc_problems, coupled_chan_py** — entrance channel given by
   name (labels of the dressed monomer states and `|l m_l⟩`) instead of an index, labels and fixed
   phases of channels in the datasets, differential cross sections.
-  Open: naming eigenstates of coupled monomer Hamiltonians — designing (new branch from
-  `experimental`) — plans/named_channels.md
+  In progress (branch `experimental`) —
+  plans/named_channels.md
 - RM-8 **cc_dataset, cc_calculations, coupled_chan_py** — resume scans: skip points already in the
   dataset; merge a dataset into one Parquet file — idea
 - RM-9 **cc_system, coupled_chan** — cache the block diagonalisation of the asymptotic Hamiltonian (the
