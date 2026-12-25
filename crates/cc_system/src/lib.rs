@@ -16,6 +16,7 @@ use coupled_chan::{
 };
 
 mod channel_names;
+mod channel_states;
 mod parameters;
 mod system;
 
@@ -27,6 +28,10 @@ pub use channel_names::{
     NameForm,
     ParticleState,
     QuantumNumber,
+};
+pub use channel_states::{
+    AsymptoticStates,
+    ChannelStates,
 };
 pub use incremental_graph::{
     Graph,

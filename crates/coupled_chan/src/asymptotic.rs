@@ -24,8 +24,8 @@ use crate::coupling::Asymptote;
 pub struct AsymptoticChannel {
     /// Position among all channels, open and closed.
     pub index: usize,
-    /// Number of the state of the separated particles, counted from the lowest threshold: channels
-    /// have the same state if their thresholds are equal, see [`AsymptoticChannels`].
+    /// Number of the state of the separated particles, counted from the lowest threshold; see
+    /// [`AsymptoticChannels`].
     pub state: usize,
     /// Partial wave.
     pub l: u32,
@@ -103,10 +103,8 @@ impl AsymptoticChannel {
 /// S matrices contain the open channels only, in the same order. The *open index* of a channel is
 /// its position there.
 ///
-/// Channels of one state of the separated particles, with different partial waves or projections,
-/// have equal thresholds, up to the rounding of their diagonalisation. Thresholds that differ by at
-/// most `1e-12` of the largest absolute one are therefore taken as the same state. This cannot tell
-/// apart different states of equal energy, such as states `±m` in an electric field.
+/// The states of the separated particles in the channels are those of [`Asymptote::states`]. If
+/// only the Hamiltonian is known, they are told apart by the thresholds ([`level_numbers`]).
 #[derive(Clone, Debug)]
 pub struct AsymptoticChannels {
     channels: Vec<AsymptoticChannel>,
@@ -122,9 +120,9 @@ impl AsymptoticChannels {
 
         let channels: Vec<_> = (levels.l.iter())
             .zip(&levels.asymptote)
-            .zip(states(&levels.asymptote))
+            .zip(asymptote.states())
             .enumerate()
-            .map(|(index, ((&l, &threshold), state))| AsymptoticChannel {
+            .map(|(index, ((&l, &threshold), &state))| AsymptoticChannel {
                 index,
                 state,
                 l,
@@ -166,21 +164,26 @@ impl AsymptoticChannels {
     }
 }
 
-/// Returns the number of the state of each channel with the given `thresholds`, see
-/// [`AsymptoticChannels`].
-fn states(thresholds: &[f64]) -> Vec<usize> {
+/// Returns the number of the level of each of the `thresholds`, counted from the lowest one.
+///
+/// Channels of one state of the separated particles, with different partial waves or projections,
+/// have equal thresholds, up to the rounding of their diagonalisation. Neighbouring thresholds that
+/// differ by at most `1e-12` of the largest absolute one are therefore taken as the same level.
+/// This cannot tell apart different states of equal energy, such as states `±m` in an electric
+/// field.
+pub fn level_numbers(thresholds: &[f64]) -> Vec<usize> {
     let tolerance = 1e-12 * thresholds.iter().fold(0.0, |max: f64, x| max.max(x.abs()));
 
     let mut order: Vec<_> = (0..thresholds.len()).collect();
     order.sort_by(|&i, &j| thresholds[i].total_cmp(&thresholds[j]));
 
-    let mut states = vec![0; thresholds.len()];
+    let mut levels = vec![0; thresholds.len()];
     for pair in order.windows(2) {
         let is_next = thresholds[pair[1]] - thresholds[pair[0]] > tolerance;
-        states[pair[1]] = states[pair[0]] + usize::from(is_next);
+        levels[pair[1]] = levels[pair[0]] + usize::from(is_next);
     }
 
-    states
+    levels
 }
 
 impl Deref for AsymptoticChannels {
@@ -195,7 +198,9 @@ impl Deref for AsymptoticChannels {
 mod tests {
     use super::*;
     use crate::coupling::{
+        AngularBlocks,
         CollisionParams,
+        Eigenstates,
         Levels,
     };
 
@@ -221,5 +226,33 @@ mod tests {
         let mat = Mat::from_fn(5, 5, |i, j| 10 * i + j);
         let block = channels.open_block(mat.as_ref());
         assert_eq!(block, Mat::from_fn(2, 2, |i, j| [[0, 3], [30, 33]][i][j]));
+    }
+
+    #[test]
+    fn test_states_of_eigenstates() {
+        // two states of equal energy in the partial waves 0 and 1
+        let energies = Mat::from_fn(2, 2, |i, j| if i == j { 0.5 } else { 0.0 });
+        let blocks = AngularBlocks {
+            l: vec![0, 1],
+            blocks: vec![energies.clone(), energies],
+        };
+        let params = CollisionParams::new(2.0, 0.25, 0);
+        let states = |asymptote| {
+            AsymptoticChannels::new(&asymptote)
+                .iter()
+                .map(|x| x.state)
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(states(Asymptote::new_angular_blocks(blocks.clone(), params)), [0, 0, 0, 0]);
+
+        let eigenstates = Eigenstates {
+            states: vec![0, 1, 0, 1],
+            ..blocks.eigenstates()
+        };
+        let asymptote = Asymptote::new_eigenstates(&blocks, eigenstates, params);
+        assert_eq!(asymptote.energy, 0.75);
+        assert_eq!(asymptote.levels().l, [0, 0, 1, 1]);
+        assert_eq!(states(asymptote), [0, 1, 0, 1]);
     }
 }

@@ -18,6 +18,10 @@ use incremental_graph::{
 };
 
 use crate::Coupling;
+use crate::channel_states::{
+    AsymptoticStates,
+    ChannelStates,
+};
 
 /// The layout of the channels: consecutive blocks of channels, each with one partial wave `l`.
 ///
@@ -126,6 +130,7 @@ pub struct SystemBuilder<I> {
     red_mass: Node<f64>,
     asymptotic: Vec<Node<Vec<AsymptoticTerm>>>,
     radial: Vec<Node<Vec<RadialTerm>>>,
+    channel_states: Option<Node<Option<ChannelStates>>>,
 }
 
 impl<I> SystemBuilder<I> {
@@ -140,6 +145,7 @@ impl<I> SystemBuilder<I> {
             red_mass: red_mass.into(),
             asymptotic: Vec::new(),
             radial: Vec::new(),
+            channel_states: None,
         }
     }
 
@@ -197,11 +203,21 @@ impl<I> SystemBuilder<I> {
         self.radial.push(terms);
     }
 
+    /// Sets the named asymptotic channels, eigenstates of the sum of the asymptotic terms.
+    ///
+    /// For the values of the inputs at which the node is `None`, or if this is not called, the
+    /// channels are found by diagonalising the asymptotic Hamiltonian and have no names.
+    pub fn channel_states(&mut self, states: Node<Option<ChannelStates>>) {
+        self.channel_states = Some(states);
+    }
+
     /// Returns the system with the terms registered so far.
     ///
     /// The term lists, the asymptotic sum and the coupling of the system are computed on
     /// request; they panic if two asymptotic or two radial terms have the same name, or if
-    /// a term does not match the channel layout.
+    /// a term does not match the channel layout. The asymptotic states panic if the given
+    /// channel states do not match the layout or are not eigenstates of the asymptotic terms, up to
+    /// rounding errors.
     pub fn build(mut self) -> System<I> {
         let channels = self.channels;
 
@@ -224,6 +240,17 @@ impl<I> SystemBuilder<I> {
             }
 
             sum
+        });
+
+        let channel_states = self.channel_states;
+        let asymptotic_states = self.graph.derived_no_eq(move |cx| {
+            let hamiltonian = cx.get(asymptotic);
+            let named = channel_states.map(|states| cx.get(states));
+
+            match named.as_deref() {
+                Some(Some(channels)) => AsymptoticStates::named(&hamiltonian, channels),
+                Some(None) | None => AsymptoticStates::unnamed(&hamiltonian),
+            }
         });
 
         let lists = self.radial;
@@ -261,6 +288,7 @@ impl<I> SystemBuilder<I> {
                 red_mass: self.red_mass,
                 asymptotic_terms,
                 asymptotic,
+                asymptotic_states,
                 radial_terms,
                 coupling,
             },
@@ -281,6 +309,7 @@ struct Outputs {
     red_mass: Node<f64>,
     asymptotic_terms: Node<Vec<AsymptoticTerm>>,
     asymptotic: Node<AngularBlocks>,
+    asymptotic_states: Node<AsymptoticStates>,
     radial_terms: Node<Vec<RadialTerm>>,
     coupling: Node<Coupling>,
 }
@@ -334,6 +363,7 @@ impl<I> System<I> {
             red_mass,
             asymptotic_terms,
             asymptotic,
+            asymptotic_states,
             radial_terms,
             coupling,
         } = self.outputs;
@@ -342,6 +372,7 @@ impl<I> System<I> {
         self.graph.get(red_mass);
         self.graph.get(asymptotic_terms);
         self.graph.get(asymptotic);
+        self.graph.get(asymptotic_states);
         self.graph.get(radial_terms);
         self.graph.get(coupling);
     }
@@ -365,6 +396,11 @@ impl<I> System<I> {
     /// factor are skipped).
     pub fn asymptotic(&mut self) -> Arc<AngularBlocks> {
         self.graph.get(self.outputs.asymptotic)
+    }
+
+    /// Returns the channels at infinite distance: the eigenstates of the asymptotic Hamiltonian.
+    pub fn asymptotic_states(&mut self) -> Arc<AsymptoticStates> {
+        self.graph.get(self.outputs.asymptotic_states)
     }
 
     /// Returns the radial terms in registration order.

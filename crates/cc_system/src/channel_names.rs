@@ -124,6 +124,15 @@ impl ChannelNames {
         names
     }
 
+    /// Returns the names with name `order[i]` at position `i`.
+    pub(crate) fn reordered(&self, order: &[usize]) -> Self {
+        Self {
+            fields: self.fields.clone(),
+            names: order.iter().map(|&i| self.names[i].clone()).collect(),
+            identical: self.identical,
+        }
+    }
+
     /// Returns the names in the order of the channels.
     pub fn names(&self) -> &[ChannelName] {
         &self.names

@@ -22,6 +22,8 @@ use faer::{
 };
 use single_chan::interaction::AsymptoteDep;
 
+use crate::asymptotic::level_numbers;
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CollisionParams {
     pub mass: f64,
@@ -111,6 +113,18 @@ pub struct AngularBlocks {
     pub blocks: Vec<Matrix>,
 }
 
+/// The eigenstates of an asymptotic Hamiltonian: the channels at infinite distance.
+#[derive(Clone, Debug)]
+pub struct Eigenstates {
+    /// Partial wave and energy of every eigenstate.
+    pub levels: Levels,
+    /// The eigenstates as columns, expanded in the propagation basis.
+    pub transformation: Matrix,
+    /// Number of the state of the separated particles in every eigenstate, see
+    /// [`AsymptoticChannel::state`](crate::asymptotic::AsymptoticChannel::state).
+    pub states: Vec<usize>,
+}
+
 impl AngularBlocks {
     pub fn size(&self) -> usize {
         self.blocks.iter().map(|b| b.nrows()).sum()
@@ -163,6 +177,18 @@ impl AngularBlocks {
         };
 
         (levels, eigenstates)
+    }
+
+    /// Returns the eigenstates of the blocks, with those of equal energies ([`level_numbers`])
+    /// taken as the same state of the separated particles.
+    pub fn eigenstates(&self) -> Eigenstates {
+        let (levels, transformation) = self.diagonalized();
+
+        Eigenstates {
+            states: level_numbers(&levels.asymptote),
+            levels,
+            transformation,
+        }
     }
 
     pub fn as_matrix(&self) -> Matrix {
@@ -221,6 +247,7 @@ impl Sum for AngularBlocks {
 #[derive(Clone, Debug)]
 pub struct Asymptote {
     levels: Levels,
+    states: Vec<usize>,
     transformation: Option<Matrix>,
 
     collision_params: CollisionParams,
@@ -244,6 +271,7 @@ impl Asymptote {
         Self {
             collision_params,
             energy: levels.asymptote[collision_params.entrance] + collision_params.energy,
+            states: level_numbers(&levels.asymptote),
             levels,
 
             transformation: None,
@@ -253,13 +281,34 @@ impl Asymptote {
     }
 
     pub fn new_angular_blocks(angular_blocks: AngularBlocks, collision_params: CollisionParams) -> Self {
-        let (levels, transformation) = angular_blocks.diagonalized();
+        let eigenstates = angular_blocks.eigenstates();
+
+        Self::new_eigenstates(&angular_blocks, eigenstates, collision_params)
+    }
+
+    /// Creates the asymptote of the Hamiltonian `angular_blocks` with its `eigenstates` as the
+    /// channels; that they are eigenstates is not checked.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the entrance channel is out of range.
+    pub fn new_eigenstates(
+        angular_blocks: &AngularBlocks,
+        eigenstates: Eigenstates,
+        collision_params: CollisionParams,
+    ) -> Self {
+        let Eigenstates {
+            levels,
+            transformation,
+            states,
+        } = eigenstates;
         let centrifugal = RedMultiCentrifugal::new_diagonal(&levels);
 
         Self {
             collision_params,
             energy: levels.asymptote[collision_params.entrance] + collision_params.energy,
             levels,
+            states,
             centrifugal,
 
             transformation: Some(transformation),
@@ -274,6 +323,7 @@ impl Asymptote {
         Self {
             collision_params,
             energy: levels.asymptote[collision_params.entrance] + collision_params.energy,
+            states: level_numbers(&levels.asymptote),
             levels,
             centrifugal,
 
@@ -284,6 +334,11 @@ impl Asymptote {
 
     pub fn levels(&self) -> &Levels {
         &self.levels
+    }
+
+    /// Returns the number of the state of the separated particles in every channel.
+    pub fn states(&self) -> &[usize] {
+        &self.states
     }
 
     pub fn set_energy(&mut self, energy: f64) {

@@ -8,7 +8,6 @@ use cc_system::{
     System,
 };
 use coupled_chan::coupling::{
-    AngularBlocks,
     Asymptote,
     CollisionParams,
     CollisionWMatrix,
@@ -32,7 +31,8 @@ pub fn collision_w_matrix<I>(system: &mut System<I>, energy: f64, entrance: usiz
         energy,
         entrance,
     };
-    let asymptote = Asymptote::new_angular_blocks(AngularBlocks::clone(&system.asymptotic()), collision_params);
+    let eigenstates = system.asymptotic_states().eigenstates.clone();
+    let asymptote = Asymptote::new_eigenstates(&system.asymptotic(), eigenstates, collision_params);
 
     CollisionWMatrix::new(Coupling::clone(&system.coupling()), asymptote)
 }

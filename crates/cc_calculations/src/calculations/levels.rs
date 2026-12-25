@@ -32,7 +32,9 @@ impl<I> SingleCalc<I> for EnergyLevelsCalc {
     type Data = EnergyLevelsData;
 
     fn calculate(&self, system: &mut System<I>, _input: &mut ()) -> impl IntoIterator<Item = Result<EnergyLevelsData>> {
-        [Ok(EnergyLevelsData(system.asymptotic().diagonalized().0.asymptote))]
+        [Ok(EnergyLevelsData(
+            system.asymptotic_states().eigenstates.levels.asymptote.clone(),
+        ))]
     }
 }
 
