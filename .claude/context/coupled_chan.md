@@ -1,4 +1,4 @@
-<!-- synced: f9d4f93 -->
+<!-- synced: 1d41a96 -->
 # coupled_chan
 
 Multi-channel collision physics on top of `cc_propagator::multi_channel`: radial couplings
@@ -25,8 +25,8 @@ External: `faer`, `num-complex`.
   `free_at_two_points(r_prev, r)` → `FreeSolutions { regular, irregular }` (pairs of numbers; flux-normalised
   Riccati–Bessel if open, scaled modified ones if closed).
 - `AsymptoticChannels` — `new(&Asymptote)`, derefs to the slice of all channels; `open()` (indices),
-  `open_channels()`, `open_entrance()` (panics if closed), `open_block(mat)`. `state` numbers the distinct
-  thresholds from the lowest (equal within 1e-12 of the largest absolute one; private `states`). Also used by reactive
+  `open_channels()`, `open_entrance()` (panics if closed), `open_block(mat)`. `state` is that of
+  `Asymptote::states`. `level_numbers(thresholds)` numbers the distinct ones from the lowest (equal within 1e-12 of the largest absolute one). Also used by reactive
   scattering in `cc_calculations`.
 
 ### `src/bound.rs`
@@ -39,8 +39,9 @@ External: `faer`, `num-complex`.
 - `RCoupling` (trait) — `value_inplace_add`, `size`, `asymptote_dep`; provided `value_inplace`, `value`, `adiabats`.
 - `DynRCoupling` — `Arc<dyn RCoupling + Send + Sync>`.
 - `Levels { l, asymptote }` — per-channel partial wave and threshold.
-- `AngularBlocks { l, blocks }` — block-diagonal asymptotic Hamiltonian; `diagonalized()` → `(Levels, eigenvectors)`; `Add`/`Sum`.
-- `Asymptote` — levels, optional basis transformation, collision params, total energy; `new_diagonal`, `new_angular_blocks`, `new_general`.
+- `AngularBlocks { l, blocks }` — block-diagonal asymptotic Hamiltonian; `diagonalized()` → `(Levels, eigenvectors)`, `eigenstates()` → `Eigenstates`; `Add`/`Sum`.
+- `Eigenstates { levels, transformation, states }` — asymptotic channels; `states` by `level_numbers` or given by the system (named channels).
+- `Asymptote` — levels, optional basis transformation, collision params, total energy; `new_diagonal`, `new_angular_blocks`, `new_eigenstates(blocks, eigenstates, params)`, `new_general`; `states()`.
 - `RedMultiCentrifugal` — `l(l+1)` mask added/subtracted as `mask / r²`.
 - `CollisionWMatrix<P> { coupling, asymptote }` — `WMatrix` impl, `W = 2m(E − V − asymptote) − l(l+1)/r²`.
 

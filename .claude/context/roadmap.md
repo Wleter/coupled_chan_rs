@@ -37,7 +37,7 @@ whole; read a plan file only when working on it.
 - RM-8 **cc_dataset, cc_calculations, coupled_chan_py** — resume scans: skip points already in the
   dataset; merge a dataset into one Parquet file — idea
 - RM-9 **cc_system, coupled_chan** — cache the block diagonalisation of the asymptotic Hamiltonian (the
-  energy-independent part of `Asymptote::new_angular_blocks`) as a system output — idea
+  energy-independent part of `Asymptote::new_angular_blocks`) as a system output — done with RM-6, subtask 1b (`System::asymptotic_states`)
 
 Obstacles to creating problems and calculations and to reading results, not yet plans:
 `plans/usability.md`.

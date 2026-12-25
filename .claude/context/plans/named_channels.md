@@ -1,6 +1,6 @@
 # RM-6: named channels with fixed phases, differential cross sections
 
-Status: in progress on branch `experimental`; subtask 1a done.
+Status: in progress on branch `experimental`; subtasks 1a, 1b done.
 
 ## Goal
 
@@ -78,7 +78,7 @@ The propagation bases do not change; only the asymptotic transformation `U` is b
 
 - `U` = (symmetrised) products of single-particle eigenvectors times `|l m_l⟩`, expanded in the propagation basis, instead of
   eigenvectors of each `l` block. The same eigenvectors are used for all `l m_l`: no `m_l` mixing, equal signs (closes CC-5).
-- **cc_system**: `ChannelNames` (field names, names, canonical matching, lookup → `Result`), `ChannelStates { names, U }`;
+- **cc_system**: `ChannelNames` (field names, names, canonical matching, lookup → `Result`), `ChannelStates { names, U }` (`U` by blocks);
   optional `SystemBuilder::channel_states(node)`; output node with levels, `U`, names. Thresholds are `diag(Uᵀ H U)` of the
   registered asymptotic terms, off-diagonals checked against rounding, so the particle Hamiltonian cannot silently differ
   from the terms. Without `channel_states`: diagonalised as now, no names (external problems keep working). Also RM-9.
@@ -116,7 +116,7 @@ antisymmetrised products are complete (5 of 5) and give the thresholds of the di
 Each compiles and is reviewed on its own.
 
 1a. [x] cc_system: `ChannelNames` (names, fields, lookup with errors).
-1b. [ ] cc_system + coupled_chan: `ChannelStates`, asymptote from `U`, `state` by particle states, fallback. Tested on a toy.
+1b. [x] cc_system + coupled_chan: `ChannelStates`, asymptote from `U`, `state` by particle states, fallback. Tested on a toy.
 2. [ ] cc_calculations: `Entrance`, `Result` of `collision_w_matrix`, output columns and levels.
 3. [ ] molecule shielding: names. Test: same `|S|²` as before; one name across the 21.55 kV/cm crossing. Simplify the
    CaF example (no `entrance` grid).

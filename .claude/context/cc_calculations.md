@@ -1,4 +1,4 @@
-<!-- synced: 568bda8 -->
+<!-- synced: 1d41a96 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -103,7 +103,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   `effective_hamiltonian(toy, r)` (dense reference for `W`/adiabats).
 
 ### `src/calculations.rs`
-- `collision_w_matrix(system, energy_au, entrance)` (asymptote from `system.asymptotic()`, mass
+- `collision_w_matrix(system, energy_au, entrance)` (asymptote from `system.asymptotic()` and the cached `system.asymptotic_states()`, mass
   `system.red_mass()`, coupling cloned; tested against `effective_hamiltonian`);
   `mat_as_nested_vec(MatRef)`.
 
