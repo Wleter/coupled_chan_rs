@@ -435,6 +435,7 @@ dependencies = [
  "coupled_chan",
  "hilbert_space",
  "incremental_graph",
+ "spin_algebra",
 ]
 
 [[package]]

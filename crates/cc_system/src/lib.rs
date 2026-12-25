@@ -15,9 +15,19 @@ use coupled_chan::{
     DynInteraction,
 };
 
+mod channel_names;
 mod parameters;
 mod system;
 
+pub use channel_names::{
+    ChannelName,
+    ChannelNameError,
+    ChannelNames,
+    NameFields,
+    NameForm,
+    ParticleState,
+    QuantumNumber,
+};
 pub use incremental_graph::{
     Graph,
     GraphBuilder,
