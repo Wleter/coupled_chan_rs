@@ -7,9 +7,9 @@
 //! block, in enumeration order of the product space, with the first factor varying fastest.
 //!
 //! A basis can also consist of combinations of product states ([`Basis::combined`],
-//! [`Basis::symmetrised`]). A basis of product states can itself be a factor of another space
-//! ([`FactorSpace::push_basis`]), with [`InnerState`] labels that give the labels of the inner
-//! factors.
+//! [`Basis::eigenstates`], [`Basis::symmetrised`]). A basis of product states can itself be a
+//! factor of another space ([`FactorSpace::push_basis`]), with [`InnerState`] labels that give the
+//! labels of the inner factors.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -382,7 +382,8 @@ pub(crate) fn into_blocks<K, T>(grouped: BTreeMap<K, Vec<T>>) -> (Vec<Block<K>>,
 /// A basis of states of a [`FactorSpace`], partitioned into blocks by a key.
 ///
 /// The states are either product states, selected by [`FactorSpace::select`], or combinations of
-/// product states, created from another basis by [`Basis::combined`] or [`Basis::symmetrised`].
+/// product states, created from another basis by [`Basis::combined`], [`Basis::symmetrised`] or
+/// [`Basis::eigenstates`].
 /// Operators are assembled in both alike. [`Basis::terms`] gives the product states a state
 /// consists of; [`Basis::elements`], [`Basis::element`] and indexing by a [`FactorId`] read the
 /// product states themselves, so they panic for combinations.
@@ -486,6 +487,61 @@ impl<K> Basis<K> {
     /// the terms of every state with indices into them.
     pub(crate) fn parts(&self) -> (&[BasisElementIndices], Option<&[Combination]>) {
         (&self.elements, self.combinations.as_deref())
+    }
+
+    /// Returns the terms of `Σ c |i⟩` for the pairs `(i, c)` of `terms`, where `|i⟩` are states of
+    /// this basis, in the product states of [`Self::parts`].
+    pub(crate) fn in_product_states(&self, terms: Combination) -> Combination {
+        let Some(combinations) = &self.combinations else {
+            return terms;
+        };
+
+        // states of a basis share product states, whose coefficients add up
+        let mut sums = BTreeMap::new();
+        for (i, c) in terms {
+            for &(element, coef) in &combinations[i] {
+                *sums.entry(element).or_insert(0.0) += c * coef;
+            }
+        }
+
+        sums.into_iter().collect()
+    }
+
+    /// Returns the basis with the same blocks and the states replaced by `combinations` of the
+    /// product states of [`Self::parts`].
+    pub(crate) fn with_combinations(&self, combinations: Vec<Combination>) -> Self
+    where
+        K: Clone,
+    {
+        assert_eq!(combinations.len(), self.len(), "another number of states");
+
+        Self {
+            space: Arc::clone(&self.space),
+            elements: self.elements.clone(),
+            combinations: Some(combinations),
+            blocks: self.blocks.clone(),
+        }
+    }
+
+    /// Keeps only the states `i` with `kept[i]`, and the blocks that have any.
+    pub(crate) fn retain(&mut self, kept: &[bool]) {
+        assert_eq!(kept.len(), self.len(), "another number of states");
+
+        let mut flags = kept.iter();
+        let mut is_kept = || flags.next() == Some(&true);
+        match &mut self.combinations {
+            Some(combinations) => combinations.retain(|_| is_kept()),
+            None => self.elements.retain(|_| is_kept()),
+        }
+
+        let mut offset = 0;
+        self.blocks.retain_mut(|block| {
+            let len = kept[block.range()].iter().filter(|&&x| x).count();
+            (block.offset, block.len) = (offset, len);
+            offset += len;
+
+            len > 0
+        });
     }
 
     fn check_index(&self, index: usize) {

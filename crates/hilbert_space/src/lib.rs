@@ -1,4 +1,5 @@
 pub mod combined_basis;
+pub mod eigenstates;
 pub mod factor_operator;
 pub mod factor_space;
 pub mod factor_transform;

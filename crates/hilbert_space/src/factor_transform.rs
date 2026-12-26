@@ -12,9 +12,9 @@ use std::collections::{
     HashMap,
 };
 
-use cc_matrix_utils::faer::diagonalize;
 use faer::Mat;
 
+use crate::eigenstates::signed_eigenvectors;
 use crate::factor_operator::FactorOperator;
 use crate::factor_space::{
     AnyFactorId,
@@ -170,7 +170,7 @@ impl<L: DynSubspaceElement + Clone> FactorTransform<L> {
     /// Eigenstates are passed to `label(block key, rank, eigenvalue)`, with ranks counted from `0`
     /// in ascending order of the eigenvalues within a block; it returns the label of a kept state
     /// or `None` to drop it. New states are ordered by block key, then by rank. The operator must
-    /// be symmetric (only its lower triangle is read). The sign of every eigenvector is fixed by
+    /// be symmetric (only its upper triangle is read). The sign of every eigenvector is fixed by
     /// making its component of largest magnitude positive; within a degenerate eigenvalue the
     /// eigenvectors are not unique.
     ///
@@ -198,22 +198,16 @@ impl<L: DynSubspaceElement + Clone> FactorTransform<L> {
         let mut labels = Vec::new();
         for (key, positions) in &blocks {
             let block_matrix = Mat::from_fn(positions.len(), positions.len(), |a, b| matrix[(positions[a], positions[b])]);
-            let (values, vectors) = diagonalize(block_matrix.as_ref());
+            let (values, vectors) = signed_eigenvectors(block_matrix.as_ref());
 
             for (rank, &value) in values.iter().enumerate() {
                 let Some(new_label) = label(key, rank, value) else {
                     continue;
                 };
 
-                let vector = vectors.col(rank);
-                let largest = (0..positions.len())
-                    .max_by(|&a, &b| vector[a].abs().total_cmp(&vector[b].abs()))
-                    .expect("blocks are never empty");
-                let sign = vector[largest].signum();
-
                 let mut column = vec![0.0; size];
                 for (a, &position) in positions.iter().enumerate() {
-                    column[position] = sign * vector[a];
+                    column[position] = vectors[(a, rank)];
                 }
                 columns.push(column);
                 labels.push(new_label);
@@ -351,6 +345,7 @@ mod tests {
     use std::sync::Arc;
 
     use cc_math_utils::assert_approx_eq;
+    use cc_matrix_utils::faer::diagonalize;
 
     use super::*;
     use crate::{

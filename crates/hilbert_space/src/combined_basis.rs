@@ -64,7 +64,7 @@ impl<K> Basis<K> {
     /// assert_eq!(matrix[(0, 1)], 0.0);
     /// ```
     pub fn combined<K2: Ord>(&self, states: impl IntoIterator<Item = (K2, Vec<(usize, f64)>)>) -> Basis<K2> {
-        let (elements, combinations) = self.parts();
+        let (elements, _) = self.parts();
 
         let mut keys = vec![];
         let mut columns: Vec<Combination> = vec![];
@@ -77,12 +77,7 @@ impl<K> Basis<K> {
             );
 
             keys.push(key);
-            columns.push(match combinations {
-                None => terms,
-                Some(combinations) => (terms.into_iter())
-                    .flat_map(|(i, c)| combinations[i].iter().map(move |&(element, coef)| (element, c * coef)))
-                    .collect(),
-            });
+            columns.push(self.in_product_states(terms));
         }
         assert_orthonormal(elements.len(), &columns);
 
