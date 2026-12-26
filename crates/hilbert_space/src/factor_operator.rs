@@ -11,12 +11,19 @@
 //! [`FactorOperator::tensor`] combines operators on different factors,
 //! [`FactorOperator::transformed`] expresses an operator in the space with one factor transformed
 //! by a [`FactorTransform`], and [`FactorOperator::lifted`] turns an operator on an inner space
-//! into one on a factor made of a basis of it.
+//! into one on a factor made of a basis of it. [`FactorOperator::from_matrix`] takes a matrix on
+//! one factor.
+//!
+//! Operators on factors that were replaced by a nested factor ([`FactorSpace::replaced`]) are
+//! assembled in the space with the nested factor as they are.
 //!
 //! [`factor_mel!`]: crate::factor_mel
 //! [`factor_diag_mel!`]: crate::factor_diag_mel
 
-use std::collections::HashMap;
+use std::collections::{
+    BTreeMap,
+    HashMap,
+};
 use std::fmt;
 use std::ops::{
     Add,
@@ -37,9 +44,10 @@ use crate::factor_space::{
     Combination,
     FactorId,
     FactorKey,
+    FactorPlace,
     FactorSpace,
     InnerState,
-    check_factor,
+    UNKNOWN_FACTOR,
 };
 use crate::factor_transform::{
     FactorTransform,
@@ -65,9 +73,9 @@ enum PartMel {
 
 #[derive(Clone)]
 struct Part {
-    /// Factor indices the part acts on.
+    /// Positions of the factors the part acts on, valid in a space after [`Term::placed`].
     acting: Vec<usize>,
-    /// Keys of the acting factors, checked against the space at assembly.
+    /// Keys of the acting factors, which identify them.
     keys: Vec<FactorKey>,
     /// Whether the part is diagonal on the acting factors too, so that only identical states are
     /// coupled and its elements are never evaluated off the diagonal.
@@ -128,7 +136,7 @@ impl FactorOperator {
     ///
     /// # Panics
     ///
-    /// Panics if `acting` is empty or lists a factor position twice.
+    /// Panics if `acting` is empty or lists a factor twice.
     pub fn from_mel<const N: usize>(
         acting: [AnyFactorId; N],
         mel: impl Fn([Braket<&SubspaceElement>; N]) -> f64 + Send + Sync + 'static,
@@ -144,7 +152,7 @@ impl FactorOperator {
     ///
     /// # Panics
     ///
-    /// Panics if `acting` is empty or lists a factor position twice.
+    /// Panics if `acting` is empty or lists a factor twice.
     pub fn from_diag_mel<const N: usize>(
         acting: [AnyFactorId; N],
         mel: impl Fn([&SubspaceElement; N]) -> f64 + Send + Sync + 'static,
@@ -158,10 +166,10 @@ impl FactorOperator {
         mel: impl Fn(&[Braket<&SubspaceElement>]) -> f64 + Send + Sync + 'static,
     ) -> Self {
         assert!(!acting.is_empty(), "an operator term acts on at least one factor");
-        let keys = acting.iter().map(|id| id.key()).collect();
-        let acting: Vec<usize> = acting.iter().map(|id| id.index()).collect();
+        let keys: Vec<FactorKey> = acting.iter().map(|id| id.key()).collect();
+        let acting = acting.iter().map(|id| id.index()).collect();
         assert!(
-            acting.iter().enumerate().all(|(k, f)| !acting[..k].contains(f)),
+            keys.iter().enumerate().all(|(k, key)| !keys[..k].contains(key)),
             "operator term acting on a factor twice"
         );
 
@@ -183,13 +191,13 @@ impl FactorOperator {
     ///
     /// # Panics
     ///
-    /// Panics if a term of `self` and a term of `other` act on a common factor position.
+    /// Panics if a term of `self` and a term of `other` act on a common factor.
     pub fn tensor(&self, other: &Self) -> Self {
         let mut terms = Vec::with_capacity(self.terms.len() * other.terms.len());
         for a in &self.terms {
             for b in &other.terms {
                 assert!(
-                    (a.parts.iter().flat_map(|p| &p.acting)).all(|f| b.parts.iter().all(|p| !p.acting.contains(f))),
+                    (a.parts.iter().flat_map(|p| &p.keys)).all(|key| b.parts.iter().all(|p| !p.keys.contains(key))),
                     "tensor product of operators acting on a common factor"
                 );
 
@@ -215,31 +223,63 @@ impl FactorOperator {
     /// Panics if `factor` is not a factor of `space`, or the operator acts on a factor that is not
     /// in the inner space.
     pub fn lifted(&self, space: &FactorSpace, factor: FactorId<InnerState>) -> Self {
-        let key = factor.erase().key();
-        check_factor(space.keys(), factor.index(), key);
-
-        let states: Vec<&InnerState> = (space.factors()[factor.index()].elements().iter())
-            .map(|label| factor.cast_ref(label))
-            .collect();
+        let states: Vec<&InnerState> = space.factor_labels(factor).collect();
         let elements: Vec<&BasisElementIndices> = states.iter().map(|state| state.indices()).collect();
 
         // all states come from one basis, and factors are never empty
+        let inner_space = states[0].space();
         let mut matrix = Mat::zeros(elements.len(), elements.len());
-        self.add_elements(states[0].space(), &elements, &elements, &mut matrix);
+        self.placed(inner_space)
+            .add_elements(inner_space, &elements, &elements, &mut matrix);
+
+        Self::from_matrix(factor, matrix)
+    }
+
+    /// Creates the operator on the factor `factor` with the matrix `matrix` on its states, in the
+    /// order of its labels, bra = row.
+    ///
+    /// The size of the matrix is checked when the operator is assembled.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `matrix` is not square.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use hilbert_space::factor_operator::FactorOperator;
+    /// use hilbert_space::factor_space::FactorSpace;
+    /// use hilbert_space::faer::mat;
+    ///
+    /// let mut space = FactorSpace::new();
+    /// let level = space.push_factor(vec!["ground", "excited"]);
+    /// let basis = Arc::new(space).select_unblocked(|_| true);
+    ///
+    /// let matrix = mat![[0.0, 0.1], [0.1, 1.0]];
+    /// assert_eq!(
+    ///     FactorOperator::from_matrix(level, matrix.clone()).assemble(&basis),
+    ///     matrix
+    /// );
+    /// ```
+    pub fn from_matrix<T>(factor: FactorId<T>, matrix: Mat<f64>) -> Self {
+        assert_eq!(matrix.nrows(), matrix.ncols(), "matrix of an operator is not square");
+        let part = Part::on_factor(factor.index(), factor.erase().key(), matrix);
 
         Self {
             terms: vec![Term {
                 coef: 1.0,
-                parts: vec![Part {
-                    acting: vec![factor.index()],
-                    keys: vec![key],
-                    diagonal: false,
-                    mel: PartMel::Dense {
-                        matrix: Arc::new(matrix),
-                        strides: vec![1],
-                    },
-                }],
+                parts: vec![part],
             }],
+        }
+    }
+
+    /// Returns the operator with the positions of its factors in `space`, and with parts inside a
+    /// nested factor replaced by their matrices on that factor ([`Term::placed`]).
+    fn placed(&self, space: &FactorSpace) -> Self {
+        Self {
+            terms: self.terms.iter().map(|term| term.placed(space)).collect(),
         }
     }
 
@@ -260,19 +300,14 @@ impl FactorOperator {
     /// `space`, or a part acting on the transformed factor and other factors would exceed the
     /// dense limit of the transform ([`FactorTransform::with_dense_limit`]).
     pub fn transformed<L>(&self, space: &FactorSpace, transform: &FactorTransform<L>) -> Self {
-        let factor = transform.factor();
-        check_factor(space.keys(), factor.index(), factor.key());
+        let factor = space.position_of(transform.factor());
 
-        let terms = (self.terms.iter())
+        let terms = (self.placed(space).terms.iter())
             .map(|term| {
                 let parts = (term.parts.iter())
-                    .map(|part| {
-                        part.check(space);
-
-                        match part.acting.iter().position(|&f| f == factor.index()) {
-                            Some(position) => part.transformed(space.factors(), position, transform),
-                            None => part.clone(),
-                        }
+                    .map(|part| match part.acting.iter().position(|&f| f == factor) {
+                        Some(position) => part.transformed(space.factors(), position, transform),
+                        None => part.clone(),
                     })
                     .collect();
 
@@ -292,7 +327,7 @@ impl FactorOperator {
     pub fn assemble<K>(&self, basis: &Basis<K>) -> Mat<f64> {
         let states = States::of(basis, 0..basis.len());
 
-        self.matrix_between(basis.space(), states, states)
+        self.placed(basis.space()).matrix_between(basis.space(), states, states)
     }
 
     /// Returns the diagonal blocks of the matrix of the operator in `basis`, one per block of the
@@ -305,11 +340,13 @@ impl FactorOperator {
     ///
     /// Panics if a term acts on a factor that is not in the basis's space.
     pub fn assemble_blocks<K>(&self, basis: &Basis<K>) -> Vec<Mat<f64>> {
+        let operator = self.placed(basis.space());
+
         (basis.blocks().iter())
             .map(|block| {
                 let states = States::of(basis, block.range());
 
-                self.matrix_between(basis.space(), states, states)
+                operator.matrix_between(basis.space(), states, states)
             })
             .collect()
     }
@@ -327,11 +364,12 @@ impl FactorOperator {
             "bra and ket bases of different factor spaces"
         );
 
-        self.matrix_between(bra.space(), States::of(bra, 0..bra.len()), States::of(ket, 0..ket.len()))
+        self.placed(bra.space())
+            .matrix_between(bra.space(), States::of(bra, 0..bra.len()), States::of(ket, 0..ket.len()))
     }
 
-    /// Returns the matrix of the operator between the states `rows` (bra) and `cols` (ket) of
-    /// `space`.
+    /// Returns the matrix of the operator, [`placed`](Self::placed) in `space`, between the states
+    /// `rows` (bra) and `cols` (ket) of `space`.
     ///
     /// The operator is assembled between the product states in use. Combinations `U`, `V` of them
     /// are then applied in two steps, `O V` and `Uᵀ (O V)`, linear in the number of their terms;
@@ -363,20 +401,21 @@ impl FactorOperator {
     ///
     /// Panics if `factor` is not a factor of `space`, or a term acts on any other factor.
     pub fn factor_matrix(&self, space: &FactorSpace, factor: AnyFactorId) -> Mat<f64> {
-        check_factor(space.keys(), factor.index(), factor.key());
+        let position = space.position_of(factor);
+        let operator = self.placed(space);
         assert!(
-            (self.terms.iter().flat_map(|t| &t.parts)).all(|p| p.acting == [factor.index()]),
+            (operator.terms.iter().flat_map(|t| &t.parts)).all(|p| p.acting == [position]),
             "operator term acting on other factors than factor {}",
-            factor.index()
+            position
         );
 
         // the other factors are spectators of every term, so fixing them at state 0 gives the
         // matrix on the factor alone
         let factors_len = space.factors().len();
-        let states: Vec<BasisElementIndices> = (0..space.factors()[factor.index()].size())
+        let states: Vec<BasisElementIndices> = (0..space.factors()[position].size())
             .map(|i| {
                 let mut indices = vec![0; factors_len];
-                indices[factor.index()] = i;
+                indices[position] = i;
 
                 BasisElementIndices::new(indices)
             })
@@ -384,12 +423,13 @@ impl FactorOperator {
         let states: Vec<&BasisElementIndices> = states.iter().collect();
 
         let mut matrix = Mat::zeros(states.len(), states.len());
-        self.add_elements(space, &states, &states, &mut matrix);
+        operator.add_elements(space, &states, &states, &mut matrix);
 
         matrix
     }
 
-    /// Adds the elements between the states `rows` (bra) and `cols` (ket) of `space` to `matrix`.
+    /// Adds the elements of the operator, [`placed`](Self::placed) in `space`, between the states
+    /// `rows` (bra) and `cols` (ket) of `space` to `matrix`.
     ///
     /// Per term, the column states are grouped by their key on the factors outside its
     /// non-diagonal parts, and each row is evaluated only against the columns of its group: other
@@ -404,8 +444,6 @@ impl FactorOperator {
         let factors = space.factors();
 
         for term in &self.terms {
-            term.parts.iter().for_each(|part| part.check(space));
-
             let free: Vec<usize> = (term.parts.iter())
                 .filter(|part| !part.diagonal)
                 .flat_map(|part| part.acting.iter().copied())
@@ -440,14 +478,84 @@ impl FactorOperator {
     }
 }
 
-impl Part {
-    /// Panics unless every acting factor of the part is a factor of `space`, and a dense matrix
-    /// has the size of the product of the acting factors.
-    fn check(&self, space: &FactorSpace) {
-        for (&factor, &key) in self.acting.iter().zip(&self.keys) {
-            check_factor(space.keys(), factor, key);
+impl Term {
+    /// Returns the term with the positions of its factors in `space`.
+    ///
+    /// The parts acting inside a nested factor are replaced by one part on that factor: the
+    /// matrix of their product in the basis the factor is made of. They have to be multiplied
+    /// before the matrix is calculated, because the basis can lack states that the product passes
+    /// through, and the product of the matrices of the parts would lose them.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a factor is not in `space`, the term acts on a nested factor and also on a factor
+    /// inside it, or a part acts on a factor inside a nested factor and on one outside of it.
+    fn placed(&self, space: &FactorSpace) -> Self {
+        let mut parts = vec![];
+        // parts inside each nested factor, by its position
+        let mut inner: BTreeMap<usize, Vec<Part>> = BTreeMap::new();
+        for part in &self.parts {
+            let places: Vec<FactorPlace> = (part.acting.iter().zip(&part.keys))
+                .map(|(&index, &key)| space.place(index, key).unwrap_or_else(|| panic!("{UNKNOWN_FACTOR}")))
+                .collect();
+            let positions: Option<Vec<usize>> = (places.iter())
+                .map(|place| match place {
+                    FactorPlace::At(position) => Some(*position),
+                    FactorPlace::Inside(_) => None,
+                })
+                .collect();
+
+            if let Some(acting) = positions {
+                let part = Part { acting, ..part.clone() };
+                part.check_size(space);
+                parts.push(part);
+            } else if let [FactorPlace::Inside(outer), rest @ ..] = &places[..]
+                && rest.iter().all(|place| place == &places[0])
+            {
+                inner.entry(*outer).or_default().push(part.clone());
+            } else {
+                panic!("operator part acting on factors inside and outside of a nested factor is not supported");
+            }
         }
 
+        for (outer, inner_parts) in inner {
+            assert!(
+                parts.iter().all(|part| !part.acting.contains(&outer)),
+                "operator term acting on a nested factor and on a factor inside it"
+            );
+            let product = FactorOperator {
+                terms: vec![Term {
+                    coef: 1.0,
+                    parts: inner_parts,
+                }],
+            };
+            let basis = space
+                .nested_basis(outer)
+                .expect("the place of an inner factor is a nested factor");
+            parts.push(Part::on_factor(outer, space.keys()[outer], product.assemble(basis)));
+        }
+
+        Self { coef: self.coef, parts }
+    }
+}
+
+impl Part {
+    /// Creates the part with the matrix `matrix` on the factor at the position `index` with the key
+    /// `key`.
+    fn on_factor(index: usize, key: FactorKey, matrix: Mat<f64>) -> Self {
+        Self {
+            acting: vec![index],
+            keys: vec![key],
+            diagonal: false,
+            mel: PartMel::Dense {
+                matrix: Arc::new(matrix),
+                strides: vec![1],
+            },
+        }
+    }
+
+    /// Panics unless a dense matrix has the size of the product of the acting factors in `space`.
+    fn check_size(&self, space: &FactorSpace) {
         if let PartMel::Dense { matrix, .. } = &self.mel {
             let size: usize = self.acting.iter().map(|&f| space.factors()[f].size()).product();
             assert_eq!(matrix.nrows(), size, "dense part of another size than its factors");

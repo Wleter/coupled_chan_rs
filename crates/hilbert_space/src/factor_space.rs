@@ -47,19 +47,14 @@ impl FactorKey {
     }
 }
 
-/// Panics unless the factor at `index` of a space with factor keys `keys` has the key `key`.
-pub(crate) fn check_factor(keys: &[FactorKey], index: usize, key: FactorKey) {
-    assert!(
-        keys.get(index) == Some(&key),
-        "factor id of another factor space or of a replaced factor"
-    );
-}
+/// Message of the panics for a handle that a space does not have.
+pub(crate) const UNKNOWN_FACTOR: &str = "factor id of another factor space or of a replaced factor";
 
 /// A typed handle to a factor of a [`FactorSpace`] whose labels have type `T`.
 ///
-/// A handle is valid for the space that created it and for spaces derived from it by
-/// transforming *other* factors; using it with any other space, or after its own factor was
-/// replaced, panics.
+/// A handle is valid for the space that created it and for spaces derived from it that contain the
+/// factor: those with *other* factors transformed or replaced, and subspaces with the factor. Using
+/// it with any other space panics.
 pub struct FactorId<T> {
     index: usize,
     key: FactorKey,
@@ -67,9 +62,20 @@ pub struct FactorId<T> {
 }
 
 impl<T> FactorId<T> {
-    /// Returns the position of the factor in its space.
+    /// Returns the position of the factor in the space that created the handle.
+    ///
+    /// The position can be another one in a space derived by [`FactorSpace::subspace`] or
+    /// [`FactorSpace::replaced`]; [`FactorSpace::position`] gives the one in a given space.
     pub fn index(self) -> usize {
         self.index
+    }
+
+    pub(crate) fn new(index: usize, key: FactorKey) -> Self {
+        Self {
+            index,
+            key,
+            phantom: PhantomData,
+        }
     }
 
     /// Returns the handle without the label type, for lists of factors of different types.
@@ -111,7 +117,8 @@ pub struct AnyFactorId {
 }
 
 impl AnyFactorId {
-    /// Returns the position of the factor in its space.
+    /// Returns the position of the factor in the space that created the handle, see
+    /// [`FactorId::index`].
     pub fn index(self) -> usize {
         self.index
     }
@@ -147,7 +154,7 @@ impl<T> fmt::Debug for FactorId<T> {
 /// given to the filter and key of [`FactorSpace::select`].
 #[derive(Clone, Copy, Debug)]
 pub struct ProductLabels<'a> {
-    keys: &'a [FactorKey],
+    space: &'a FactorSpace,
     element: SpaceElement<'a>,
 }
 
@@ -155,9 +162,7 @@ impl<T: DynSubspaceElement> Index<FactorId<T>> for ProductLabels<'_> {
     type Output = T;
 
     fn index(&self, id: FactorId<T>) -> &Self::Output {
-        check_factor(self.keys, id.index, id.key);
-
-        cast_variant!(self.element.state(id.index), T)
+        cast_variant!(self.element.state(self.space.position(id)), T)
     }
 }
 
@@ -166,12 +171,23 @@ impl<T: DynSubspaceElement> Index<FactorId<T>> for ProductLabels<'_> {
 /// Every factor has a unique key, which its [`FactorId`] and the operators acting on it check. A
 /// space is built once and then shared (e.g. behind an [`Arc`]); it is not [`Clone`], so a
 /// modified copy can never share keys with it, except through
-/// [`FactorSpace::transformed`](crate::factor_transform), which keeps the keys of the untouched
-/// factors on purpose.
+/// [`FactorSpace::transformed`](crate::factor_transform), [`FactorSpace::subspace`] and
+/// [`FactorSpace::replaced`], which keep the keys of the untouched factors on purpose.
 #[derive(Debug, Default)]
 pub struct FactorSpace {
-    keys: Vec<FactorKey>,
-    factors: Vec<SubspaceBasis>,
+    pub(crate) keys: Vec<FactorKey>,
+    pub(crate) factors: Vec<SubspaceBasis>,
+    /// The bases that nested factors are made of, by the key of the factor.
+    pub(crate) nested: Vec<(FactorKey, Arc<Basis<()>>)>,
+}
+
+/// Where a space has a factor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FactorPlace {
+    /// It is the factor at this position.
+    At(usize),
+    /// It is inside the nested factor at this position, at any depth.
+    Inside(usize),
 }
 
 impl FactorSpace {
@@ -190,11 +206,7 @@ impl FactorSpace {
         self.factors.push(SubspaceBasis::new(labels));
         self.keys.push(key);
 
-        FactorId {
-            index: self.factors.len() - 1,
-            key,
-            phantom: PhantomData,
-        }
+        FactorId::new(self.factors.len() - 1, key)
     }
 
     /// Appends a factor whose states are the states of `basis`, a basis of another space, in
@@ -229,6 +241,47 @@ impl FactorSpace {
         &self.keys
     }
 
+    /// Returns the position of the factor `id` in this space, the index of its state in
+    /// [`BasisElementIndices`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `id` is not a factor of this space.
+    pub fn position<T>(&self, id: FactorId<T>) -> usize {
+        self.position_of(id.erase())
+    }
+
+    pub(crate) fn position_of(&self, id: AnyFactorId) -> usize {
+        match self.place(id.index, id.key) {
+            Some(FactorPlace::At(position)) => position,
+            Some(FactorPlace::Inside(_)) => {
+                panic!("factor id of a factor inside a nested factor, which has no labels of its own in this space")
+            }
+            None => panic!("{UNKNOWN_FACTOR}"),
+        }
+    }
+
+    /// Returns where the factor with the key `key` is; `index` is its likely position.
+    pub(crate) fn place(&self, index: usize, key: FactorKey) -> Option<FactorPlace> {
+        let position_of = |key| self.keys.iter().position(|x| *x == key);
+        if self.keys.get(index) == Some(&key) {
+            return Some(FactorPlace::At(index));
+        }
+        if let Some(position) = position_of(key) {
+            return Some(FactorPlace::At(position));
+        }
+
+        let (outer, _) = (self.nested.iter()).find(|(_, basis)| basis.space.place(index, key).is_some())?;
+        position_of(*outer).map(FactorPlace::Inside)
+    }
+
+    /// Returns the basis that the factor at `position` is made of, if it is a nested one.
+    pub(crate) fn nested_basis(&self, position: usize) -> Option<&Basis<()>> {
+        (self.nested.iter())
+            .find(|(key, _)| *key == self.keys[position])
+            .map(|(_, basis)| &**basis)
+    }
+
     /// Returns a copy of the space with factor `index` replaced by `labels` under the key `key`,
     /// and the handle of the new factor; all other factors keep their keys.
     ///
@@ -249,16 +302,12 @@ impl FactorSpace {
 
         let mut factors = self.factors.clone();
         let mut keys = self.keys.clone();
+        let mut nested = self.nested.clone();
+        nested.retain(|(nested_key, _)| *nested_key != keys[index]);
         factors[index] = SubspaceBasis::new(labels);
         keys[index] = key;
 
-        let id = FactorId {
-            index,
-            key,
-            phantom: PhantomData,
-        };
-
-        (Self { keys, factors }, id)
+        (Self { keys, factors, nested }, FactorId::new(index, key))
     }
 
     /// Returns the number of product states, the product of the factor sizes.
@@ -272,9 +321,9 @@ impl FactorSpace {
     ///
     /// Panics if `id` is not a factor of this space, or `indices` are not indices of its factors.
     pub fn label<'a, T: DynSubspaceElement>(&'a self, indices: &BasisElementIndices, id: FactorId<T>) -> &'a T {
-        check_factor(&self.keys, id.index, id.key);
+        let position = self.position(id);
 
-        cast_variant!(self.factors[id.index].elements()[indices[id.index]], T)
+        cast_variant!(self.factors[position].elements()[indices[position]], T)
     }
 
     /// Returns the labels of factor `id`, in order.
@@ -283,9 +332,10 @@ impl FactorSpace {
     ///
     /// Panics if `id` is not a factor of this space.
     pub fn factor_labels<T: DynSubspaceElement>(&self, id: FactorId<T>) -> impl ExactSizeIterator<Item = &T> {
-        check_factor(&self.keys, id.index, id.key);
-
-        self.factors[id.index].elements().iter().map(move |label| id.cast_ref(label))
+        self.factors[self.position(id)]
+            .elements()
+            .iter()
+            .map(move |label| id.cast_ref(label))
     }
 
     /// Returns the basis of the product states for which `filter` is true, partitioned into blocks
@@ -301,10 +351,7 @@ impl FactorSpace {
     ) -> Basis<K> {
         let mut grouped: BTreeMap<K, Vec<BasisElementIndices>> = BTreeMap::new();
         for_each_element(&self.factors, |indices, element| {
-            let labels = ProductLabels {
-                keys: &self.keys,
-                element,
-            };
+            let labels = ProductLabels { space: self, element };
             if filter(labels) {
                 grouped.entry(key(labels)).or_default().push(indices)
             }
@@ -418,6 +465,22 @@ impl<K> Basis<K> {
             elements,
             combinations: Some(combinations),
             blocks,
+        }
+    }
+
+    /// Returns the basis of the same states in a single block.
+    pub(crate) fn unblocked(&self) -> Basis<()> {
+        let block = Block {
+            key: (),
+            offset: 0,
+            len: self.len(),
+        };
+
+        Basis {
+            space: Arc::clone(&self.space),
+            elements: self.elements.clone(),
+            combinations: self.combinations.clone(),
+            blocks: if self.is_empty() { vec![] } else { vec![block] },
         }
     }
 

@@ -3,6 +3,7 @@ pub mod eigenstates;
 pub mod factor_operator;
 pub mod factor_space;
 pub mod factor_transform;
+pub mod nested_factor;
 pub mod operator;
 pub mod perturbation;
 pub mod space;

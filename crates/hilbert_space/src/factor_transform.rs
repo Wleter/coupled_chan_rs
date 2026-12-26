@@ -21,7 +21,6 @@ use crate::factor_space::{
     FactorId,
     FactorKey,
     FactorSpace,
-    check_factor,
 };
 use crate::space::DynSubspaceElement;
 
@@ -138,8 +137,7 @@ impl<L: DynSubspaceElement + Clone> FactorTransform<L> {
     /// state outside the factor, or the states are not orthonormal.
     pub fn sparse<T>(space: &FactorSpace, factor: FactorId<T>, states: Vec<TransformedState<L>>) -> Self {
         let factor = factor.erase();
-        check_factor(space.keys(), factor.index(), factor.key());
-        let rows = space.factors()[factor.index()].size();
+        let rows = space.factors()[space.position_of(factor)].size();
 
         let (labels, columns): (Vec<L>, Vec<_>) = states
             .into_iter()
@@ -186,7 +184,7 @@ impl<L: DynSubspaceElement + Clone> FactorTransform<L> {
         mut label: impl FnMut(&B, usize, f64) -> Option<L>,
     ) -> Self {
         let matrix = operator.factor_matrix(space, factor.erase());
-        let old_labels = space.factors()[factor.index()].elements();
+        let old_labels = space.factors()[space.position(factor)].elements();
         let size = old_labels.len();
 
         let mut blocks: BTreeMap<B, Vec<usize>> = BTreeMap::new();
@@ -286,10 +284,9 @@ impl FactorSpace {
     /// Panics if the transformed factor is not a factor of this space, or the transform has a
     /// different number of rows than the factor has states.
     pub fn transformed<L: DynSubspaceElement + Clone>(&self, transform: &FactorTransform<L>) -> (FactorSpace, FactorId<L>) {
-        let factor = transform.factor;
-        check_factor(self.keys(), factor.index(), factor.key());
+        let position = self.position_of(transform.factor);
 
-        let size = self.factors()[factor.index()].size();
+        let size = self.factors()[position].size();
         assert_eq!(
             transform.matrix.nrows(),
             size,
@@ -297,7 +294,7 @@ impl FactorSpace {
             transform.matrix.nrows()
         );
 
-        self.replace_factor(factor.index(), transform.labels.clone(), transform.new_key)
+        self.replace_factor(position, transform.labels.clone(), transform.new_key)
     }
 }
 
