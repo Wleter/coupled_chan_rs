@@ -1,6 +1,6 @@
 # RM-12: one basis type, transforms as nested bases
 
-Status: in progress, code branch `simplifying`, context branch `simplifying_context`.
+Status: subtasks done, follow-ups below open; code branch `simplifying`, context branch `simplifying_context`.
 
 ## Goal
 
@@ -25,7 +25,7 @@ because the workspace doesn't use it at the moment.
    transformed:
    - `space.subspace([ids])` — space of some of the factors, same keys (handles stay valid);
    - `space.replaced(&basis, labels) -> (FactorSpace, FactorId<L>)` — the factors of `basis` become one factor;
-   - `push_basis` — the same for building bottom-up;
+   - `push_basis(&basis, labels)` — the same for building bottom-up;
    - `FactorOperator::from_matrix(id, matrix)` — a matrix from elsewhere on one factor.
 3. **Operators are written in the original handles.** Assembly finds the factors a part acts on:
    - ordinary factors: as before;
@@ -49,7 +49,8 @@ because the workspace doesn't use it at the moment.
   basis factor.
 - The identity on a basis factor requires orthonormal states: `combined` checks them.
 - Non-separable operators cost time with the number of terms per state (replaces the guard `with_dense_limit`): benchmark.
-- `UᵀAU` is recalculated by every `assemble`; if it matters, an optional method that calculates it in advance.
+- `UᵀAU` is recalculated by every `assemble`; an optional method calculating it in advance was tried for shielding (dipole–dipole
+  assembled twice) and gained nothing.
 - Identical particles need the same `U` on different factors, up to rounding: `combined` with the terms of the first.
 - Signs of eigenvectors stay as in `FactorTransform::eigen` (largest component positive), or the phases of saved S matrices change.
 
@@ -75,8 +76,9 @@ Each compiles and is reviewed on its own.
 4. [x] One way to read labels: `ProductState` (`x[id]`, `x.index_of(id)`), in place of `ProductLabels`, `space.label`,
    `basis[(i, id)]` and `element[id.index()]`. The last one was silently wrong in a space with shifted factors, so the
    positions in handles are private now. `InnerState` reads its labels through it until subtask 5.
-5. [ ] Callers ported (atom, rotor, rotor pair, `spin_algebra::coupling`), old transforms and `InnerState` removed. Matrices and
-   channel signs compared with `59e375a`.
+5. [x] Callers ported (atom, rotor, rotor pair, `spin_algebra::coupling`), old transforms, `lifted` and `InnerState` removed.
+   Against subtask 4: atoms bitwise equal; six shielding configurations with equal names, signs, thresholds and `U`, maskings
+   up to a relative 6e-16; building them takes 0.4 to 1.0 of the time.
 
 ## Follow-ups, separate plans once taken up
 

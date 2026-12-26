@@ -1,4 +1,4 @@
-<!-- synced: f841437 -->
+<!-- synced: a468462 -->
 # spin_algebra
 
 Angular-momentum algebra for spin and rotational matrix elements: spin state types (`Spin`,
@@ -34,7 +34,7 @@ Spin types, traits, the `spin!` macro and basis builders; `pub use clebsch_gorda
 - `angular_range(l_max)` (fn) — `Angular(l, 0)` for `l = 0..=l_max`, partial-wave list (`m` is a placeholder).
 
 ### `src/coupling.rs`
-- `coupling(space, pair: FactorId<InnerState>, first, second) -> FactorTransform<SpinPair<..>>` — sparse CG transform of `|j1 m1⟩|j2 m2⟩` to `|(j1 j2) J M⟩`; order `(j1, j2)` by first appearance, then `J`, `M` ascending; panics on an incomplete `(j1, j2, M)` group.
+- `coupling(uncoupled: &Basis<K>, first, second) -> (Basis<()>, Vec<CoupledLabel<A, B>>)` — CG combinations `|(j1 j2) J M⟩` of the product states `|j1 m1⟩|j2 m2⟩` and their labels (`SpinPair` of the magnitudes), for `FactorSpace::{replaced, push_basis}`; order `(j1, j2)` by first appearance, then `J`, `M` ascending; panics on an incomplete `(j1, j2, M)` group.
 
 ### `src/ops.rs`
 Matrix-element functions on `Braket`s returning `f64` (`0.0` for forbidden transitions); module

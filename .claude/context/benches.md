@@ -1,4 +1,4 @@
-<!-- synced: 1cdeb89 -->
+<!-- synced: a468462 -->
 # benches
 
 Workspace member holding `diol` benchmarks; `src/lib.rs` is empty. Run with `cargo bench -p benches`.
@@ -15,9 +15,8 @@ External: `diol` (harness; `eyre::Result` comes through its prelude), `faer`.
 - `manual_operator(size)` — the same matrix built by hand with `Mat::from_fn`.
 
 ### `benches/nested_factor.rs` (`harness = false`)
-`DressedRotor` (rotor in field eigenstates, `l`, spin 1/2): `FactorSpace::replaced` (`*_nested`) against
-`FactorTransform` (`*_transformed`), for `n · l` as one part and `n_z l_z` as a product; `main` checks that
-both matrices agree. Goes away or loses the comparison with the old transforms (RM-12, subtask 5).
+`DressedRotor` (rotor in field eigenstates by `FactorSpace::replaced`, `l`, spin 1/2): assembling `n · l` as one part
+(`non_separable`) and `n_z l_z` as a product (`separable`).
 
 ### `benches/single_channel_propagators.rs` (`harness = false`)
 Numerov, log-derivative and Airy in a Lennard-Jones `W`; construction and `propagate_to`.

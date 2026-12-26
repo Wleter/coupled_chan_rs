@@ -31,7 +31,7 @@ where a helper lives and what its visibility is.
 | cc_dataset | crates/cc_dataset | Datasets written by many processes: one Arrow IPC stream file with a header per writer. |
 | cc_derive | crates/cc_derive | Proc-macro `#[derive(Parameters)]`: `<Name>Inputs` graph handles + `cc_system::Parameters` impl. |
 | unit_systems | crates/unit_systems | Dimensioned physical quantities and unit-system conversion tables; atomic units behind `au`. |
-| hilbert_space | crates/hilbert_space | Factor spaces with typed labels (`FactorSpace`, `FactorId<T>`), blocked bases selected from them, basis-independent operators from matrix elements on acting factors (`FactorOperator`, `factor_mel!`), factor and basis transforms; faer-only. |
+| hilbert_space | crates/hilbert_space | Factor spaces with typed labels (`FactorSpace`, `FactorId<T>`), blocked bases selected from them, basis-independent operators from matrix elements on acting factors (`FactorOperator`, `factor_mel!`), new states as bases that can become factors (`FactorSpace::replaced`); faer-only. |
 | spin_algebra | crates/spin_algebra | Spin/angular-momentum state types, coupled-basis builders, spin operators, Wigner–Eckart and 6j/9j recoupling factors; re-exports `clebsch-gordan`. |
 | cc_propagator | crates/cc_propagator | Propagator traits (`Propagator`, `Repr`: `Ratio`/`LogDeriv`, `Boundary`, `Solution`), step strategies, node counting, watchers; single- and multi-channel (faer, allocation-free) Numerov, log-derivative and Airy propagators. |
 | single_chan | crates/single_chan | Single-channel interactions (dispersion, function-based, interpolated, Morse/long-range, scaled), S-matrix and the bound-state search shared with `coupled_chan`; re-exports single-channel propagators. |

@@ -1,4 +1,4 @@
-<!-- synced: f841437 -->
+<!-- synced: a468462 -->
 # atomic_systems
 
 Physics building blocks for concrete systems: serde/schema *recipes* that push atom, diatom and
@@ -72,11 +72,12 @@ definitions), `cc_calculations` (`potential_scalings.rs` uses the PEC/PES scalin
   `UncoupledAtom` view of `s` and `i`).
 - `RotorRotation { n: FactorId<Angular> }` — `push(space, n_max)` (`|n m_n⟩` ordered by `n`);
   `rot_energy` (`n²`), `rot_energy_distortion` (`−n⁴`), `stark_effect` (`−cos θ`, field along
-  `z`), `axis(q)` (`C^(1)_q(r̂)`); `dressing(space, hamiltonian, n_tilde_max) -> FactorTransform<DressedRotation>` —
-  `FactorTransform::eigen` per `m_n`, label `ñ = |m_n| + rank`, keeps `ñ ≤ n_tilde_max`, order
+  `z`), `axis(q)` (`C^(1)_q(r̂)`); `dressing(space, hamiltonian, n_tilde_max) -> Eigenstates<HalfI32>` —
+  a basis of the rotation factor in blocks of `m_n`, label `ñ = |m_n| + rank`, keeps `ñ ≤ n_tilde_max`, order
   `m_n` then `ñ`; the caller passes the coefficient-full rotor Hamiltonian; `dressed_energies(space, hamiltonian)` —
-  all states `ñ ≤ n_max` with energies (shares the private `eigenstates`).
-- `DressedRotation { n_tilde, m }` — dressed label; not an angular momentum.
+  all states `ñ ≤ n_max` with energies; crate-private `dressed_alike(space, other, states)` — the states of
+  another rotation with the same coefficients.
+- `DressedRotation { n_tilde, m }` — dressed label; not an angular momentum; `labels(&basis)` of the states of `dressing`.
 - `Rotor { spins, rot }` — `push(space, recipe, n_max)`, `projection`, `spin_e_rot`,
   `spin_n_rot(atom)`, `aniso_hifi(atom)` (uncoupled `n`).
 
@@ -86,20 +87,19 @@ definitions), `cc_calculations` (`potential_scalings.rs` uses the PEC/PES scalin
   `s + i_a + i_b`; else distinguishable).
 - `RotorRotor { rotor_a, rotor_b: Rotor, l, exchange }` — `push` (order rotor `a`, rotor `b`, `l`),
   `projection`, `l`; `dipole_dipole` (`−√6 [C¹(r̂_a) ⊗ C¹(r̂_b)]² · C²(R̂)`, as 9 terms of
-  single-factor parts so dressing transforms each part on its own factor); `dressed(space,
+  single-factor parts so each part is expressed in the dressed states of its own factor); `dressed(space,
   hamiltonian_a, hamiltonian_b: Option, n_tilde_max) -> DressedRotorRotor` — identical rotors take
-  `None` and rotor `b` reuses rotor `a`'s transform (panics on a mismatch either way).
-- `DressedRotorRotor` (pub `spins_a, n_a, spins_b, n_b, l, exchange`; private undressed,
-  intermediate and dressed spaces, both transforms) — `space`, `projection`, `l`, `operator(&op)`
-  (undressed operator → dressed, transform `a` then `b` through the intermediate space),
+  `None` and rotor `b` gets the coefficients of rotor `a`'s states (`dressed_alike`) (panics on a mismatch either way).
+- `DressedRotorRotor` (pub `spins_a, n_a, spins_b, n_b, l, exchange`; private
+  dressed space, `energies_a`) — `space`, `projection`, `l`,
   `symmetrised(&basis) -> Basis<K>` (only the allowed sign, same block keys; swap `a`/`b` factor indices, phase
   `(−1)^l`; panics for distinguishable rotors or a basis of another space); private
   `exchange_partner`.
 - `DressedRotorRotor::channel_states(&symmetrised basis) -> cc_system::ChannelStates` — names `[l, m_l, n_a, m_a, …, n_b, m_b, …]`
   (`n` = `ñ`; then `m_s`, `m_i_a`, `m_i_b` of nonzero spins, suffix `_a`/`_b`), levels over all `ñ ≤ n_max` and spin
   projections; `U` is diagonal `±1`: positive coefficient of the product with the labels in the order of the name.
-- Operators are built in the undressed space and assembled only after `operator` (undressed
-  rotation factors have `(n_max + 1)²` states).
+- Operators of `RotorRotor` are assembled in bases of the dressed `space()` as they are (undressed rotation factors have
+  `(n_max + 1)²` states).
 
 ### `src/rotor_atom.rs` — rotor + atom on `FactorSpace`
 - `RotorAtomRecipe { rotor: RotorRecipe, atom, tram }` (`PartialEq`).
