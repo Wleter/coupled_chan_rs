@@ -4,7 +4,8 @@
 //!
 //! The states are `|(s_a s_b) S M_S⟩|(i_a i_b) I M_I⟩|l m_l⟩` ([`CoupledSIDiatom`]), optionally of
 //! a fixed total projection and parity of `l`, and of the exchange symmetry of identical atoms
-//! for a homonuclear recipe; blocked by `l`.
+//! for a homonuclear recipe; blocked by `l`. The channels are named by `l`, `m_l` and the states of
+//! the atoms, `f_a`, `m_f_a`, `f_b`, `m_f_b` ([`CoupledSIDiatom::channel_states`]).
 
 use std::sync::Arc;
 
@@ -76,6 +77,7 @@ use unit_systems::quantities::phys_quantities::{
 use crate::problems::common::{
     ScanProblem,
     Structure,
+    atom_eigenstates_node,
     au_node,
     register_atom,
     scan_calculations,
@@ -213,7 +215,8 @@ impl Problem for DiatomInBFieldProblem {
 
     const DESCRIPTION: &str = "Atom + Atom in external magnetic field";
 
-    /// Checks that `params` have a potential curve of every total electronic spin of the atoms.
+    /// Checks that `params` have a potential curve of every total electronic spin of the atoms, and
+    /// equal parameters of identical atoms.
     fn validate(basis_recipe: &Self::BasisRecipe, params: &Self::Params) -> Result<()> {
         for s_tot in total_spins(&basis_recipe.recipe) {
             ensure!(
@@ -221,6 +224,10 @@ impl Problem for DiatomInBFieldProblem {
                 "pecs have no curve of total spin {s_tot}"
             );
         }
+        ensure!(
+            !basis_recipe.recipe.is_homonuclear() || params.atom_a == params.atom_b,
+            "atom_a and atom_b are identical in the basis recipe, but have different parameters"
+        );
 
         Ok(())
     }
@@ -294,16 +301,37 @@ impl Problem for DiatomInBFieldProblem {
                 .collect::<Vec<_>>()
         });
 
+        let recipe_a = derived!(graph, |recipe| recipe.atom_a.clone());
+        let recipe_b = derived!(graph, |recipe| recipe.atom_b.clone());
+        let states_a = atom_eigenstates_node(&mut graph, recipe_a, atom_a, b_field);
+        let states_b = atom_eigenstates_node(&mut graph, recipe_b, atom_b, b_field);
+
         let mut builder = SystemBuilder::new(graph, inputs, channels, red_mass);
         register_diatom_atom(&mut builder, (structure, basis), Atom::A, "atom_a", (atom_a, b_field));
         register_diatom_atom(&mut builder, (structure, basis), Atom::B, "atom_b", (atom_b, b_field));
         builder.radial_terms(pec_terms);
-        spin_spin_term(
+        let anisotropic = spin_spin_term(
             &mut builder,
             (structure, basis),
             (spin_spin, spin_orbit),
             CoupledSIDiatom::second_order_so,
         );
+
+        // without anisotropic terms `l` is conserved and `|l 0⟩` stands for all its projections
+        let represents_projections = derived!(builder.graph(), |recipe, anisotropic| {
+            !*anisotropic && !matches!(recipe.l, OrbitalRecipe::LMaxProjections(_))
+        });
+        let channel_states = derived!(
+            builder.graph(),
+            no_eq,
+            |structure, basis, recipe, states_a, states_b, represents_projections| {
+                let (_, diatom) = &*structure;
+                let degeneracy = |l| if *represents_projections { 2 * l + 1 } else { 1 };
+
+                Some(diatom.channel_states(&basis, [&states_a, &states_b], recipe.exchange_symmetry(), degeneracy))
+            }
+        );
+        builder.channel_states(channel_states);
 
         builder.build()
     }
@@ -315,13 +343,16 @@ impl Problem for DiatomInBFieldProblem {
 
 #[cfg(test)]
 mod tests {
+    use cc_calculations::Entrance;
     use cc_calculations::modifier::ModifierLookup;
     use cc_math_utils::assert_approx_eq;
     use coupled_chan::Interaction;
     use serde_json::json;
     use unit_systems::CODATA_2022;
+    use unit_systems::quantities::phys_quantities::Energy;
 
     use super::*;
+    use crate::problems::common::au;
 
     /// Identical atoms with `s = 1/2`, `i = 1`, `l ≤ 2` even, total projection 1, both curves.
     fn inputs() -> (DiatomInBFieldBasis, DiatomInBFieldParams) {
@@ -357,6 +388,59 @@ mod tests {
         params.pecs.0.remove(&SpinConfiguration::Triplet);
         let error = DiatomInBFieldProblem::validate(&basis, &params).unwrap_err();
         assert_eq!(error.to_string(), "pecs have no curve of total spin 1");
+
+        let (basis, mut params) = inputs();
+        params.atom_b = AtomParams::default();
+        let error = DiatomInBFieldProblem::validate(&basis, &params).unwrap_err();
+        assert!(error.to_string().contains("different parameters"));
+    }
+
+    /// `2l + 1` only with `m_l = 0` alone and without the spin–spin and the spin–orbit terms.
+    #[test]
+    fn test_degeneracy() {
+        let spin_orbit = json!({ "analytic": { "power_law": [{ "n": 6, "d": [1.0, "Hartree"], "r_e": [1.0, "bohr"] }] } });
+        let spin_orbit: Interactions = serde_json::from_value(spin_orbit).unwrap();
+
+        for (l, spin_spin, spin_orbit, expected) in [
+            (OrbitalRecipe::LMax(2), false, None, 5),
+            (OrbitalRecipe::Single(2), false, None, 5),
+            (OrbitalRecipe::LMaxProjections(2), false, None, 1),
+            (OrbitalRecipe::LMax(2), true, None, 1),
+            (OrbitalRecipe::LMax(2), false, Some(spin_orbit), 1),
+        ] {
+            let (mut basis, mut params) = inputs();
+            basis.recipe.l = l;
+            params.spin_spin = spin_spin;
+            params.spin_orbit = spin_orbit;
+
+            let states = DiatomInBFieldProblem::system(basis, params).asymptotic_states();
+            let names = states.names.as_ref().expect("diatom channels have names").names();
+            for name in names {
+                let l = name.relative[0].value();
+                assert_eq!(name.degeneracy, if l == 0.0 { 1 } else { expected }, "{name:?}");
+            }
+        }
+    }
+
+    /// The name `(3/2, 1/2) + (1/2, 1/2)` gives the channel of these states in weak and strong
+    /// fields.
+    #[test]
+    fn test_named_entrance() {
+        let (basis, params) = inputs();
+        let mut system = DiatomInBFieldProblem::system(basis, params);
+        let b_field = system.inputs().params.b_field;
+        let entrance = json!({ "type": "labels", "f_a": 1.5, "m_f_a": 0.5, "f_b": 0.5, "m_f_b": 0.5 });
+        let entrance: Entrance = serde_json::from_value(entrance).unwrap();
+
+        // the two states with m_f = 1/2 of an atom have the sum of energies -A/2 for g_n = 0
+        let a_hifi = au(&serde_json::from_value::<Scalar<Energy>>(json!([1.0, "GHz"])).unwrap());
+        for field in [0.0, 1.0, 100.0, 5000.0] {
+            system.set(b_field, serde_json::from_value(json!([field, "Gauss"])).unwrap());
+            let states = system.asymptotic_states();
+            let index = entrance.index(&states).unwrap();
+
+            assert_approx_eq!(states.eigenstates.levels.asymptote[index], -a_hifi / 2.0, 1e-12, "{field} G");
+        }
     }
 
     #[test]

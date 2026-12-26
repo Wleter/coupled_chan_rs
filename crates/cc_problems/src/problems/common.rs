@@ -4,6 +4,12 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use atomic_systems::atom::{
+    AtomEigenstate,
+    AtomFactors,
+    AtomRecipe,
+    atom_eigenstates,
+};
 use atomic_systems::atom_operators::AtomParamsInputs;
 use atomic_systems::diatom::spin_spin_curve;
 use atomic_systems::interactions::Interactions;
@@ -201,6 +207,27 @@ pub fn spin_spin_term<I, S: Send + Sync + 'static>(
     builder.radial_terms(term);
 
     included
+}
+
+/// Returns the node of the eigenstates of the separated atom `recipe` with parameters `params`.
+pub fn atom_eigenstates_node(
+    graph: &mut GraphBuilder,
+    recipe: Node<AtomRecipe>,
+    params: AtomParamsInputs,
+    b_field: Input<Scalar<MagneticField>>,
+) -> Node<Vec<AtomEigenstate>> {
+    let AtomParamsInputs { a_hifi, g_e, g_n } = params;
+
+    derived!(graph, no_eq, |recipe, a_hifi, g_e, g_n, b_field| {
+        let b_field = au(&b_field);
+        let factors = AtomFactors {
+            hifi: au(&a_hifi),
+            zeeman_e: b_field * au(&g_e),
+            zeeman_n: b_field * au(&g_n),
+        };
+
+        atom_eigenstates(&recipe, factors)
+    })
 }
 
 /// Registers the hyperfine and Zeeman terms of an atom with parameters `params`, named

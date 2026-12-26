@@ -184,6 +184,13 @@ pub struct AtomEigenstate {
     pub amplitudes: Vec<(HalfI32, HalfI32, f64)>,
 }
 
+impl AtomEigenstate {
+    /// Returns the projection `m_f` of the state.
+    pub fn m_f(&self) -> HalfI32 {
+        self.state.labels[1]
+    }
+}
+
 /// Returns all eigenstates of the atom `recipe` with the Hamiltonian given by `factors`, in the
 /// order of their levels ([`numbered_states`]).
 ///

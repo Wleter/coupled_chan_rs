@@ -61,6 +61,15 @@
 //! assert_eq!(blocks[0].nrows(), 4);
 //! ```
 
+use std::collections::BTreeSet;
+
+use cc_system::{
+    ChannelName,
+    ChannelNames,
+    ChannelStates,
+    NameFields,
+    QuantumNumber,
+};
 use coupled_chan::dispersion::PowerLaw;
 use coupled_chan::{
     DynInteraction,
@@ -68,10 +77,12 @@ use coupled_chan::{
 };
 use hilbert_space::factor_operator::FactorOperator;
 use hilbert_space::factor_space::{
+    Basis,
     FactorId,
     FactorSpace,
     ProductLabels,
 };
+use hilbert_space::faer::Mat;
 use hilbert_space::operator::Braket;
 use hilbert_space::{
     factor_diag_mel,
@@ -84,6 +95,7 @@ use spin_algebra::half_integer::{
     HalfU32,
 };
 use spin_algebra::ops::{
+    clebsch_gordan_coef,
     dot_product_separation,
     red_dot_product_factor,
     red_first_subsystem_mel_factor,
@@ -100,13 +112,16 @@ use spin_algebra::{
     SpinPair,
     SpinPairMag,
     SpinType,
+    get_spin_basis,
     get_spin_pair_basis,
     get_spin_pair_magnitudes,
     spin,
 };
 use unit_systems::CODATA_2022;
 
+use crate::ExchangeSymmetry;
 use crate::atom::{
+    AtomEigenstate,
     AtomRecipe,
     AtomStructure,
     CoupledAtom,
@@ -140,6 +155,19 @@ impl DiatomRecipe {
     /// Returns whether the atoms are identical.
     pub fn is_homonuclear(&self) -> bool {
         self.atom_a == self.atom_b
+    }
+
+    /// Returns the exchange symmetry of the diatom: none for different atoms, otherwise that of
+    /// identical fermions if `s + i` is a half-integer and of identical bosons if it is an integer.
+    pub fn exchange_symmetry(&self) -> ExchangeSymmetry {
+        if !self.is_homonuclear() {
+            return ExchangeSymmetry::Distinguishable;
+        }
+
+        match (self.atom_a.s + self.atom_a.i).spin_type() {
+            SpinType::Fermionic => ExchangeSymmetry::Fermions,
+            SpinType::Bosonic => ExchangeSymmetry::Bosons,
+        }
     }
 }
 
@@ -299,6 +327,148 @@ impl CoupledSIDiatom {
                 )
         })
     }
+}
+
+impl CoupledSIDiatom {
+    /// Returns the asymptotic channels of the atoms with the eigenstates `atoms` (`a`, then `b`):
+    /// the products `|α⟩_a |β⟩_b |l m_l⟩` in `basis`, blocked by `l`.
+    ///
+    /// `basis` has to contain, for each of its `|l m_l⟩` and projections `M_S + M_I`, all states of
+    /// the spins, or for identical atoms those of [`Self::allowed_for_identical_atoms`].
+    ///
+    /// A channel is named by `l`, `m_l` and the labels `f`, `m_f` of both atoms, with the suffix
+    /// `_a` or `_b`; the levels are `level_a`, `level_b`. `degeneracy(l)` gives
+    /// [`ChannelName::degeneracy`].
+    ///
+    /// The channels of identical atoms are the products (anti)symmetrised by `exchange`,
+    /// `(|α⟩_a |β⟩_b |l m_l⟩ ± (−1)^l |β⟩_a |α⟩_b |l m_l⟩) / √2` with `α < β` in the order of the
+    /// labels, and `|α⟩_a |α⟩_b |l m_l⟩` where it is allowed.
+    ///
+    /// The same eigenstates of the atoms are used for all `l` and `m_l`, so the partial waves of a
+    /// pair of states have fixed relative phases.
+    ///
+    /// # Panics
+    ///
+    /// Panics if this diatom is not in the space of `basis`.
+    pub fn channel_states(
+        &self,
+        basis: &Basis<u32>,
+        atoms: [&[AtomEigenstate]; 2],
+        exchange: ExchangeSymmetry,
+        degeneracy: impl Fn(u32) -> u32,
+    ) -> ChannelStates {
+        let space = basis.space();
+        let s_coefs: Vec<_> = space.factor_labels(self.s_tot).map(PairCoefficients::new).collect();
+        let i_coefs: Vec<_> = space.factor_labels(self.i_tot).map(PairCoefficients::new).collect();
+        let identical = exchange != ExchangeSymmetry::Distinguishable;
+
+        let mut names = Vec::with_capacity(basis.len());
+        let blocks = (basis.blocks().iter())
+            .map(|block| {
+                let l = *block.key();
+                let states: Vec<_> = (block.elements().iter())
+                    .map(|x| {
+                        let spin_projection = space.label(x, self.s_tot).m() + space.label(x, self.i_tot).m();
+                        (space.label(x, self.l).m, spin_projection)
+                    })
+                    .collect();
+                let projections: BTreeSet<_> = states.iter().copied().collect();
+                // the exchange multiplies `|α⟩_a |α⟩_b |l m_l⟩` by `(−1)^l`
+                let equal_allowed = exchange.sign().is_none_or(|sign| sign == (-1i32).pow(l));
+
+                let mut columns = vec![];
+                for (m_l, spin_projection) in projections {
+                    for (a, b) in atoms[0].iter().flat_map(|a| atoms[1].iter().map(move |b| (a, b))) {
+                        let is_allowed = !identical
+                            || a.state.labels < b.state.labels
+                            || (a.state.labels == b.state.labels && equal_allowed);
+                        if a.m_f() + b.m_f() != spin_projection || !is_allowed {
+                            continue;
+                        }
+
+                        names.push(ChannelName {
+                            relative: vec![QuantumNumber::from(l as i32), m_l],
+                            particles: [a.state.clone(), b.state.clone()],
+                            degeneracy: degeneracy(l),
+                        });
+                        // the part of `|α⟩_a |β⟩_b` with the exchange symmetry has the norm 1/√2
+                        let norm = if identical && a.state.labels != b.state.labels {
+                            f64::sqrt(2.0)
+                        } else {
+                            1.0
+                        };
+                        columns.push((m_l, spin_projection, a, b, norm));
+                    }
+                }
+
+                Mat::from_fn(block.len(), columns.len(), |row, column| {
+                    let (m_l, spin_projection, a, b, norm) = columns[column];
+                    if states[row] != (m_l, spin_projection) {
+                        return 0.0;
+                    }
+                    let element = &block.elements()[row];
+
+                    norm * spin_overlap(
+                        &s_coefs[element[self.s_tot.index()]],
+                        &i_coefs[element[self.i_tot.index()]],
+                        a,
+                        b,
+                    )
+                })
+            })
+            .collect();
+
+        let fields = NameFields {
+            relative: ["l", "m_l"].map(Into::into).to_vec(),
+            labels: [["f_a", "m_f_a"], ["f_b", "m_f_b"]].map(|x| x.map(Into::into).to_vec()),
+            levels: ["level_a".into(), "level_b".into()],
+        };
+
+        ChannelStates {
+            blocks,
+            names: ChannelNames::new(fields, names, identical),
+        }
+    }
+}
+
+/// The Clebsch–Gordan coefficients `⟨j_a m_a j_b m_b|J M⟩` of a state `|(j_a j_b) J M⟩`.
+struct PairCoefficients {
+    j_a: HalfU32,
+    j_b: HalfU32,
+    /// With rows `j_a + m_a` and columns `j_b + m_b`.
+    values: Mat<f64>,
+}
+
+impl PairCoefficients {
+    fn new(pair: &TwiceSpin) -> Self {
+        let (j_a, j_b) = pair.pair;
+        let (states_a, states_b) = (get_spin_basis(j_a), get_spin_basis(j_b));
+        let values = Mat::from_fn(states_a.len(), states_b.len(), |a, b| {
+            let (a, b) = (states_a[a], states_b[b]);
+            if a.m + b.m == pair.m() {
+                clebsch_gordan_coef(a, b, *pair)
+            } else {
+                0.0
+            }
+        });
+
+        Self { j_a, j_b, values }
+    }
+
+    fn value(&self, m_a: HalfI32, m_b: HalfI32) -> f64 {
+        let index = |j: HalfU32, m: HalfI32| ((j.double_value() as i32 + m.double_value()) / 2) as usize;
+
+        self.values[(index(self.j_a, m_a), index(self.j_b, m_b))]
+    }
+}
+
+/// Returns the overlap of `|α⟩_a |β⟩_b`, the states `a` and `b` of the atoms, with the state
+/// `|S M_S⟩|I M_I⟩` of the total spins with the coefficients `s_tot` and `i_tot`.
+fn spin_overlap(s_tot: &PairCoefficients, i_tot: &PairCoefficients, a: &AtomEigenstate, b: &AtomEigenstate) -> f64 {
+    (a.amplitudes.iter())
+        .flat_map(|a| b.amplitudes.iter().map(move |b| (a, b)))
+        .map(|((m_sa, m_ia, a), (m_sb, m_ib, b))| s_tot.value(*m_sa, *m_sb) * i_tot.value(*m_ia, *m_ib) * a * b)
+        .sum()
 }
 
 impl DiatomStructure for CoupledSIDiatom {
@@ -540,10 +710,10 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
     use std::sync::Arc;
 
     use cc_math_utils::assert_approx_eq;
-    use hilbert_space::factor_space::Basis;
     use hilbert_space::faer::Side;
     use spin_algebra::{
         hi32,
@@ -551,6 +721,10 @@ mod tests {
     };
 
     use super::*;
+    use crate::atom::{
+        AtomFactors,
+        atom_eigenstates,
+    };
 
     fn atom(s: HalfU32, i: HalfU32) -> AtomRecipe {
         AtomRecipe {
@@ -669,5 +843,131 @@ mod tests {
                 assert_approx_eq!(iter => expected.clone(), levels, 1e-13);
             }
         }
+    }
+
+    /// The channels of two atoms, `A` of both signs, are the eigenstates of the pair: orthonormal
+    /// columns `U` with `H U = U E`, `E` the sums of the energies of the atoms, and as many as
+    /// states.
+    #[test]
+    fn test_channel_states() {
+        let other = atom(hu32!(1 / 2), hu32!(1 / 2));
+        for (atom_a, atom_b) in [
+            (atom(hu32!(1 / 2), hu32!(1)), other.clone()),
+            (other.clone(), atom(hu32!(1), hu32!(3 / 2))),
+            // fermions and bosons
+            (atom(hu32!(1 / 2), hu32!(1)), atom(hu32!(1 / 2), hu32!(1))),
+            (atom(hu32!(1 / 2), hu32!(3 / 2)), atom(hu32!(1 / 2), hu32!(3 / 2))),
+            (atom(hu32!(1), hu32!(1 / 2)), atom(hu32!(1), hu32!(1 / 2))),
+        ] {
+            let recipe = DiatomRecipe {
+                atom_a,
+                atom_b,
+                l: OrbitalRecipe::LMaxProjections(2),
+            };
+            let exchange = recipe.exchange_symmetry();
+            let identical = recipe.is_homonuclear();
+
+            for (hifi, projection) in [(1.0, Some(0)), (-1.0, Some(2)), (-1.0, None)] {
+                let factors = |scale: f64| AtomFactors {
+                    hifi: hifi * scale,
+                    zeeman_e: -1.4 * scale,
+                    zeeman_n: 0.2,
+                };
+                let factors = [factors(1.0), factors(if identical { 1.0 } else { 0.7 })];
+                let [a, b] =
+                    [(&recipe.atom_a, factors[0]), (&recipe.atom_b, factors[1])].map(|(x, f)| atom_eigenstates(x, f));
+
+                let mut space = FactorSpace::new();
+                let diatom = CoupledSIDiatom::push(&mut space, &recipe);
+                let double_projection = |x: ProductLabels| diatom.projection(x).double_value();
+                let basis = Arc::new(space).select(
+                    |x| {
+                        // the total projection `m` or, for half-integer sums, `m + 1/2`
+                        projection.is_none_or(|m| double_projection(x).div_euclid(2) == m)
+                            && (!identical || diatom.allowed_for_identical_atoms(x))
+                    },
+                    |x| diatom.l(x),
+                );
+                let channels = diatom.channel_states(&basis, [&a, &b], exchange, |l| 2 * l + 1);
+
+                let hamiltonian =
+                    [Atom::A, Atom::B]
+                        .into_iter()
+                        .zip(factors)
+                        .fold(FactorOperator::zero(), |sum, (atom, f)| {
+                            sum + f.hifi * diatom.hifi(atom)
+                                + f.zeeman_e * diatom.zeeman_e(atom)
+                                + f.zeeman_n * diatom.zeeman_n(atom)
+                        });
+                let energy = |name: &ChannelName| {
+                    let [x, y] = &name.particles;
+                    a[x.level as usize].energy + b[y.level as usize].energy
+                };
+
+                assert_eq!(channels.names.names().len(), basis.len());
+                let mut names = channels.names.names().iter();
+                for (u, h) in channels.blocks.iter().zip(hamiltonian.assemble_blocks(&basis)) {
+                    let size = h.nrows();
+                    let energies: Vec<f64> = names.by_ref().take(size).map(energy).collect();
+                    let energies = Mat::from_fn(size, size, |i, j| if i == j { energies[i] } else { 0.0 });
+
+                    assert!((u.transpose() * u - Mat::<f64>::identity(size, size)).norm_max() < 1e-13);
+                    assert!((&h * u - u * energies).norm_max() < 1e-13);
+                }
+            }
+        }
+    }
+
+    /// The states of the spins in a channel do not depend on `m_l`, nor on `l` of equal parity.
+    #[test]
+    fn test_channel_phases() {
+        let li6 = atom(hu32!(1 / 2), hu32!(1));
+        let recipe = DiatomRecipe {
+            atom_a: li6.clone(),
+            atom_b: li6.clone(),
+            l: OrbitalRecipe::LMaxProjections(2),
+        };
+        let states = atom_eigenstates(
+            &li6,
+            AtomFactors {
+                hifi: 1.0,
+                zeeman_e: -1.4,
+                zeeman_n: 0.2,
+            },
+        );
+
+        let mut space = FactorSpace::new();
+        let diatom = CoupledSIDiatom::push(&mut space, &recipe);
+        let basis = Arc::new(space).select(|x| diatom.allowed_for_identical_atoms(x), |x| diatom.l(x));
+        let channels = diatom.channel_states(&basis, [&states, &states], recipe.exchange_symmetry(), |l| 2 * l + 1);
+
+        // the components in |S M_S⟩|I M_I⟩ of the states of the spins, by the pair of labels
+        let mut spin_states: HashMap<_, Vec<(TwiceSpin, TwiceSpin, f64)>> = HashMap::new();
+        let mut compared = 0;
+        for (block, u) in basis.blocks().iter().zip(&channels.blocks) {
+            for column in 0..block.len() {
+                let name = &channels.names.names()[block.offset() + column];
+                assert_eq!(name.degeneracy, 2 * *block.key() + 1);
+
+                let components: Vec<_> = (0..block.len())
+                    .map(|row| (block.offset() + row, u[(row, column)]))
+                    .filter(|x| x.1 != 0.0)
+                    .map(|(row, value)| {
+                        assert_eq!(basis[(row, diatom.l)].m, name.relative[1]);
+                        (basis[(row, diatom.s_tot)], basis[(row, diatom.i_tot)], value)
+                    })
+                    .collect();
+
+                let key = (block.key() % 2, name.particles.clone().map(|x| x.labels));
+                if let Some(expected) = spin_states.get(&key) {
+                    assert_eq!(&components, expected);
+                    compared += 1;
+                } else {
+                    spin_states.insert(key, components);
+                }
+            }
+        }
+        // 15 pairs with 6 even and 21 pairs with 3 odd |l m_l⟩
+        assert_eq!(compared, 15 * 5 + 21 * 2);
     }
 }
