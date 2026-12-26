@@ -1,4 +1,4 @@
-<!-- synced: a19436d -->
+<!-- synced: 1cdeb89 -->
 # hilbert_space
 
 Foundation for writing Hamiltonian matrix elements on product spaces. A `FactorSpace` is an
@@ -52,17 +52,17 @@ Type-erased label storage and product-state enumeration under `FactorSpace`.
 ### `src/factor_operator.rs`
 Operators: basis-independent sums of terms, assembled into `faer::Mat<f64>`.
 - `FactorOperator` — sum of private `Term { coef, parts }`; parts act on disjoint factors and are multiplied.
-- private `Part { acting, keys, diagonal, mel }` — `PartMel::Symbolic` (closure on brakets) or `PartMel::Dense` (matrix on the product states of the acting factors, first fastest).
+- private `Part { acting, keys, diagonal, mel }` — `PartMel::Symbolic` (closure on brakets), `PartMel::Dense` (matrix on the product states of the acting factors, first fastest) or `PartMel::Expanded` (`ExpandedPart`, made only by `placed`).
 - `zero`, `from_mel([AnyFactorId; N], f)`, `from_diag_mel(..)` — one-term one-part constructors; panic on empty or repeated factors (their being in the space is checked at assembly).
 - `from_matrix(id, matrix)` — a matrix on one factor (also a nested one); panics if not square, its size is checked at assembly.
 - `lifted(outer_space, FactorId<InnerState>)` — operator on the inner space → one dense part on the basis factor (matrix in the inner basis, read back from the factor's labels); cross terms between basis factors via `tensor` of lifted operators.
 - `tensor(&other)` — pairwise products of terms; panics "tensor product of operators acting on a common factor".
 - `transformed(old_space, &FactorTransform)` — parts on the transformed factor become `Dense(Tᵀ A T)` (`T = U` on that factor, identity on the part's others) under the transform's new key; other parts unchanged (needs orthonormal `U`). Multi-factor parts check the transform's dense limit.
 - `assemble(&Basis<K>)` (full), `assemble_blocks(&Basis<K>)` (diagonal blocks only), `assemble_between(&Basis<K>, &Basis<L>)` (rectangular, spaces with equal factor keys); for combinations `Uᵀ O V`, assembling only the product states in use (private `matrix_between`, `States`, `UsedElements`), cost linear in the terms.
-- private `placed(space)` (operator and `Term`) — called once by every assembling method: positions in `space`, and the parts of a term inside one nested factor merged into one dense part `Uᵀ(A⊗B)U`, by assembling their product in the nested basis (recursive). Panics for a part across a nested factor and others (RM-12, 3b), and for a term on a nested factor and a factor inside it. Without nested factors the parts and their order are unchanged.
+- private `placed(space)` (operator and `Term`) — called once by every assembling method: positions in `space`, and the parts of a term inside one nested factor merged into one dense part `Uᵀ(A⊗B)U`, by assembling their product in the nested basis (recursive). If the product also acts on other factors or inside other nested ones (parts linked by a common nested factor are joined, private `InnerProduct`), it becomes an `ExpandedPart`. Panics for a term on a nested factor and a factor inside it. Without nested factors the parts and their order are unchanged.
 - `factor_matrix(space, factor)` — matrix on one factor alone (all parts must act only on it).
 - `Add`, `AddAssign` (concatenate terms), `Mul<f64>` both ways (scale coefficients).
-- private `add_elements` — per term, groups ket states by `spectator_keys` excluding the factors of non-diagonal parts, evaluates each bra only within its group, value `coef × Π part` (stops at 0).
+- private `add_elements` — per term, groups ket states by `spectator_keys` excluding the factors of non-diagonal parts, evaluates each bra only within its group (matrices of expanded parts are calculated first, for the states in use), value `coef × Π part` (stops at 0).
 - private fn `spectator_keys(subspaces, elements, action_indices)` — mixed-radix key of the non-acting factors.
 - private `Part::{on_factor, check_size, element, dense_matrix, transformed}`, fn `transform_rows` (applies `Uᵀ` to one mixed-radix digit of the rows via `TransformMatrix::dot_column`; `O(N'·N·n)` dense, `O(N'·N·terms per column)` sparse).
 - `factor_mel!([ids], |[brakets]| body)`, `factor_diag_mel!([ids], |[labels]| body)` (macros) — typed one-term operators; casts are built before `body`, so argument names may equal handle names.
@@ -79,6 +79,11 @@ Operators: basis-independent sums of terms, assembled into `faer::Mat<f64>`.
 Factors replaced by one factor made of a basis of them (RM-12).
 - `FactorSpace::subspace(ids: impl IntoIterator<Item = AnyFactorId>) -> FactorSpace` — some factors in the given order, same keys; panics on empty, repeated or unknown ids.
 - `FactorSpace::replaced(&Basis<K>, labels: Vec<L>) -> (FactorSpace, FactorId<L>)` — the factors of the basis (any kind) become one nested factor at the position of the first of them; the others keep order and keys, but their positions can change. Panics on a wrong label count, an empty basis, or factors not in the space.
+
+### `src/expanded_part.rs` (crate-private)
+Parts across nested factors and others (non-separable operators).
+- `ExpandedPart { space, operator, bases }` — space of the inner factors and the ordinary ones; `new(outer, acting, operator)`, `matrix(rows, cols) -> ExpandedMatrix`: the distinct states in use as combinations of product states of `space`, then `FactorOperator::matrix_between` (recursive for deeper nesting). Holds a dense matrix between all product states in use.
+- `ExpandedMatrix::element(i, j)` — element between the bra `i` and ket `j` of `rows`, `cols`.
 
 ### `src/combined_basis.rs`
 Bases of combinations of the states of another basis (RM-12).
