@@ -39,7 +39,7 @@ definitions), `cc_calculations` (`potential_scalings.rs` uses the PEC/PES scalin
 ### `src/atom.rs` — atoms on `FactorSpace`, their eigenstates
 - `AtomRecipe { name, s, i }` — equal recipes mean identical atoms
   (`DiatomRecipe::is_homonuclear`); `TwiceSpin` = `SpinPair<HalfU32, HalfU32>`.
-- `AtomStructure` (trait) — `push(space, recipe)`, `projection(ProductLabels)`, coefficient-free
+- `AtomStructure` (trait) — `push(space, recipe)`, `projection(ProductState)`, coefficient-free
   `FactorOperator`s `hifi` (`s·i`), `zeeman_e` (`−s_z`), `zeeman_n` (`−i_z`).
 - `UncoupledAtom { s, i }`, `CoupledAtom { f }` implement it.
 - `atom_eigenstates(recipe, AtomFactors { hifi, zeeman_e, zeeman_n }) -> Vec<AtomEigenstate { state: ParticleState, energy,

@@ -1,4 +1,4 @@
-<!-- synced: 1cdeb89 -->
+<!-- synced: 3405a77 -->
 # hilbert_space
 
 Foundation for writing Hamiltonian matrix elements on product spaces. A `FactorSpace` is an
@@ -26,9 +26,7 @@ Type-erased label storage and product-state enumeration under `FactorSpace`.
 - `DynSubspaceElement` (trait) — blanket impl for `Clone + Debug + Send + Sync + 'static`; any such type can be a label.
 - `SubspaceElement` (struct) — boxed `dyn DynSubspaceElement`; `Deref`s to the box for `downcast_ref`; `Debug` forwards to the label.
 - `SubspaceBasis` (struct) — labels of one factor; crate-private `new(labels)` (panics "0 size basis is not allowed" on empty), `elements`, `size`.
-- `BasisElementIndices` (struct) — per-factor indices of one product state (`Deref<[usize]>`); crate-private `new`.
-- `for_each_element(subspaces, f)` (crate-private fn) — calls `f(indices, SpaceElement)` for every product state in enumeration order; used by `FactorSpace::select`.
-- `SpaceElement<'a>` (crate-private struct) — states of one product state; `state(index)`.
+- `BasisElementIndices` (crate-private struct) — per-factor indices of one product state (`Deref<[usize]>`); `new`; `BasisElementIter` enumerates them (first subspace fastest).
 - `BasisElementIter` (private struct) — mixed-radix enumeration.
 
 ### `src/operator.rs`
@@ -38,15 +36,15 @@ Type-erased label storage and product-state enumeration under `FactorSpace`.
 
 ### `src/factor_space.rs`
 - `FactorKey` (crate-private) — unique per pushed factor and per transform (global counter, `next()`); const `UNKNOWN_FACTOR` is the panic message for a key that is not in the space.
-- `FactorId<T>` (struct, `Copy`) — typed factor handle (index + key); `index()` (position in the creating space), `erase() -> AnyFactorId`, `cast(&SubspaceElement) -> T` (clone), `cast_ref -> &T`; crate-private `key`.
+- `FactorId<T>` (struct, `Copy`) — typed factor handle (index + key); `erase() -> AnyFactorId`, `cast(&SubspaceElement) -> T` (clone), `cast_ref -> &T`; crate-private `key`.
 - `AnyFactorId` (struct, `Copy`) — untyped handle (index + key) for lists of mixed factors.
-- `ProductLabels<'a>` — labels of one product state given to `select`'s filter/key; `Index<FactorId<T>>` checks the key.
+- `ProductState<'a>` (`Copy`) — one product state, the only way to read labels: `x[id]`, `index_of(id)` (index among the factor's labels), `indices()` (all factors, in the order of the space), `swapped(pairs of AnyFactorId)` (indices with factors exchanged), `space()`; positions are looked up by key, so right in derived spaces. Given by `select`, `Basis::{element, elements, terms}`, `symmetrised`, `InnerState::product_state`.
 - `FactorSpace` (not `Clone`, shared via `Arc`) — ordered factors with their keys; `push_factor(labels)`, `push_basis(&Basis<K>) -> FactorId<InnerState>` (basis states as one factor).
-- `FactorSpace::{label, factor_labels}` — typed labels, check the key; `select(filter, key) -> Basis<K>`, `select_unblocked(filter) -> Basis<()>`.
+- `FactorSpace::factor_labels(id)` — typed labels of a factor, checks the key; `select(filter, key) -> Basis<K>`, `select_unblocked(filter) -> Basis<()>`.
 - `FactorSpace::position(id)` — position of a factor in this space, found by key; crate-private `position_of(AnyFactorId)`, `nested_basis(position)`, `place(index, key) -> Option<FactorPlace>` (`At(position)` or `Inside(position of the nested factor)`, any depth). An id inside a nested factor panics "factor id of a factor inside a nested factor, ..." where a label or position is read.
-- `InnerState` — label of a basis factor: `Arc<FactorSpace>` + `Arc<BasisElementIndices>` (cheap clone for `factor_mel!`); `space`, `indices`, `Index<FactorId<T>>` (inner labels, checks the inner key, so `p[pair][s]`), `PartialEq` (same space by pointer, same indices), `Debug` (inner labels only).
+- `InnerState` — label of a basis factor: `Arc<FactorSpace>` + `Arc<BasisElementIndices>` (cheap clone for `factor_mel!`); `space`, `product_state`, `Index<FactorId<T>>` (inner labels, checks the inner key, so `p[pair][s]`), `PartialEq` (same space by pointer, same indices), `Debug` (inner labels only).
 - `Block<K>` — `key`, `offset`, `range` (state indices in the basis), `len`, `is_empty` (never empty in a `Basis`).
-- `Basis<K>` — states of one space in blocks, either product states (from `select`) or combinations of them (from `combined`, `symmetrised`, `eigenstates`); `space`, `blocks`, `len`, `is_empty`, `terms(index)` (product states with coefficients, any basis); only for product states (panic otherwise): `elements` (slice in basis order), `element(index)`, `Index<(usize, FactorId<T>)>`, `push_basis`.
+- `Basis<K>` — states of one space in blocks, either product states (from `select`) or combinations of them (from `combined`, `symmetrised`, `eigenstates`); `space`, `blocks`, `len`, `is_empty`, `terms(index)` (product states with coefficients, any basis); only for product states (panic otherwise): `elements` (iterator of `ProductState` in basis order), `element(index)`, `push_basis`.
 - crate-private: `Combination = Vec<(usize, f64)>`, `Basis::{of_combinations, parts, in_product_states, with_combinations, retain}`, `into_blocks(BTreeMap)`.
 
 ### `src/factor_operator.rs`
@@ -113,8 +111,8 @@ Eigenstates of an operator in the blocks of a basis (RM-12).
 - A `FactorId<T>` and every operator term carry the keys of their factors: valid in the creating
   space and in spaces derived from it that still have the factor; any other use panics. Operators (not
   labels) are also valid if the factor is inside a nested factor.
-- Positions of factors can change in derived spaces: `element[id.index()]` is only right in the
-  creating space, use `element[space.position(id)]` (or typed labels) elsewhere.
+- Positions of factors can change in derived spaces: read states with handles (`x[id]`, `x.index_of(id)`), and raw
+  `x.indices()` only with `space.position(id)`.
 - Write large operators as sums of tensor products of single-factor parts (e.g. dipole–dipole): a
   transform makes a part dense on all its factors, which is too large for multi-factor parts.
 - faer is the only backend; a backend-agnostic matrix type is RM-3.

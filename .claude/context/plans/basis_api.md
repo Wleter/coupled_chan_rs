@@ -72,9 +72,9 @@ Each compiles and is reviewed on its own.
      `benches/nested_factor.rs`, `n · l` as one part with dressed `n`, median against the old transform: 0.23 / 0.81 ms
      (`n_max` 2), 3.2 / 74 ms (4), 25 ms / 1.26 s (6, 455 states). Separable: not slower. So neither processing in chunks
      nor calculating `UᵀAU` in advance is needed for now.
-4. [ ] One way to read labels (now `ProductLabels`, `space.label`, `basis[(i, id)]`, `element[id.index()]`, which is
-   silently wrong in a space with shifted factors, `element[space.position(id)]`). Before the port, because `replaced`
-   shifts factors in the callers' spaces.
+4. [x] One way to read labels: `ProductState` (`x[id]`, `x.index_of(id)`), in place of `ProductLabels`, `space.label`,
+   `basis[(i, id)]` and `element[id.index()]`. The last one was silently wrong in a space with shifted factors, so the
+   positions in handles are private now. `InnerState` reads its labels through it until subtask 5.
 5. [ ] Callers ported (atom, rotor, rotor pair, `spin_algebra::coupling`), old transforms and `InnerState` removed. Matrices and
    channel signs compared with `59e375a`.
 
