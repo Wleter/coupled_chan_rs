@@ -1,4 +1,4 @@
-<!-- synced: 4f3ae90 -->
+<!-- synced: a19436d -->
 # hilbert_space
 
 Foundation for writing Hamiltonian matrix elements on product spaces. A `FactorSpace` is an
@@ -6,7 +6,8 @@ ordered list of factors with labels of arbitrary types (`push_factor` returns a 
 `FactorId<T>`); a `Basis<K>` selects product states and partitions them into blocks by a key.
 `FactorOperator`s are basis-independent sums of terms whose parts act on a few factors
 (`factor_mel!`, `factor_diag_mel!`), assembled into `faer::Mat<f64>` in a basis; factors and
-whole bases can be transformed (`FactorTransform`, `Basis::combined`; being unified, RM-12). Labels are stored
+whole bases can be transformed (`FactorTransform`, `Basis::combined`), and several factors replaced by a basis of them
+(`FactorSpace::replaced`); being unified, RM-12. Labels are stored
 type-erased and downcast through their handles. faer-only.
 
 **Depends on (internal):** `cc_matrix_utils[faer]` (`faer::diagonalize`); dev: `cc_math_utils`
@@ -36,12 +37,13 @@ Type-erased label storage and product-state enumeration under `FactorSpace`.
 - `cast_variant!` (macro) — downcast helper panicking with the type name.
 
 ### `src/factor_space.rs`
-- `FactorKey` (crate-private) — unique per pushed factor and per transform (global counter, `next()`); `check_factor(keys, index, key)` panics "factor id of another factor space or of a replaced factor".
-- `FactorId<T>` (struct, `Copy`) — typed factor handle (index + key); `index()`, `erase() -> AnyFactorId`, `cast(&SubspaceElement) -> T` (clone), `cast_ref -> &T`; crate-private `key`.
+- `FactorKey` (crate-private) — unique per pushed factor and per transform (global counter, `next()`); const `UNKNOWN_FACTOR` is the panic message for a key that is not in the space.
+- `FactorId<T>` (struct, `Copy`) — typed factor handle (index + key); `index()` (position in the creating space), `erase() -> AnyFactorId`, `cast(&SubspaceElement) -> T` (clone), `cast_ref -> &T`; crate-private `key`.
 - `AnyFactorId` (struct, `Copy`) — untyped handle (index + key) for lists of mixed factors.
 - `ProductLabels<'a>` — labels of one product state given to `select`'s filter/key; `Index<FactorId<T>>` checks the key.
 - `FactorSpace` (not `Clone`, shared via `Arc`) — ordered factors with their keys; `push_factor(labels)`, `push_basis(&Basis<K>) -> FactorId<InnerState>` (basis states as one factor).
 - `FactorSpace::{label, factor_labels}` — typed labels, check the key; `select(filter, key) -> Basis<K>`, `select_unblocked(filter) -> Basis<()>`.
+- `FactorSpace::position(id)` — position of a factor in this space, found by key; crate-private `position_of(AnyFactorId)`, `nested_basis(position)`, `place(index, key) -> Option<FactorPlace>` (`At(position)` or `Inside(position of the nested factor)`, any depth). An id inside a nested factor panics "factor id of a factor inside a nested factor, ..." where a label or position is read.
 - `InnerState` — label of a basis factor: `Arc<FactorSpace>` + `Arc<BasisElementIndices>` (cheap clone for `factor_mel!`); `space`, `indices`, `Index<FactorId<T>>` (inner labels, checks the inner key, so `p[pair][s]`), `PartialEq` (same space by pointer, same indices), `Debug` (inner labels only).
 - `Block<K>` — `key`, `offset`, `range` (state indices in the basis), `len`, `is_empty` (never empty in a `Basis`).
 - `Basis<K>` — states of one space in blocks, either product states (from `select`) or combinations of them (from `combined`, `symmetrised`, `eigenstates`); `space`, `blocks`, `len`, `is_empty`, `terms(index)` (product states with coefficients, any basis); only for product states (panic otherwise): `elements` (slice in basis order), `element(index)`, `Index<(usize, FactorId<T>)>`, `push_basis`.
@@ -51,16 +53,18 @@ Type-erased label storage and product-state enumeration under `FactorSpace`.
 Operators: basis-independent sums of terms, assembled into `faer::Mat<f64>`.
 - `FactorOperator` — sum of private `Term { coef, parts }`; parts act on disjoint factors and are multiplied.
 - private `Part { acting, keys, diagonal, mel }` — `PartMel::Symbolic` (closure on brakets) or `PartMel::Dense` (matrix on the product states of the acting factors, first fastest).
-- `zero`, `from_mel([AnyFactorId; N], f)`, `from_diag_mel(..)` — one-term one-part constructors; panic on empty or repeated factor positions (keys are checked at assembly).
+- `zero`, `from_mel([AnyFactorId; N], f)`, `from_diag_mel(..)` — one-term one-part constructors; panic on empty or repeated factors (their being in the space is checked at assembly).
+- `from_matrix(id, matrix)` — a matrix on one factor (also a nested one); panics if not square, its size is checked at assembly.
 - `lifted(outer_space, FactorId<InnerState>)` — operator on the inner space → one dense part on the basis factor (matrix in the inner basis, read back from the factor's labels); cross terms between basis factors via `tensor` of lifted operators.
 - `tensor(&other)` — pairwise products of terms; panics "tensor product of operators acting on a common factor".
 - `transformed(old_space, &FactorTransform)` — parts on the transformed factor become `Dense(Tᵀ A T)` (`T = U` on that factor, identity on the part's others) under the transform's new key; other parts unchanged (needs orthonormal `U`). Multi-factor parts check the transform's dense limit.
 - `assemble(&Basis<K>)` (full), `assemble_blocks(&Basis<K>)` (diagonal blocks only), `assemble_between(&Basis<K>, &Basis<L>)` (rectangular, spaces with equal factor keys); for combinations `Uᵀ O V`, assembling only the product states in use (private `matrix_between`, `States`, `UsedElements`), cost linear in the terms.
+- private `placed(space)` (operator and `Term`) — called once by every assembling method: positions in `space`, and the parts of a term inside one nested factor merged into one dense part `Uᵀ(A⊗B)U`, by assembling their product in the nested basis (recursive). Panics for a part across a nested factor and others (RM-12, 3b), and for a term on a nested factor and a factor inside it. Without nested factors the parts and their order are unchanged.
 - `factor_matrix(space, factor)` — matrix on one factor alone (all parts must act only on it).
 - `Add`, `AddAssign` (concatenate terms), `Mul<f64>` both ways (scale coefficients).
 - private `add_elements` — per term, groups ket states by `spectator_keys` excluding the factors of non-diagonal parts, evaluates each bra only within its group, value `coef × Π part` (stops at 0).
 - private fn `spectator_keys(subspaces, elements, action_indices)` — mixed-radix key of the non-acting factors.
-- private `Part::{check, element, dense_matrix, transformed}`, fn `transform_rows` (applies `Uᵀ` to one mixed-radix digit of the rows via `TransformMatrix::dot_column`; `O(N'·N·n)` dense, `O(N'·N·terms per column)` sparse).
+- private `Part::{on_factor, check_size, element, dense_matrix, transformed}`, fn `transform_rows` (applies `Uᵀ` to one mixed-radix digit of the rows via `TransformMatrix::dot_column`; `O(N'·N·n)` dense, `O(N'·N·terms per column)` sparse).
 - `factor_mel!([ids], |[brakets]| body)`, `factor_diag_mel!([ids], |[labels]| body)` (macros) — typed one-term operators; casts are built before `body`, so argument names may equal handle names.
 
 ### `src/factor_transform.rs`
@@ -70,6 +74,11 @@ Operators: basis-independent sums of terms, assembled into `faer::Mat<f64>`.
 - `FactorTransform::eigen(space, id, operator, block, label)` — eigenvectors per block, ascending rank, largest component positive; `label` returning `None` truncates.
 - crate-private enum `TransformMatrix { Dense(Mat), Sparse { rows, columns: Vec<Vec<(usize, f64)>> } }` — `nrows`, `ncols`, `dot_column(k, f) = Σ_i U[i,k] f(i)` (sparse visits only the terms).
 - `FactorSpace::transformed(&transform) -> (FactorSpace, FactorId<L>)` — factor replaced under the transform's key, others keep theirs.
+
+### `src/nested_factor.rs`
+Factors replaced by one factor made of a basis of them (RM-12).
+- `FactorSpace::subspace(ids: impl IntoIterator<Item = AnyFactorId>) -> FactorSpace` — some factors in the given order, same keys; panics on empty, repeated or unknown ids.
+- `FactorSpace::replaced(&Basis<K>, labels: Vec<L>) -> (FactorSpace, FactorId<L>)` — the factors of the basis (any kind) become one nested factor at the position of the first of them; the others keep order and keys, but their positions can change. Panics on a wrong label count, an empty basis, or factors not in the space.
 
 ### `src/combined_basis.rs`
 Bases of combinations of the states of another basis (RM-12).
@@ -97,7 +106,10 @@ Eigenstates of an operator in the blocks of a basis (RM-12).
 - **Matrix convention:** entry `(i, j)` = `⟨i|O|j⟩` (bra = row, ket = column). Hermiticity is not
   enforced.
 - A `FactorId<T>` and every operator term carry the keys of their factors: valid in the creating
-  space and in spaces derived by transforming other factors; any other use panics.
+  space and in spaces derived from it that still have the factor; any other use panics. Operators (not
+  labels) are also valid if the factor is inside a nested factor.
+- Positions of factors can change in derived spaces: `element[id.index()]` is only right in the
+  creating space, use `element[space.position(id)]` (or typed labels) elsewhere.
 - Write large operators as sums of tensor products of single-factor parts (e.g. dipole–dipole): a
   transform makes a part dense on all its factors, which is too large for multi-factor parts.
 - faer is the only backend; a backend-agnostic matrix type is RM-3.

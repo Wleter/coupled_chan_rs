@@ -1,7 +1,7 @@
 # RM-12: one basis type, transforms as nested bases
 
-Status: in progress, code branch `simplifying`, context branch `simplifying_context`. The API of subtask 3 is a design, not
-prototyped yet.
+Status: in progress, code branch `simplifying`, context branch `simplifying_context`. Non-separable operators (3b) are
+a design, not prototyped yet.
 
 ## Goal
 
@@ -65,13 +65,16 @@ Each compiles and is reviewed on its own.
 
 1. [x] One `Basis`: `combined`, `symmetrised`; callers ported (`cc_system`, `atomic_systems`, `cc_problems`). States of a
    combined basis have no labels of their own: they are identified by block key and order.
-2. [x] `eigenstates`, `truncated` (not used by the callers yet: subtask 4).
-3. [ ] (proposed split: 3a operators inside a nested factor, 3b non-separable ones with a benchmark) `subspace`, `replaced`,
-   `from_matrix` and the assembly, next to the old transforms; tests: equal matrices of both. The
-   risky part.
-4. [ ] Callers ported (atom, rotor, rotor pair, `spin_algebra::coupling`), old transforms and `InnerState` removed. Matrices and
+2. [x] `eigenstates`, `truncated` (not used by the callers yet: subtask 5).
+3. [ ] `subspace`, `replaced`, `from_matrix` and the assembly, next to the old transforms; tests: equal matrices of both.
+   - [x] 3a: operators inside a nested factor (nesting in nesting included). The nested factor takes the position of the first
+     replaced factor. Positions of the others can change, so factors are looked up by key (`FactorSpace::position`).
+   - [ ] 3b: parts acting inside and outside of a nested factor, or in two nested factors (panic for now), with a benchmark.
+4. [ ] One way to read labels (now `ProductLabels`, `space.label`, `basis[(i, id)]`, `element[id.index()]`, which is
+   silently wrong in a space with shifted factors, `element[space.position(id)]`). Before the port, because `replaced`
+   shifts factors in the callers' spaces.
+5. [ ] Callers ported (atom, rotor, rotor pair, `spin_algebra::coupling`), old transforms and `InnerState` removed. Matrices and
    channel signs compared with `59e375a`.
-5. [ ] One way to read labels (now `ProductLabels`, `space.label`, `basis[(i, id)]`, `element[id.index()]`).
 
 ## Follow-ups, separate plans once taken up
 
