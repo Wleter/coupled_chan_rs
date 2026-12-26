@@ -1,4 +1,4 @@
-<!-- synced: 568bda8 -->
+<!-- synced: f2c535c -->
 # atomic_systems
 
 Physics building blocks for concrete systems: serde/schema *recipes* that push atom, diatom and
@@ -8,7 +8,7 @@ spin-spin, PES projectors), and serde-configurable interaction curves (`Interact
 spin-resolved PEC/PES and scalings. Inputs are in physical units (`unit_systems::Scalar`) and
 converted to atomic units.
 
-**Depends on (internal):** `cc_system` (`Parameters` derive on `AtomParams`), `coupled_chan` (interactions, `DynInteraction`),
+**Depends on (internal):** `cc_system` (`Parameters` derive on `AtomParams`, channel names), `coupled_chan` (interactions, `DynInteraction`),
 `hilbert_space` (`FactorSpace`, `factor_mel!`, `Braket`), `spin_algebra` (spins, Wigner
 symbols, reduced matrix elements), `unit_systems` (`Scalar`, converter, `CODATA_2022`);
 dev: `cc_math_utils` · **Used by:** `cc_problems` (problem
@@ -31,6 +31,10 @@ definitions), `cc_calculations` (`potential_scalings.rs` uses the PEC/PES scalin
   `LMaxProjections`), `magnitudes()`.
 - `OrbitalParity` (serde enum, `PartialEq`) — `All`/`Even`/`Odd`, `allows(l)`; used by problem
   inputs.
+
+### `src/particle.rs` — names of single-particle states
+- `ParticleEigenstate { energy, projection, labels }`; `numbered_states(all eigenstates) -> Vec<cc_system::ParticleState>` —
+  levels from 0 by energy (`coupled_chan::asymptotic::level_numbers`), ties by projection, then labels.
 
 ### `src/atom.rs` — atoms on `FactorSpace` (no `cc_system` use)
 - `AtomRecipe { name, s, i }` — equal recipes mean identical atoms
@@ -68,7 +72,8 @@ definitions), `cc_calculations` (`potential_scalings.rs` uses the PEC/PES scalin
   `rot_energy` (`n²`), `rot_energy_distortion` (`−n⁴`), `stark_effect` (`−cos θ`, field along
   `z`), `axis(q)` (`C^(1)_q(r̂)`); `dressing(space, hamiltonian, n_tilde_max) -> FactorTransform<DressedRotation>` —
   `FactorTransform::eigen` per `m_n`, label `ñ = |m_n| + rank`, keeps `ñ ≤ n_tilde_max`, order
-  `m_n` then `ñ`; the caller passes the coefficient-full rotor Hamiltonian.
+  `m_n` then `ñ`; the caller passes the coefficient-full rotor Hamiltonian; `dressed_energies(space, hamiltonian)` —
+  all states `ñ ≤ n_max` with energies (shares the private `eigenstates`).
 - `DressedRotation { n_tilde, m }` — dressed label; not an angular momentum.
 - `Rotor { spins, rot }` — `push(space, recipe, n_max)`, `projection`, `spin_e_rot`,
   `spin_n_rot(atom)`, `aniso_hifi(atom)` (uncoupled `n`).
@@ -88,6 +93,9 @@ definitions), `cc_calculations` (`potential_scalings.rs` uses the PEC/PES scalin
   `symmetrised_states(&basis)` (only the allowed sign; swap `a`/`b` factor indices, phase
   `(−1)^l`; panics for distinguishable rotors or a basis of another space); private
   `exchange_partner`.
+- `DressedRotorRotor::channel_states(&symmetrised basis) -> cc_system::ChannelStates` — names `[l, m_l, n_a, m_a, …, n_b, m_b, …]`
+  (`n` = `ñ`; then `m_s`, `m_i_a`, `m_i_b` of nonzero spins, suffix `_a`/`_b`), levels over all `ñ ≤ n_max` and spin
+  projections; `U` is diagonal `±1`: positive coefficient of the product with the labels in the order of the name.
 - Operators are built in the undressed space and assembled only after `operator` (undressed
   rotation factors have `(n_max + 1)²` states).
 
