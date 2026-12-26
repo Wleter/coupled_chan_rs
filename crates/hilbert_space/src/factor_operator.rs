@@ -22,6 +22,7 @@ use std::ops::{
     Add,
     AddAssign,
     Mul,
+    Range,
 };
 use std::sync::Arc;
 
@@ -33,6 +34,7 @@ use faer::{
 use crate::factor_space::{
     AnyFactorId,
     Basis,
+    Combination,
     FactorId,
     FactorKey,
     FactorSpace,
@@ -44,10 +46,6 @@ use crate::factor_transform::{
     TransformMatrix,
 };
 use crate::operator::Braket;
-use crate::product_transform::{
-    TransformedBasis,
-    TransformedState,
-};
 use crate::space::{
     BasisElementIndices,
     SubspaceBasis,
@@ -290,15 +288,11 @@ impl FactorOperator {
     ///
     /// # Panics
     ///
-    /// Panics if a term acts on a factor that is not in the basis's space (another space, or a
-    /// factor replaced by a transform).
+    /// Panics if a term acts on a factor that is not in the basis's space.
     pub fn assemble<K>(&self, basis: &Basis<K>) -> Mat<f64> {
-        let elements: Vec<&BasisElementIndices> = basis.elements().collect();
+        let states = States::of(basis, 0..basis.len());
 
-        let mut matrix = Mat::zeros(elements.len(), elements.len());
-        self.add_elements(basis.space(), &elements, &elements, &mut matrix);
-
-        matrix
+        self.matrix_between(basis.space(), states, states)
     }
 
     /// Returns the diagonal blocks of the matrix of the operator in `basis`, one per block of the
@@ -311,16 +305,11 @@ impl FactorOperator {
     ///
     /// Panics if a term acts on a factor that is not in the basis's space.
     pub fn assemble_blocks<K>(&self, basis: &Basis<K>) -> Vec<Mat<f64>> {
-        basis
-            .blocks()
-            .iter()
+        (basis.blocks().iter())
             .map(|block| {
-                let elements: Vec<&BasisElementIndices> = block.elements().iter().collect();
+                let states = States::of(basis, block.range());
 
-                let mut matrix = Mat::zeros(elements.len(), elements.len());
-                self.add_elements(basis.space(), &elements, &elements, &mut matrix);
-
-                matrix
+                self.matrix_between(basis.space(), states, states)
             })
             .collect()
     }
@@ -337,99 +326,34 @@ impl FactorOperator {
             bra.space().keys() == ket.space().keys(),
             "bra and ket bases of different factor spaces"
         );
-        let rows: Vec<&BasisElementIndices> = bra.elements().collect();
-        let cols: Vec<&BasisElementIndices> = ket.elements().collect();
 
-        let mut matrix = Mat::zeros(rows.len(), cols.len());
-        self.add_elements(bra.space(), &rows, &cols, &mut matrix);
+        self.matrix_between(bra.space(), States::of(bra, 0..bra.len()), States::of(ket, 0..ket.len()))
+    }
+
+    /// Returns the matrix of the operator between the states `rows` (bra) and `cols` (ket) of
+    /// `space`.
+    ///
+    /// The operator is assembled between the product states in use. Combinations `U`, `V` of them
+    /// are then applied in two steps, `O V` and `Uᵀ (O V)`, linear in the number of their terms;
+    /// product states need no such step.
+    fn matrix_between(&self, space: &FactorSpace, rows: States, cols: States) -> Mat<f64> {
+        let (rows, cols) = (rows.used(), cols.used());
+
+        let mut matrix = Mat::zeros(rows.elements.len(), cols.elements.len());
+        self.add_elements(space, &rows.elements, &cols.elements, &mut matrix);
+
+        if let Some(terms) = &cols.terms {
+            matrix = Mat::from_fn(matrix.nrows(), terms.len(), |a, j| {
+                terms[j].iter().map(|&(b, c)| c * matrix[(a, b)]).sum()
+            });
+        }
+        if let Some(terms) = &rows.terms {
+            matrix = Mat::from_fn(terms.len(), matrix.ncols(), |i, j| {
+                terms[i].iter().map(|&(a, c)| c * matrix[(a, j)]).sum()
+            });
+        }
 
         matrix
-    }
-
-    /// Returns the matrix of the operator in the transformed basis `basis`, `Uᵀ O U` with `O` in
-    /// the underlying states, including elements between different blocks.
-    ///
-    /// # Panics
-    ///
-    /// Panics if a term acts on a factor that is not in the basis's space.
-    pub fn assemble_transformed<K, L>(&self, basis: &TransformedBasis<K, L>) -> Mat<f64> {
-        let states: Vec<&TransformedState<L>> = basis.states().collect();
-
-        self.combined_elements(basis.space(), (basis.elements(), &states), (basis.elements(), &states))
-    }
-
-    /// Returns the matrix of the operator with rows in the transformed basis `bra` and columns in
-    /// the transformed basis `ket`, `Uᵀ O V`, two bases of the same factor space.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the bases belong to spaces with different factors, or a term acts on a factor
-    /// that is not in their space.
-    pub fn assemble_transformed_between<K, L, K2, L2>(
-        &self,
-        bra: &TransformedBasis<K, L>,
-        ket: &TransformedBasis<K2, L2>,
-    ) -> Mat<f64> {
-        assert!(
-            bra.space().keys() == ket.space().keys(),
-            "bra and ket bases of different factor spaces"
-        );
-        let rows: Vec<&TransformedState<L>> = bra.states().collect();
-        let cols: Vec<&TransformedState<L2>> = ket.states().collect();
-
-        self.combined_elements(bra.space(), (bra.elements(), &rows), (ket.elements(), &cols))
-    }
-
-    /// Returns the diagonal blocks of the matrix of the operator in the transformed basis
-    /// `basis`, one per block in the same order.
-    ///
-    /// Only the underlying states of one block at a time are assembled, and elements between
-    /// different blocks are not computed; use it for operators that conserve the block key.
-    ///
-    /// # Panics
-    ///
-    /// Panics if a term acts on a factor that is not in the basis's space.
-    pub fn assemble_transformed_blocks<K, L>(&self, basis: &TransformedBasis<K, L>) -> Vec<Mat<f64>> {
-        basis
-            .blocks()
-            .iter()
-            .map(|block| {
-                let states: Vec<&TransformedState<L>> = block.states().iter().collect();
-
-                self.combined_elements(basis.space(), (basis.elements(), &states), (basis.elements(), &states))
-            })
-            .collect()
-    }
-
-    /// Returns `Uᵀ O V` between the new states `rows` and `cols` of `space`, each given with the
-    /// underlying states its terms index: `O` is assembled between the underlying states the rows
-    /// and the columns refer to, then transformed in two steps (`O V`, then `Uᵀ (O V)`), linear in
-    /// the number of terms.
-    fn combined_elements<L, L2>(
-        &self,
-        space: &FactorSpace,
-        (row_underlying, rows): (&[BasisElementIndices], &[&TransformedState<L>]),
-        (col_underlying, cols): (&[BasisElementIndices], &[&TransformedState<L2>]),
-    ) -> Mat<f64> {
-        let UsedElements {
-            elements: row_elements,
-            terms: row_terms,
-        } = used_elements(row_underlying, rows);
-        let UsedElements {
-            elements: col_elements,
-            terms: col_terms,
-        } = used_elements(col_underlying, cols);
-
-        let mut matrix = Mat::zeros(row_elements.len(), col_elements.len());
-        self.add_elements(space, &row_elements, &col_elements, &mut matrix);
-
-        let half: Mat<f64> = Mat::from_fn(row_elements.len(), cols.len(), |a, j| {
-            col_terms[j].iter().map(|&(b, c)| c * matrix[(a, b)]).sum()
-        });
-
-        Mat::from_fn(rows.len(), cols.len(), |i, j| {
-            row_terms[i].iter().map(|&(a, c)| c * half[(a, j)]).sum()
-        })
     }
 
     /// Returns the matrix of the operator on the states of factor `factor` of `space` alone, in
@@ -678,28 +602,64 @@ fn spectator_keys<'e>(
         .collect()
 }
 
-/// Underlying states used by a list of transformed states, see [`used_elements`].
-struct UsedElements<'u> {
-    /// The used underlying states, in index order.
-    elements: Vec<&'u BasisElementIndices>,
-    /// The terms of every transformed state, with indices into `elements`.
-    terms: Vec<Vec<(usize, f64)>>,
+/// Some consecutive states of a [`Basis`].
+#[derive(Clone, Copy)]
+enum States<'a> {
+    Product(&'a [BasisElementIndices]),
+    /// Combinations of the product states `elements`, given by their terms.
+    Combined {
+        elements: &'a [BasisElementIndices],
+        terms: &'a [Combination],
+    },
 }
 
-/// Returns the states of `underlying` that the terms of `states` refer to, and the terms
-/// reindexed into them.
-fn used_elements<'u, L>(underlying: &'u [BasisElementIndices], states: &[&TransformedState<L>]) -> UsedElements<'u> {
-    let mut used: Vec<usize> = states.iter().flat_map(|s| s.terms.iter().map(|&(i, _)| i)).collect();
-    used.sort_unstable();
-    used.dedup();
+/// Product states that some [`States`] are made of.
+struct UsedElements<'a> {
+    elements: Vec<&'a BasisElementIndices>,
+    /// The terms of every state, with indices into `elements`; `None` if the states are the
+    /// `elements` themselves.
+    terms: Option<Vec<Combination>>,
+}
 
-    let position: HashMap<usize, usize> = used.iter().enumerate().map(|(p, &i)| (i, p)).collect();
-    let terms: Vec<Vec<(usize, f64)>> = (states.iter())
-        .map(|s| s.terms.iter().map(|&(i, c)| (position[&i], c)).collect())
-        .collect();
-    let elements: Vec<&BasisElementIndices> = used.iter().map(|&i| &underlying[i]).collect();
+impl<'a> States<'a> {
+    /// Returns the states of `basis` with the indices `range`.
+    fn of<K>(basis: &'a Basis<K>, range: Range<usize>) -> Self {
+        match basis.parts() {
+            (elements, None) => Self::Product(&elements[range]),
+            (elements, Some(terms)) => Self::Combined {
+                elements,
+                terms: &terms[range],
+            },
+        }
+    }
 
-    UsedElements { elements, terms }
+    /// Returns the product states that the terms refer to, in the order of the basis, and the
+    /// terms reindexed into them.
+    fn used(self) -> UsedElements<'a> {
+        let (elements, terms) = match self {
+            Self::Product(elements) => {
+                return UsedElements {
+                    elements: elements.iter().collect(),
+                    terms: None,
+                };
+            }
+            Self::Combined { elements, terms } => (elements, terms),
+        };
+
+        let mut used: Vec<usize> = terms.iter().flatten().map(|&(i, _)| i).collect();
+        used.sort_unstable();
+        used.dedup();
+
+        let position: HashMap<usize, usize> = used.iter().enumerate().map(|(p, &i)| (i, p)).collect();
+        let terms = (terms.iter())
+            .map(|terms| terms.iter().map(|&(i, c)| (position[&i], c)).collect())
+            .collect();
+
+        UsedElements {
+            elements: used.iter().map(|&i| &elements[i]).collect(),
+            terms: Some(terms),
+        }
+    }
 }
 
 /// Converts the brakets of a term back to the array its element function was created with.
@@ -953,7 +913,7 @@ mod tests {
         for (matrix, block) in blocks.iter().zip(basis.blocks()) {
             assert_eq!(
                 *matrix,
-                coupling_reference(block.elements(), block.elements()),
+                coupling_reference(&basis.elements()[block.range()], &basis.elements()[block.range()]),
                 "key = {}",
                 block.key()
             );

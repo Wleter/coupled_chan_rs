@@ -13,8 +13,10 @@ use hilbert_space::factor_space::{
     FactorSpace,
     InnerState,
 };
-use hilbert_space::factor_transform::FactorTransform;
-use hilbert_space::product_transform::TransformedState;
+use hilbert_space::factor_transform::{
+    FactorTransform,
+    TransformedState,
+};
 
 use crate::ops::clebsch_gordan_coef;
 use crate::{
@@ -301,7 +303,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "transform state 0 with squared norm")]
+    #[should_panic(expected = "state 0 with squared norm")]
     fn test_incomplete_basis() {
         // only m_s = 1/2: the singlet lacks |-1/2, 1/2⟩
         let half = hu32!(1 / 2);

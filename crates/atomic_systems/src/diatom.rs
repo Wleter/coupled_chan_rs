@@ -349,7 +349,8 @@ impl CoupledSIDiatom {
     ///
     /// # Panics
     ///
-    /// Panics if this diatom is not in the space of `basis`.
+    /// Panics if this diatom is not in the space of `basis` or `basis` is not one of product
+    /// states.
     pub fn channel_states(
         &self,
         basis: &Basis<u32>,
@@ -366,7 +367,8 @@ impl CoupledSIDiatom {
         let blocks = (basis.blocks().iter())
             .map(|block| {
                 let l = *block.key();
-                let states: Vec<_> = (block.elements().iter())
+                let elements = &basis.elements()[block.range()];
+                let states: Vec<_> = (elements.iter())
                     .map(|x| {
                         let spin_projection = space.label(x, self.s_tot).m() + space.label(x, self.i_tot).m();
                         (space.label(x, self.l).m, spin_projection)
@@ -406,7 +408,7 @@ impl CoupledSIDiatom {
                     if states[row] != (m_l, spin_projection) {
                         return 0.0;
                     }
-                    let element = &block.elements()[row];
+                    let element = &elements[row];
 
                     norm * spin_overlap(
                         &s_coefs[element[self.s_tot.index()]],

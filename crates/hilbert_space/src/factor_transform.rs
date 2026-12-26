@@ -23,12 +23,11 @@ use crate::factor_space::{
     FactorSpace,
     check_factor,
 };
-use crate::product_transform::TransformedState;
 use crate::space::DynSubspaceElement;
 
-/// Largest deviation of the overlaps of sparse transform states from `δ_kl`: far above rounding
-/// errors of coefficients from closed forms (e.g. Clebsch–Gordan coefficients), far below any
-/// deliberate non-orthogonality.
+/// Largest deviation of the overlaps of new states given by their terms from `δ_kl`: far above
+/// rounding errors of coefficients from closed forms (e.g. Clebsch–Gordan coefficients), far below
+/// any deliberate non-orthogonality.
 const ORTHONORMAL_TOLERANCE: f64 = 1e-12;
 
 /// A transform of one factor of a [`FactorSpace`] to new states with labels of type `L`.
@@ -47,6 +46,22 @@ pub struct FactorTransform<L> {
     matrix: TransformMatrix,
     labels: Vec<L>,
     dense_limit: Option<usize>,
+}
+
+/// A new state of a factor for [`FactorTransform::sparse`]: its label and its expansion in the
+/// old states of the factor.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TransformedState<L> {
+    pub label: L,
+    /// Pairs of the index of an old state and its coefficient.
+    pub terms: Vec<(usize, f64)>,
+}
+
+impl<L> TransformedState<L> {
+    /// Creates the state `Σ c |i⟩` for the pairs `(i, c)` of `terms`, labelled by `label`.
+    pub fn new(label: L, terms: Vec<(usize, f64)>) -> Self {
+        Self { label, terms }
+    }
 }
 
 /// The matrix `U` of a [`FactorTransform`].
@@ -294,7 +309,7 @@ impl FactorSpace {
 
 /// Asserts that the sparse `columns` of a matrix with `rows` rows are orthonormal up to
 /// [`ORTHONORMAL_TOLERANCE`], computing only the overlaps of columns with a common row.
-fn assert_orthonormal(rows: usize, columns: &[Vec<(usize, f64)>]) {
+pub(crate) fn assert_orthonormal(rows: usize, columns: &[Vec<(usize, f64)>]) {
     // the (column, summed coefficient) pairs of every row, in column order
     let mut row_terms: Vec<Vec<(usize, f64)>> = vec![vec![]; rows];
     for (k, column) in columns.iter().enumerate() {
@@ -320,13 +335,13 @@ fn assert_orthonormal(rows: usize, columns: &[Vec<(usize, f64)>]) {
         let norm = overlaps.get(&(k, k)).copied().unwrap_or(0.0);
         assert!(
             (norm - 1.0).abs() <= ORTHONORMAL_TOLERANCE,
-            "transform state {k} with squared norm {norm}"
+            "state {k} with squared norm {norm}"
         );
     }
     for (&(k, l), &overlap) in &overlaps {
         assert!(
             k == l || overlap.abs() <= ORTHONORMAL_TOLERANCE,
-            "transform states {k} and {l} with overlap {overlap}"
+            "states {k} and {l} with overlap {overlap}"
         );
     }
 }
@@ -632,7 +647,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "transform state 0 with squared norm 0.25")]
+    #[should_panic(expected = "state 0 with squared norm 0.25")]
     fn test_sparse_not_normalised() {
         let (space, _, level) = space();
 
@@ -640,7 +655,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "transform states 0 and 1 with overlap 0.6")]
+    #[should_panic(expected = "states 0 and 1 with overlap 0.6")]
     fn test_sparse_not_orthogonal() {
         let (space, _, level) = space();
         let states = vec![

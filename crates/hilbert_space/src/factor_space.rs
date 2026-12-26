@@ -6,13 +6,18 @@
 //! key (e.g. conserved quantum numbers). Its states are ordered by block key and, within a
 //! block, in enumeration order of the product space, with the first factor varying fastest.
 //!
-//! A basis can itself be a factor of another space ([`FactorSpace::push_basis`]), with
-//! [`InnerState`] labels that give the labels of the inner factors.
+//! A basis can also consist of combinations of product states ([`Basis::combined`],
+//! [`Basis::symmetrised`]). A basis of product states can itself be a factor of another space
+//! ([`FactorSpace::push_basis`]), with [`InnerState`] labels that give the labels of the inner
+//! factors.
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::marker::PhantomData;
-use std::ops::Index;
+use std::ops::{
+    Index,
+    Range,
+};
 use std::sync::Arc;
 use std::sync::atomic::{
     AtomicU64,
@@ -201,10 +206,11 @@ impl FactorSpace {
     ///
     /// # Panics
     ///
-    /// Panics if `basis` is empty.
+    /// Panics if `basis` is empty or its states are combinations of product states.
     pub fn push_basis<K>(&mut self, basis: &Basis<K>) -> FactorId<InnerState> {
         let labels = basis
             .elements()
+            .iter()
             .map(|indices| InnerState {
                 space: Arc::clone(basis.space()),
                 indices: Arc::new(indices.clone()),
@@ -304,19 +310,11 @@ impl FactorSpace {
             }
         });
 
-        let mut offset = 0;
-        let blocks = grouped
-            .into_iter()
-            .map(|(key, elements)| {
-                let block = Block { key, offset, elements };
-                offset += block.len();
-
-                block
-            })
-            .collect();
-
+        let (blocks, elements) = into_blocks(grouped);
         Basis {
             space: Arc::clone(self),
+            elements,
+            combinations: None,
             blocks,
         }
     }
@@ -330,12 +328,12 @@ impl FactorSpace {
     }
 }
 
-/// A block of a [`Basis`]: the selected states sharing one key.
+/// A block of a [`Basis`]: the consecutive states sharing one key.
 #[derive(Clone, Debug)]
 pub struct Block<K> {
     key: K,
     offset: usize,
-    elements: Vec<BasisElementIndices>,
+    len: usize,
 }
 
 impl<K> Block<K> {
@@ -349,34 +347,80 @@ impl<K> Block<K> {
         self.offset
     }
 
-    /// Returns the factor indices of the states, in basis order.
-    pub fn elements(&self) -> &[BasisElementIndices] {
-        &self.elements
+    /// Returns the indices of the states of the block in its basis.
+    pub fn range(&self) -> Range<usize> {
+        self.offset..self.offset + self.len
     }
 
     /// Returns the number of states.
     pub fn len(&self) -> usize {
-        self.elements.len()
+        self.len
     }
 
     /// Returns `true` if the block has no states; blocks of a [`Basis`] are never empty.
     pub fn is_empty(&self) -> bool {
-        self.elements.is_empty()
+        self.len == 0
     }
 }
 
-/// A basis of product states selected from a [`FactorSpace`], partitioned into blocks by a key.
+/// Returns the blocks of the states `grouped` by key and the states in the order of the blocks.
+pub(crate) fn into_blocks<K, T>(grouped: BTreeMap<K, Vec<T>>) -> (Vec<Block<K>>, Vec<T>) {
+    let mut states = vec![];
+    let blocks = grouped
+        .into_iter()
+        .map(|(key, group)| {
+            let (offset, len) = (states.len(), group.len());
+            states.extend(group);
+
+            Block { key, offset, len }
+        })
+        .collect();
+
+    (blocks, states)
+}
+
+/// A basis of states of a [`FactorSpace`], partitioned into blocks by a key.
 ///
-/// States are indexed `0..len()` in block order; block `b` holds the indices
-/// `offset..offset + len` of [`Block::offset`] and [`Block::len`].
+/// The states are either product states, selected by [`FactorSpace::select`], or combinations of
+/// product states, created from another basis by [`Basis::combined`] or [`Basis::symmetrised`].
+/// Operators are assembled in both alike. [`Basis::terms`] gives the product states a state
+/// consists of; [`Basis::elements`], [`Basis::element`] and indexing by a [`FactorId`] read the
+/// product states themselves, so they panic for combinations.
+///
+/// States are indexed `0..len()` in block order, the states of a block are those of
+/// [`Block::range`].
 #[derive(Clone, Debug)]
 pub struct Basis<K> {
     space: Arc<FactorSpace>,
+    /// The product states, all states of the basis if there are no `combinations`.
+    elements: Vec<BasisElementIndices>,
+    /// The terms `(index in elements, coefficient)` of every state.
+    combinations: Option<Vec<Combination>>,
     blocks: Vec<Block<K>>,
 }
 
+/// The terms `(index of a state, coefficient)` of a combination of states.
+pub(crate) type Combination = Vec<(usize, f64)>;
+
 impl<K> Basis<K> {
-    /// Returns the factor space the states are selected from.
+    /// Creates the basis of the combinations `grouped` by key of the product states `elements` of
+    /// `space`.
+    pub(crate) fn of_combinations(
+        space: Arc<FactorSpace>,
+        elements: Vec<BasisElementIndices>,
+        grouped: BTreeMap<K, Vec<Combination>>,
+    ) -> Self {
+        let (blocks, combinations) = into_blocks(grouped);
+
+        Self {
+            space,
+            elements,
+            combinations: Some(combinations),
+            blocks,
+        }
+    }
+
+    /// Returns the factor space of the states.
     pub fn space(&self) -> &Arc<FactorSpace> {
         &self.space
     }
@@ -388,29 +432,64 @@ impl<K> Basis<K> {
 
     /// Returns the number of states.
     pub fn len(&self) -> usize {
-        self.blocks.last().map_or(0, |b| b.offset + b.len())
+        self.combinations.as_ref().map_or(self.elements.len(), Vec::len)
     }
 
     /// Returns `true` if the basis has no states.
     pub fn is_empty(&self) -> bool {
-        self.blocks.is_empty()
+        self.len() == 0
     }
 
     /// Returns the factor indices of every state, in basis order.
-    pub fn elements(&self) -> impl Iterator<Item = &BasisElementIndices> {
-        self.blocks.iter().flat_map(|b| &b.elements)
+    ///
+    /// # Panics
+    ///
+    /// Panics if the states are combinations of product states.
+    pub fn elements(&self) -> &[BasisElementIndices] {
+        assert!(
+            self.combinations.is_none(),
+            "factor indices of combinations of product states"
+        );
+
+        &self.elements
     }
 
     /// Returns the factor indices of state `index`.
     ///
     /// # Panics
     ///
-    /// Panics if `index >= self.len()`.
+    /// Panics if `index >= self.len()` or the states are combinations of product states.
     pub fn element(&self, index: usize) -> &BasisElementIndices {
-        assert!(index < self.len(), "state {index} out of a basis of {} states", self.len());
+        self.check_index(index);
 
-        let block = &self.blocks[self.blocks.partition_point(|b| b.offset <= index) - 1];
-        &block.elements[index - block.offset]
+        &self.elements()[index]
+    }
+
+    /// Returns the terms of state `index`: the factor indices of its product states and their
+    /// coefficients. A product state has itself as the only term, with the coefficient `1`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index >= self.len()`.
+    pub fn terms(&self, index: usize) -> impl Iterator<Item = (&BasisElementIndices, f64)> {
+        self.check_index(index);
+
+        let (product, combination) = match &self.combinations {
+            None => (Some((&self.elements[index], 1.0)), &[][..]),
+            Some(combinations) => (None, &combinations[index][..]),
+        };
+
+        (product.into_iter()).chain(combination.iter().map(|&(i, coef)| (&self.elements[i], coef)))
+    }
+
+    /// Returns the product states that the states are made of and, if the states are combinations,
+    /// the terms of every state with indices into them.
+    pub(crate) fn parts(&self) -> (&[BasisElementIndices], Option<&[Combination]>) {
+        (&self.elements, self.combinations.as_deref())
+    }
+
+    fn check_index(&self, index: usize) {
+        assert!(index < self.len(), "state {index} out of a basis of {} states", self.len());
     }
 }
 
@@ -537,7 +616,7 @@ mod tests {
         for block in basis.blocks() {
             let block_expected: Vec<[usize; 3]> =
                 expected.iter().filter(|(key, _)| key == block.key()).map(|x| x.1).collect();
-            let block_indices: Vec<&[usize]> = block.elements().iter().map(|x| &**x).collect();
+            let block_indices: Vec<&[usize]> = basis.elements()[block.range()].iter().map(|x| &**x).collect();
 
             assert_eq!(block_indices, block_expected, "key = {}", block.key());
             assert_eq!(block.len(), block_expected.len());
@@ -553,7 +632,7 @@ mod tests {
             assert_eq!(basis[(index, vib)], VIBRATIONAL[*k], "index = {index}");
         }
 
-        let all: Vec<&[usize]> = basis.elements().map(|x| &**x).collect();
+        let all: Vec<&[usize]> = basis.elements().iter().map(|x| &**x).collect();
         let all_expected: Vec<[usize; 3]> = expected.iter().map(|x| x.1).collect();
         assert_eq!(all, all_expected);
     }
@@ -566,7 +645,7 @@ mod tests {
         assert_eq!(basis.blocks().len(), 1);
         assert_eq!(basis.len(), space.size());
         // enumeration order, first factor fastest
-        for (index, indices) in basis.elements().enumerate() {
+        for (index, indices) in basis.elements().iter().enumerate() {
             assert_eq!(&**indices, [index % 4, (index / 4) % 2, index / 8], "index = {index}");
         }
     }

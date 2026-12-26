@@ -8,7 +8,7 @@
 //! dressed by the field to the eigenstates `|ñ m_n⟩` ([`RotorRotation::dressing`]), of which those
 //! with `ñ ≤ ñ_max_p` are kept (all of them, `ñ ≤ n_max`, if `ñ_max_p` is not given). The channels
 //! are the pair states `|ñ_a m_a⟩|ñ_b m_b⟩|l m_l⟩` symmetrised under the exchange of the molecules
-//! ([`DressedRotorRotor::symmetrised_states`]), optionally of a fixed total projection and parity
+//! ([`DressedRotorRotor::symmetrised`]), optionally of a fixed total projection and parity
 //! of `l`; blocked by `l`. They are named by `l`, `m_l` and the dressed states of the molecules,
 //! `n_a`, `m_a`, `n_b`, `m_b` with `n = ñ` ([`DressedRotorRotor::channel_states`]).
 //!
@@ -69,14 +69,11 @@ use coupled_chan::dispersion::PowerLaw;
 use coupled_chan::multi_channel::Matrix;
 use hilbert_space::factor_operator::FactorOperator;
 use hilbert_space::factor_space::{
+    Basis,
     FactorSpace,
     ProductLabels,
 };
 use hilbert_space::perturbation::van_vleck_in_eigenbases;
-use hilbert_space::product_transform::{
-    Symmetrised,
-    TransformedBasis,
-};
 use serde::Deserialize;
 use spin_algebra::half_integer::HalfI32;
 use unit_systems::quantities::Scalar;
@@ -224,7 +221,7 @@ fn monomer_hamiltonian(rotation: &RotorRotation, rot_const: f64, stark: f64) -> 
 fn pair_energies(
     pair: &RotorRotor,
     dressed: &DressedRotorRotor,
-    basis: &TransformedBasis<u32, Symmetrised>,
+    basis: &Basis<u32>,
     rot_const: f64,
     stark: f64,
 ) -> Vec<f64> {
@@ -232,10 +229,9 @@ fn pair_energies(
     // rotor `b` is dressed by the same transform, so these are the dressed energies of both rotors
     let energies = monomer.factor_matrix(dressed.space(), dressed.n_a.erase());
 
-    basis
-        .states()
+    (0..basis.len())
         .map(|state| {
-            let element = &basis.elements()[state.terms[0].0];
+            let (element, _) = basis.terms(state).next().expect("states have terms");
 
             energies[(element[dressed.n_a.index()], element[dressed.n_a.index()])]
                 + energies[(element[dressed.n_b.index()], element[dressed.n_b.index()])]
@@ -251,14 +247,13 @@ fn symmetrised_basis(
     projection: Option<HalfI32>,
     l_parity: &OrbitalParity,
     filter: impl Fn(ProductLabels) -> bool,
-) -> TransformedBasis<u32, Symmetrised> {
-    let space = dressed.space();
-    let selected = space.select_unblocked(|x| {
-        projection.is_none_or(|m| dressed.projection(x) == m) && l_parity.allows(dressed.l(x)) && filter(x)
-    });
-    let states = dressed.symmetrised_states(&selected);
+) -> Basis<u32> {
+    let selected = dressed.space().select(
+        |x| projection.is_none_or(|m| dressed.projection(x) == m) && l_parity.allows(dressed.l(x)) && filter(x),
+        |x| dressed.l(x),
+    );
 
-    selected.transformed(states, |s| space.label(selected.element(s.state), dressed.l).l_value())
+    dressed.symmetrised(&selected)
 }
 
 /// Returns the larger `ñ` of the two rotors in the dressed product state `labels`.
@@ -266,11 +261,7 @@ fn larger_n_tilde(dressed: &DressedRotorRotor, labels: ProductLabels) -> u32 {
     labels[dressed.n_a].n_tilde.max(labels[dressed.n_b].n_tilde)
 }
 
-type Nodes = (
-    Node<Structure<RotorRotor>>,
-    Node<DressedRotorRotor>,
-    Node<TransformedBasis<u32, Symmetrised>>,
-);
+type Nodes = (Node<Structure<RotorRotor>>, Node<DressedRotorRotor>, Node<Basis<u32>>);
 
 /// Registers the asymptotic term `name`: the factor `factor` times the angular blocks of
 /// `operator` of the undressed pair, carried to the dressed pair, in the channel basis.
@@ -285,7 +276,7 @@ fn dressed_term(
     let blocks = builder.graph().derived_no_eq(move |cx| {
         let (_, pair) = &*cx.get(structure);
         let dressed_operator = cx.get(dressed).operator(&operator(pair));
-        let blocks = dressed_operator.assemble_transformed_blocks(&cx.get(basis));
+        let blocks = dressed_operator.assemble_blocks(&cx.get(basis));
 
         cx.get(channels).angular_blocks(blocks)
     });
@@ -367,7 +358,7 @@ impl Problem for MoleculeShieldingProblem {
                 })
             })
         });
-        let channels = derived!(graph, |basis| Channels::of_transformed(&basis, |&l| l));
+        let channels = derived!(graph, |basis| Channels::of_basis(&basis, |&l| l));
         let channel_states = derived!(graph, no_eq, |dressed, basis| Some(dressed.channel_states(&basis)));
         let red_mass = au_node(&mut graph, red_mass);
 
@@ -376,7 +367,7 @@ impl Problem for MoleculeShieldingProblem {
             dressed.operator(&pair.dipole_dipole())
         });
         let dipole_dipole_masking = derived!(graph, no_eq, |dressed_dipole_dipole, basis| {
-            dressed_dipole_dipole.assemble_transformed(&basis)
+            dressed_dipole_dipole.assemble(&basis)
         });
         // `V_PQ = μ² r⁻³ A_PQ` gives the correction `μ⁴ r⁻⁶ M` with `M` from the angular part `A`
         let van_vleck_terms = derived!(graph, no_eq, |structure,
@@ -395,7 +386,7 @@ impl Problem for MoleculeShieldingProblem {
             // energies are needed, not the (large, diagonal) matrices
             let energies_p = pair_energies(pair, &dressed, &basis, *rot_energy_factor, *stark_factor);
             let energies_q = pair_energies(pair, &dressed, excluded_basis, *rot_energy_factor, *stark_factor);
-            let v_pq = dressed_dipole_dipole.assemble_transformed_between(&basis, excluded_basis);
+            let v_pq = dressed_dipole_dipole.assemble_between(&basis, excluded_basis);
 
             vec![RadialTerm {
                 name: "van_vleck".into(),

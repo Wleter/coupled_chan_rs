@@ -42,11 +42,6 @@ use hilbert_space::factor_space::{
 };
 use hilbert_space::factor_transform::FactorTransform;
 use hilbert_space::faer::Mat;
-use hilbert_space::product_transform::{
-    Symmetrised,
-    TransformedBasis,
-    TransformedState,
-};
 use hilbert_space::space::BasisElementIndices;
 use serde::Deserialize;
 use spin_algebra::angular::Angular;
@@ -282,36 +277,33 @@ impl DressedRotorRotor {
             .transformed(&self.space_a, &self.transform_b)
     }
 
-    /// Returns the states of `basis`, a basis of the dressed space, allowed by the exchange
-    /// symmetry of identical rotors: symmetric for bosons, antisymmetric for fermions
-    /// ([`Basis::symmetrised_states`]).
+    /// Returns the basis of the states of `basis`, a basis of product states of the dressed space,
+    /// allowed by the exchange symmetry of identical rotors: symmetric for bosons, antisymmetric
+    /// for fermions ([`Basis::symmetrised`]). It has the same block keys.
     ///
     /// The exchange swaps the states of the rotors and takes `R̂` to `−R̂`, so it acts as
-    /// `P |α⟩_a |β⟩_b |l m_l⟩ = (−1)^l |β⟩_a |α⟩_b |l m_l⟩`; the returned states have
-    /// [`Symmetrised::sign`] equal to [`ExchangeSymmetry::sign`].
+    /// `P |α⟩_a |β⟩_b |l m_l⟩ = (−1)^l |β⟩_a |α⟩_b |l m_l⟩`; the returned states have its
+    /// eigenvalue [`ExchangeSymmetry::sign`].
     ///
     /// # Panics
     ///
     /// Panics if the rotors are distinguishable, `basis` is not a basis of the dressed space, or
-    /// `basis` is not closed under the exchange.
-    pub fn symmetrised_states<K>(&self, basis: &Basis<K>) -> Vec<TransformedState<Symmetrised>> {
-        let Some(sign) = self.exchange.sign() else {
+    /// a block of `basis` is not closed under the exchange.
+    pub fn symmetrised<K: Ord + Clone>(&self, basis: &Basis<K>) -> Basis<K> {
+        let Some(allowed) = self.exchange.sign() else {
             panic!("exchange symmetrisation of distinguishable rotors")
         };
-        assert!(
-            Arc::ptr_eq(basis.space(), &self.space),
-            "basis of another space than the dressed pair's"
-        );
+        self.check_space(basis);
 
-        let mut states = basis.symmetrised_states(|x| self.exchange_partner(x));
-        states.retain(|x| x.label.sign == sign);
-
-        states
+        basis.symmetrised(
+            |x| self.exchange_partner(x),
+            |key, sign| (sign == allowed).then(|| key.clone()),
+        )
     }
 
     /// Returns the asymptotic channels of identical rotors whose Hamiltonian is the one they are
-    /// dressed by, with the spins as spectators: the states of `basis`, a basis of the
-    /// [`Self::symmetrised_states`].
+    /// dressed by, with the spins as spectators: the states of `basis`, a basis from
+    /// [`Self::symmetrised`].
     ///
     /// A channel is named by `l`, `m_l` and the labels of both rotors: `ñ`, `m_n` (fields `n`, `m`)
     /// and the projections of the nonzero spins (`m_s`, `m_i_a`, `m_i_b`), with the suffix `_a` or
@@ -325,15 +317,12 @@ impl DressedRotorRotor {
     /// # Panics
     ///
     /// Panics if the rotors are distinguishable or `basis` is not a basis of the dressed space.
-    pub fn channel_states<K>(&self, basis: &TransformedBasis<K, Symmetrised>) -> ChannelStates {
+    pub fn channel_states<K>(&self, basis: &Basis<K>) -> ChannelStates {
         assert!(
             self.exchange != ExchangeSymmetry::Distinguishable,
             "symmetrised channels of distinguishable rotors"
         );
-        assert!(
-            Arc::ptr_eq(basis.space(), &self.space),
-            "basis of another space than the dressed pair's"
-        );
+        self.check_space(basis);
 
         let states: HashMap<_, _> = (numbered_states(self.eigenstates_a()).into_iter())
             .map(|state| (state.labels.clone(), state))
@@ -345,9 +334,8 @@ impl DressedRotorRotor {
         let blocks = (basis.blocks().iter())
             .map(|block| {
                 let mut signs = Mat::zeros(block.len(), block.len());
-                for (i, state) in block.states().iter().enumerate() {
-                    let products = state.terms.iter().map(|&(index, coef)| {
-                        let element = &basis.elements()[index];
+                for (i, state) in block.range().enumerate() {
+                    let products = basis.terms(state).map(|(element, coef)| {
                         let labels = rotors.each_ref().map(|(spins, n)| {
                             let projections = spins.iter().map(|&spin| self.space.label(element, spin).m);
                             rotor_labels(*self.space.label(element, *n), projections)
@@ -356,8 +344,7 @@ impl DressedRotorRotor {
                         (labels, element, coef)
                     });
                     // the terms differ by the exchange, so the first one has ordered labels
-                    let (labels, element, coef) =
-                        products.min_by(|x, y| x.0.cmp(&y.0)).expect("transformed states have terms");
+                    let (labels, element, coef) = products.min_by(|x, y| x.0.cmp(&y.0)).expect("states have terms");
 
                     let l = self.space.label(element, self.l);
                     names.push(ChannelName {
@@ -376,6 +363,14 @@ impl DressedRotorRotor {
             blocks,
             names: ChannelNames::new(self.name_fields(), names, true),
         }
+    }
+
+    /// Panics unless `basis` is a basis of the dressed space.
+    fn check_space<K>(&self, basis: &Basis<K>) {
+        assert!(
+            Arc::ptr_eq(basis.space(), &self.space),
+            "basis of another space than the dressed pair's"
+        );
     }
 
     /// Returns all eigenstates of rotor `a`: products of the dressed and the spin states.
@@ -563,9 +558,9 @@ mod tests {
         let (u_a, u_b) = (dressed.transform_a.to_matrix(), dressed.transform_b.to_matrix());
         assert!((&u_a - &u_b).norm_max() > 0.1);
         let (n_a, n_b, l) = (pair.rotor_a.rot.n.index(), pair.rotor_b.rot.n.index(), pair.l.index());
-        let undressed: Vec<_> = undressed_basis.elements().collect();
+        let undressed = undressed_basis.elements();
         let transform = Mat::from_fn(undressed.len(), dressed_basis.len(), |i, k| {
-            let (x, y) = (undressed[i], dressed_basis.element(k));
+            let (x, y) = (&undressed[i], dressed_basis.element(k));
             if x[l] == y[l] {
                 u_a[(x[n_a], y[n_a])] * u_b[(x[n_b], y[n_b])]
             } else {
@@ -586,23 +581,21 @@ mod tests {
     /// states of `l = 1`, 28 in total, the antisymmetric ones `6 + 3 · 10 = 36`. The dipole–dipole
     /// operator commutes with the exchange, so with both symmetries kept it doesn't couple them.
     #[test]
-    fn test_symmetrised_states() {
+    fn test_symmetrised() {
         let (space, pair) = push(spinless_rotor("a"), spinless_rotor("a"), 2, 1);
         let dressed = pair.dressed(&space, &stark_hamiltonian(&pair.rotor_a, 0.8), None, 1);
         assert_eq!(dressed.transform_a.to_matrix(), dressed.transform_b.to_matrix());
         let basis = dressed.space().select_unblocked(|_| true);
 
-        let states = dressed.symmetrised_states(&basis);
-        assert_eq!(states.len(), 28);
-        assert!(states.iter().all(|x| x.label.sign == 1));
+        let symmetrised = dressed.symmetrised(&basis);
+        assert_eq!(symmetrised.len(), 28);
 
-        let all_states = basis.symmetrised_states(|x| dressed.exchange_partner(x));
-        let symmetrised = basis.transformed(all_states, |x| x.sign == 1);
+        let symmetrised = basis.symmetrised(|x| dressed.exchange_partner(x), |_, sign| Some(sign));
         let blocks = symmetrised.blocks();
         let (antisymmetric, symmetric) = (&blocks[0], &blocks[1]);
         assert_eq!((antisymmetric.len(), symmetric.len()), (36, 28));
 
-        let matrix = dressed.operator(&pair.dipole_dipole()).assemble_transformed(&symmetrised);
+        let matrix = dressed.operator(&pair.dipole_dipole()).assemble(&symmetrised);
         assert!(matrix.norm_max() > 0.1);
         for i in 0..antisymmetric.len() {
             for j in 0..symmetric.len() {
@@ -616,15 +609,14 @@ mod tests {
     /// states) and `l ≤ 1` give the antisymmetric states `28` for `l = 0` and `36` for each of the
     /// 3 states of `l = 1`, 136 in total.
     #[test]
-    fn test_symmetrised_states_fermions() {
+    fn test_symmetrised_fermions() {
         let doublet = rotor("doublet", hu32!(1 / 2), hu32!(0), hu32!(0));
         let (space, pair) = push(doublet.clone(), doublet, 2, 1);
         let dressed = pair.dressed(&space, &stark_hamiltonian(&pair.rotor_a, 0.8), None, 1);
         let basis = dressed.space().select_unblocked(|_| true);
 
-        let states = dressed.symmetrised_states(&basis);
-        assert_eq!(states.len(), 136);
-        assert!(states.iter().all(|x| x.label.sign == -1));
+        let symmetrised = dressed.symmetrised(&basis);
+        assert_eq!(symmetrised.len(), 136);
     }
 
     /// In every channel of two bosons the product with the states of the rotors in the order of the
@@ -633,8 +625,7 @@ mod tests {
     fn test_channel_states() {
         let (space, pair) = push(spinless_rotor("a"), spinless_rotor("a"), 2, 1);
         let dressed = pair.dressed(&space, &stark_hamiltonian(&pair.rotor_a, 0.8), None, 1);
-        let basis = dressed.space().select_unblocked(|_| true);
-        let basis = basis.transformed(dressed.symmetrised_states(&basis), |s| basis[(s.state, dressed.l)].l_value());
+        let basis = dressed.symmetrised(&dressed.space().select(|_| true, |x| dressed.l(x)));
 
         let ChannelStates { blocks, names } = dressed.channel_states(&basis);
         assert_eq!(names.fields(NameForm::Labels).join(" "), "l m_l n_a m_a n_b m_b");
@@ -642,14 +633,13 @@ mod tests {
 
         let mut signs = vec![];
         for (block, u) in basis.blocks().iter().zip(&blocks) {
-            for (i, state) in block.states().iter().enumerate() {
+            for (i, state) in block.range().enumerate() {
                 assert_eq!(u.col(i).norm_l1(), 1.0);
                 signs.push(u[(i, i)]);
 
-                let name = &names.names()[block.offset() + i];
+                let name = &names.names()[state];
                 let [a, b] = name.particles.each_ref().map(|x| &x.labels);
-                for &(index, coef) in &state.terms {
-                    let x = &basis.elements()[index];
+                for (x, coef) in basis.terms(state) {
                     let l = dressed.space().label(x, dressed.l);
                     let labels = [dressed.n_a, dressed.n_b].map(|n| {
                         let rotation = dressed.space().label(x, n);
@@ -685,7 +675,7 @@ mod tests {
         let (space, pair) = push(doublet.clone(), doublet, 2, 0);
         let dressed = pair.dressed(&space, &stark_hamiltonian(&pair.rotor_a, 0.8), None, 1);
         let basis = dressed.space().select_unblocked(|_| true);
-        let basis = basis.transformed(dressed.symmetrised_states(&basis), |_| 0);
+        let basis = dressed.symmetrised(&basis);
 
         let names = dressed.channel_states(&basis).names;
         assert_eq!(names.fields(NameForm::Labels).join(" "), "l m_l n_a m_a m_s_a n_b m_b m_s_b");
@@ -722,14 +712,14 @@ mod tests {
         let keys: Vec<HalfI32> = basis.blocks().iter().map(|b| *b.key()).collect();
         assert_eq!(keys, (-4..=4).map(HalfI32::from).collect::<Vec<_>>());
         for block in basis.blocks() {
-            for x in block.elements() {
+            for x in &basis.elements()[block.range()] {
                 assert_eq!(expected(x), *block.key(), "{x:?}");
             }
         }
 
         let matrix = dressed.operator(&pair.dipole_dipole()).assemble(&basis);
-        for (i, x) in basis.elements().enumerate() {
-            for (j, y) in basis.elements().enumerate() {
+        for (i, x) in basis.elements().iter().enumerate() {
+            for (j, y) in basis.elements().iter().enumerate() {
                 if expected(x) != expected(y) {
                     assert!(matrix[(i, j)].abs() < 1e-14, "i = {i}, j = {j}");
                 }
@@ -739,13 +729,13 @@ mod tests {
 
     #[test]
     #[should_panic(expected = "exchange symmetrisation of distinguishable rotors")]
-    fn test_symmetrised_states_distinguishable() {
+    fn test_symmetrised_distinguishable() {
         let (space, pair) = push(spinless_rotor("a"), spinless_rotor("b"), 1, 0);
         let hamiltonian_b = stark_hamiltonian(&pair.rotor_b, 0.8);
         let dressed = pair.dressed(&space, &stark_hamiltonian(&pair.rotor_a, 0.8), Some(&hamiltonian_b), 1);
         let basis = dressed.space().select_unblocked(|_| true);
 
-        dressed.symmetrised_states(&basis);
+        dressed.symmetrised(&basis);
     }
 
     #[test]
