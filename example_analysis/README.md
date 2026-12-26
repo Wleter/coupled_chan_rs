@@ -34,7 +34,7 @@ The commands are for bash, the times for 12 threads.
     done
 
 A calculation can be stopped: the points calculated so far are read, with a warning. For fewer points, lower `n` in the
-grid of the input; in `reactive_scattering` the numbers of points with each entrance channel have to be changed too.
+grid of the input.
 
 Each calculation writes the dataset `outputs/<script>/<name>`. Running it again adds a file to the dataset, which is
 useful to add points; of points calculated several times, the reader keeps the newest. After changing anything but the

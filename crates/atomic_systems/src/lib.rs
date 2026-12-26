@@ -9,6 +9,7 @@ pub mod diatom;
 pub mod interactions;
 pub mod operator_mel;
 pub mod orbital;
+pub mod particle;
 pub mod rotor;
 pub mod rotor_atom;
 pub mod rotor_rotor;

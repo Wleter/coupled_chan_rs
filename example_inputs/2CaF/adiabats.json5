@@ -1,4 +1,4 @@
-// Part shared by the inputs of adiabats. Entrance 4: both molecules in the dressed state (ñ, m) = (1, 0).
+// Part shared by the inputs of adiabats. Entrance: both molecules in the dressed state (ñ, m) = (1, 0).
 {
   $schema: "../schemes/molecule_shielding_scheme.json",
   calculation: "adiabats scan",
@@ -6,7 +6,7 @@
     electric_field: [24.5, "kV/cm"]
   },
   calculation_parameters: {
-    entrance: 4,
+    entrance: { type: "labels", n_a: 1, m_a: 0, n_b: 1, m_b: 0 },
     grid: {
       type: "log",
       start: {

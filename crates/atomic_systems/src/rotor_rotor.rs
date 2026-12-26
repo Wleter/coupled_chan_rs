@@ -22,8 +22,16 @@
 //! [`DressedRotorRotor::operator`] transforms the operator parts acting on a rotation factor one
 //! at a time, so it never forms matrices larger than those of the parts.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
+use cc_system::{
+    ChannelName,
+    ChannelNames,
+    ChannelStates,
+    NameFields,
+    QuantumNumber,
+};
 use hilbert_space::factor_mel;
 use hilbert_space::factor_operator::FactorOperator;
 use hilbert_space::factor_space::{
@@ -33,8 +41,10 @@ use hilbert_space::factor_space::{
     ProductLabels,
 };
 use hilbert_space::factor_transform::FactorTransform;
+use hilbert_space::faer::Mat;
 use hilbert_space::product_transform::{
     Symmetrised,
+    TransformedBasis,
     TransformedState,
 };
 use hilbert_space::space::BasisElementIndices;
@@ -47,6 +57,10 @@ use spin_algebra::spin;
 use crate::ExchangeSymmetry;
 use crate::operator_mel::harmonic_component;
 use crate::orbital::OrbitalRecipe;
+use crate::particle::{
+    ParticleEigenstate,
+    numbered_states,
+};
 use crate::rotor::{
     DressedRotation,
     Rotor,
@@ -204,6 +218,7 @@ impl RotorRotor {
             space: Arc::new(dressed_space),
             transform_a,
             transform_b,
+            energies_a: self.rotor_a.rot.dressed_energies(space, hamiltonian_a),
         }
     }
 }
@@ -229,6 +244,8 @@ pub struct DressedRotorRotor {
     space: Arc<FactorSpace>,
     transform_a: FactorTransform<DressedRotation>,
     transform_b: FactorTransform<DressedRotation>,
+    // all dressed states of rotor `a`, also those above `n_tilde_max`
+    energies_a: Vec<(DressedRotation, f64)>,
 }
 
 impl DressedRotorRotor {
@@ -292,6 +309,112 @@ impl DressedRotorRotor {
         states
     }
 
+    /// Returns the asymptotic channels of identical rotors whose Hamiltonian is the one they are
+    /// dressed by, with the spins as spectators: the states of `basis`, a basis of the
+    /// [`Self::symmetrised_states`].
+    ///
+    /// A channel is named by `l`, `m_l` and the labels of both rotors: `ñ`, `m_n` (fields `n`, `m`)
+    /// and the projections of the nonzero spins (`m_s`, `m_i_a`, `m_i_b`), with the suffix `_a` or
+    /// `_b` of the rotor. The levels (`level_a`, `level_b`) are counted over all dressed states
+    /// with `ñ ≤ n_max` and all spin projections.
+    ///
+    /// The sign of every channel is chosen such that the product `|α⟩_a |β⟩_b |l m_l⟩` with
+    /// `α ≤ β`, in the order of the labels in its name, has a positive coefficient, so partial
+    /// waves of one pair of states have fixed relative phases.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the rotors are distinguishable or `basis` is not a basis of the dressed space.
+    pub fn channel_states<K>(&self, basis: &TransformedBasis<K, Symmetrised>) -> ChannelStates {
+        assert!(
+            self.exchange != ExchangeSymmetry::Distinguishable,
+            "symmetrised channels of distinguishable rotors"
+        );
+        assert!(
+            Arc::ptr_eq(basis.space(), &self.space),
+            "basis of another space than the dressed pair's"
+        );
+
+        let states: HashMap<_, _> = (numbered_states(self.eigenstates_a()).into_iter())
+            .map(|state| (state.labels.clone(), state))
+            .collect();
+        let rotors = [(self.spins_a, self.n_a), (self.spins_b, self.n_b)]
+            .map(|(spins, n)| (spins.nonzero(&self.space).into_iter().map(|x| x.1).collect::<Vec<_>>(), n));
+
+        let mut names = Vec::with_capacity(basis.len());
+        let blocks = (basis.blocks().iter())
+            .map(|block| {
+                let mut signs = Mat::zeros(block.len(), block.len());
+                for (i, state) in block.states().iter().enumerate() {
+                    let products = state.terms.iter().map(|&(index, coef)| {
+                        let element = &basis.elements()[index];
+                        let labels = rotors.each_ref().map(|(spins, n)| {
+                            let projections = spins.iter().map(|&spin| self.space.label(element, spin).m);
+                            rotor_labels(*self.space.label(element, *n), projections)
+                        });
+
+                        (labels, element, coef)
+                    });
+                    // the terms differ by the exchange, so the first one has ordered labels
+                    let (labels, element, coef) =
+                        products.min_by(|x, y| x.0.cmp(&y.0)).expect("transformed states have terms");
+
+                    let l = self.space.label(element, self.l);
+                    names.push(ChannelName {
+                        relative: vec![QuantumNumber::from(l.l_value() as i32), l.m],
+                        particles: labels.map(|x| states[&x].clone()),
+                        degeneracy: 1,
+                    });
+                    signs[(i, i)] = coef.signum();
+                }
+
+                signs
+            })
+            .collect();
+
+        ChannelStates {
+            blocks,
+            names: ChannelNames::new(self.name_fields(), names, true),
+        }
+    }
+
+    /// Returns all eigenstates of rotor `a`: products of the dressed and the spin states.
+    fn eigenstates_a(&self) -> Vec<ParticleEigenstate> {
+        let mut projections: Vec<Vec<HalfI32>> = vec![vec![]];
+        for (_, spin) in self.spins_a.nonzero(&self.space) {
+            projections = (projections.iter())
+                .flat_map(|x| (self.space.factor_labels(spin)).map(move |s| [&x[..], &[s.m]].concat()))
+                .collect();
+        }
+
+        (self.energies_a.iter())
+            .flat_map(|&(rotation, energy)| {
+                projections.iter().map(move |spins| ParticleEigenstate {
+                    energy,
+                    projection: spins.iter().fold(rotation.m, |sum, &m| sum + m),
+                    labels: rotor_labels(rotation, spins.iter().copied()),
+                })
+            })
+            .collect()
+    }
+
+    /// Returns the fields of the names in [`Self::channel_states`].
+    fn name_fields(&self) -> NameFields {
+        let labels = [(self.spins_a, "a"), (self.spins_b, "b")].map(|(spins, rotor)| {
+            let spins = spins.nonzero(&self.space).into_iter().map(|x| x.0);
+
+            (["n", "m"].into_iter().chain(spins))
+                .map(|x| format!("{x}_{rotor}").into())
+                .collect()
+        });
+
+        NameFields {
+            relative: vec!["l".into(), "m_l".into()],
+            labels,
+            levels: ["level_a".into(), "level_b".into()],
+        }
+    }
+
     /// Returns the factor indices of the exchange partner of the product state with factor
     /// indices `x`, and the phase `(−1)^l`.
     fn exchange_partner(&self, x: &BasisElementIndices) -> (Vec<usize>, f64) {
@@ -316,11 +439,22 @@ impl DressedRotorRotor {
     }
 }
 
+/// Returns the labels of a rotor in the dressed state `rotation` with the projections `spins` of
+/// its nonzero spins.
+fn rotor_labels(rotation: DressedRotation, spins: impl IntoIterator<Item = HalfI32>) -> Vec<QuantumNumber> {
+    let rotation = [QuantumNumber::from(rotation.n_tilde as i32), rotation.m];
+
+    rotation.into_iter().chain(spins).collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use hilbert_space::faer::Mat;
+    use cc_system::NameForm;
     use spin_algebra::half_integer::HalfU32;
-    use spin_algebra::hu32;
+    use spin_algebra::{
+        hi32,
+        hu32,
+    };
 
     use super::*;
 
@@ -491,6 +625,88 @@ mod tests {
         let states = dressed.symmetrised_states(&basis);
         assert_eq!(states.len(), 136);
         assert!(states.iter().all(|x| x.label.sign == -1));
+    }
+
+    /// In every channel of two bosons the product with the states of the rotors in the order of the
+    /// name has a positive coefficient, and the exchanged product has the sign `(−1)^l`.
+    #[test]
+    fn test_channel_states() {
+        let (space, pair) = push(spinless_rotor("a"), spinless_rotor("a"), 2, 1);
+        let dressed = pair.dressed(&space, &stark_hamiltonian(&pair.rotor_a, 0.8), None, 1);
+        let basis = dressed.space().select_unblocked(|_| true);
+        let basis = basis.transformed(dressed.symmetrised_states(&basis), |s| basis[(s.state, dressed.l)].l_value());
+
+        let ChannelStates { blocks, names } = dressed.channel_states(&basis);
+        assert_eq!(names.fields(NameForm::Labels).join(" "), "l m_l n_a m_a n_b m_b");
+        assert_eq!(names.names().len(), 28);
+
+        let mut signs = vec![];
+        for (block, u) in basis.blocks().iter().zip(&blocks) {
+            for (i, state) in block.states().iter().enumerate() {
+                assert_eq!(u.col(i).norm_l1(), 1.0);
+                signs.push(u[(i, i)]);
+
+                let name = &names.names()[block.offset() + i];
+                let [a, b] = name.particles.each_ref().map(|x| &x.labels);
+                for &(index, coef) in &state.terms {
+                    let x = &basis.elements()[index];
+                    let l = dressed.space().label(x, dressed.l);
+                    let labels = [dressed.n_a, dressed.n_b].map(|n| {
+                        let rotation = dressed.space().label(x, n);
+                        vec![(rotation.n_tilde as i32).into(), rotation.m]
+                    });
+                    let expected = if labels.each_ref() == [a, b] {
+                        1
+                    } else {
+                        (-1_i32).pow(l.l_value())
+                    };
+
+                    assert_eq!(name.relative, [(l.l_value() as i32).into(), l.m]);
+                    assert!(labels.each_ref() == [a, b] || labels.each_ref() == [b, a], "{name:?}");
+                    assert_eq!((u[(i, i)] * coef).signum(), f64::from(expected), "{name:?}");
+                }
+            }
+        }
+        // the order of the labels is not the one of the states in the space
+        assert!(signs.contains(&1.0) && signs.contains(&-1.0));
+
+        // the Stark effect puts `(1, ±1)` below `(1, 0)`
+        let expected = [[0, 0], [1, -1], [1, 1], [1, 0]].map(|x| x.map(QuantumNumber::from));
+        for x in names.names().iter().flat_map(|x| &x.particles) {
+            assert_eq!(x.labels, expected[x.level as usize], "level {}", x.level);
+        }
+    }
+
+    /// Nonzero spins add their projections to the names, and each of their states has its own
+    /// level, by the total projection of the rotor.
+    #[test]
+    fn test_channel_states_spins() {
+        let doublet = rotor("doublet", hu32!(1 / 2), hu32!(0), hu32!(0));
+        let (space, pair) = push(doublet.clone(), doublet, 2, 0);
+        let dressed = pair.dressed(&space, &stark_hamiltonian(&pair.rotor_a, 0.8), None, 1);
+        let basis = dressed.space().select_unblocked(|_| true);
+        let basis = basis.transformed(dressed.symmetrised_states(&basis), |_| 0);
+
+        let names = dressed.channel_states(&basis).names;
+        assert_eq!(names.fields(NameForm::Labels).join(" "), "l m_l n_a m_a m_s_a n_b m_b m_s_b");
+        // fermions with `l = 0`: pairs of different states out of 8
+        assert_eq!(names.names().len(), 28);
+
+        let (down, up) = (hi32!(-1 / 2), hi32!(1 / 2));
+        let expected = [
+            (0, 0, down),
+            (0, 0, up),
+            (1, -1, down),
+            (1, -1, up),
+            (1, 1, down),
+            (1, 1, up),
+            (1, 0, down),
+            (1, 0, up),
+        ];
+        for x in names.names().iter().flat_map(|x| &x.particles) {
+            let (n, m, m_s) = expected[x.level as usize];
+            assert_eq!(x.labels, [n.into(), m.into(), m_s], "level {}", x.level);
+        }
     }
 
     /// The dressed projection is the sum of the projections of the labels (the spins have none),

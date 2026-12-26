@@ -1,7 +1,4 @@
 // Collisions of molecules in the dressed state (ñ, m) = (1, 0), all flux that reaches r_min is lost.
-//
-// The threshold of (1, 0) + (1, 0) crosses that of (0, 0) + (2, 0) near 21.55 kV/cm, so the entrance channel
-// is number 3 for the 78 fields up to 21.54 kV/cm and number 4 for the other 323.
 {
   $schema: "../schemes/molecule_shielding_scheme.json",
   defaults: "CaF_no_spins.json5",
@@ -10,7 +7,7 @@
     electric_field: [20, "kV/cm"]
   },
   calculation_parameters: {
-    entrance: 3,
+    entrance: { type: "labels", n_a: 1, m_a: 0, n_b: 1, m_b: 0 },
     energy: [1e-5, "Kelvin"],
 
     r_min: [50, "bohr"],
@@ -37,32 +34,10 @@
     },
 
     grid: {
-      type: "line",
-      components: [
-        {
-          type: "linear",
-          start: { electric_field: [20, "kV/cm"] },
-          end: { electric_field: [28, "kV/cm"] },
-          n: 401
-        },
-        {
-          type: "sum",
-          components: [
-            {
-              type: "linear",
-              start: { entrance: 3 },
-              end: { entrance: 3 },
-              n: 78
-            },
-            {
-              type: "linear",
-              start: { entrance: 4 },
-              end: { entrance: 4 },
-              n: 323
-            }
-          ]
-        }
-      ]
+      type: "linear",
+      start: { electric_field: [20, "kV/cm"] },
+      end: { electric_field: [28, "kV/cm"] },
+      n: 401
     },
     save_filepath: "./example_analysis/outputs/caf_2/reactive_scattering",
   }

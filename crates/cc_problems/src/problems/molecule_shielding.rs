@@ -9,7 +9,8 @@
 //! with `ñ ≤ ñ_max_p` are kept (all of them, `ñ ≤ n_max`, if `ñ_max_p` is not given). The channels
 //! are the pair states `|ñ_a m_a⟩|ñ_b m_b⟩|l m_l⟩` symmetrised under the exchange of the molecules
 //! ([`DressedRotorRotor::symmetrised_states`]), optionally of a fixed total projection and parity
-//! of `l`; blocked by `l`.
+//! of `l`; blocked by `l`. They are named by `l`, `m_l` and the dressed states of the molecules,
+//! `n_a`, `m_a`, `n_b`, `m_b` with `n = ñ` ([`DressedRotorRotor::channel_states`]).
 //!
 //! The Hamiltonian is the dressed monomer energies (asymptotic terms `rotor_energy` and `stark`),
 //! the dipole–dipole interaction `μ² / r³` times its angular part
@@ -367,6 +368,7 @@ impl Problem for MoleculeShieldingProblem {
             })
         });
         let channels = derived!(graph, |basis| Channels::of_transformed(&basis, |&l| l));
+        let channel_states = derived!(graph, no_eq, |dressed, basis| Some(dressed.channel_states(&basis)));
         let red_mass = au_node(&mut graph, red_mass);
 
         let dressed_dipole_dipole = derived!(graph, no_eq, |structure, dressed| {
@@ -426,6 +428,7 @@ impl Problem for MoleculeShieldingProblem {
         builder.radial_term("dipole_dipole", dipole_dipole_masking, dipole_dipole);
         builder.radial_terms(van_vleck_terms);
         builder.radial_terms(long_range_terms);
+        builder.channel_states(channel_states);
 
         builder.build()
     }
@@ -442,6 +445,7 @@ mod tests {
     use cc_calculations::modifier::ModifierLookup;
     use cc_calculations::{
         AdiabatsCalc,
+        Entrance,
         collision_w_matrix,
     };
     use cc_math_utils::assert_approx_eq;
@@ -553,20 +557,27 @@ mod tests {
         assert!(masking.norm_max() > 0.1);
     }
 
+    /// Channels are in one state if the molecules are in the same dressed states, which have equal
+    /// thresholds. The converse does not hold: `|1 1⟩|1 1⟩` and `|1 1⟩|1 −1⟩` have equal energies.
     #[test]
     fn test_asymptotic_states() {
         let (basis, params) = inputs(None);
         let mut system = MoleculeShieldingProblem::system(basis, params.clone());
+        let names = system.asymptotic_states().names.clone().unwrap();
+        let states = |i: usize| names.names()[i].particles.each_ref().map(|x| &x.labels);
 
         for entrance in 0..system.channels().size() {
             let w_matrix = collision_w_matrix(&mut system, 1e-12, &entrance.into()).unwrap();
             let channels = AsymptoticChannels::new(w_matrix.asymptote());
-            let entrance = channels[entrance];
 
-            // the rounding is far below the 10 GHz between the rotational states
-            for channel in channels.iter() {
-                let is_same = (channel.threshold - entrance.threshold).abs() < 1e-6 * au(&params.rot_const);
-                assert_eq!(channel.state == entrance.state, is_same, "{channel:?}, {entrance:?}");
+            for (i, channel) in channels.iter().enumerate() {
+                let is_same = states(i) == states(entrance);
+                assert_eq!(channel.state == channels[entrance].state, is_same, "{channel:?}, {entrance}");
+                if is_same {
+                    // the rounding is far below the 10 GHz between the rotational states
+                    let difference = channel.threshold - channels[entrance].threshold;
+                    assert!(difference.abs() < 1e-6 * au(&params.rot_const));
+                }
             }
         }
 
@@ -575,6 +586,31 @@ mod tests {
         let channels = AsymptoticChannels::new(w_matrix.asymptote());
         let lowest: Vec<_> = channels.iter().filter(|x| x.state == 0).map(|x| x.l).collect();
         assert_eq!(lowest, [0, 2]);
+    }
+
+    /// The threshold of `(1, 0) + (1, 0)` of two CaF molecules crosses that of `(0, 0) + (2, 0)`
+    /// near 21.55 kV/cm: its index changes there and its name does not.
+    #[test]
+    fn test_name_across_crossing() {
+        let (mut basis, mut params) = inputs(None);
+        basis.n_max = 5;
+        basis.n_tilde_max_p = Some(2);
+        params.rot_const = serde_json::from_value(json!([10.267, "GHz"])).unwrap();
+        params.dipole = serde_json::from_value(json!([3.07, "D"])).unwrap();
+        let mut system = MoleculeShieldingProblem::system(basis, params);
+        let electric_field = system.inputs().params.electric_field;
+
+        let labels: Entrance =
+            serde_json::from_value(json!({ "type": "labels", "n_a": 1, "m_a": 0, "n_b": 1, "m_b": 0 })).unwrap();
+        // above `(0, 0)` and `(1, ±1)`
+        let levels: Entrance = serde_json::from_value(json!({ "type": "levels", "level_a": 3, "level_b": 3 })).unwrap();
+        for (field, index) in [(21.5, 3), (21.6, 4)] {
+            system.set(electric_field, serde_json::from_value(json!([field, "kV/cm"])).unwrap());
+            let states = system.asymptotic_states();
+
+            assert_eq!(labels.index(&states).unwrap(), index, "{field} kV/cm");
+            assert_eq!(levels.index(&states).unwrap(), index, "{field} kV/cm");
+        }
     }
 
     #[test]

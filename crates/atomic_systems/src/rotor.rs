@@ -117,6 +117,15 @@ impl RotorSpins {
         labels[self.s].m + labels[self.i_a].m + labels[self.i_b].m
     }
 
+    /// Returns the nonzero spins, whose projections distinguish states of the rotor, with the names
+    /// of the projections: `m_s`, `m_i_a`, `m_i_b`.
+    pub(crate) fn nonzero(&self, space: &FactorSpace) -> Vec<(&'static str, FactorId<Spin>)> {
+        [("m_s", self.s), ("m_i_a", self.i_a), ("m_i_b", self.i_b)]
+            .into_iter()
+            .filter(|&(_, spin)| space.factor_labels(spin).len() > 1)
+            .collect()
+    }
+
     /// Returns the hyperfine operator `s_r · i` of the nucleus of `atom`.
     pub fn hifi(&self, atom: Atom) -> FactorOperator {
         self.spin_pair(atom).hifi()
@@ -204,15 +213,43 @@ impl RotorRotation {
         hamiltonian: &FactorOperator,
         n_tilde_max: u32,
     ) -> FactorTransform<DressedRotation> {
+        self.eigenstates(space, hamiltonian, |state, _| state.n_tilde <= n_tilde_max)
+    }
+
+    /// Returns all eigenstates `|ñ m_n⟩` of `hamiltonian`, those of [`Self::dressing`] with
+    /// `ñ ≤ n_max`, with their energies.
+    ///
+    /// # Panics
+    ///
+    /// Panics under the conditions of [`Self::dressing`].
+    pub fn dressed_energies(&self, space: &FactorSpace, hamiltonian: &FactorOperator) -> Vec<(DressedRotation, f64)> {
+        let mut energies = vec![];
+        self.eigenstates(space, hamiltonian, |state, energy| {
+            energies.push((state, energy));
+            true
+        });
+
+        energies
+    }
+
+    /// Returns the transform to the eigenstates of `hamiltonian` for which `keep(state, energy)`
+    /// is true.
+    fn eigenstates(
+        &self,
+        space: &FactorSpace,
+        hamiltonian: &FactorOperator,
+        mut keep: impl FnMut(DressedRotation, f64) -> bool,
+    ) -> FactorTransform<DressedRotation> {
         FactorTransform::eigen(
             space,
             self.n,
             hamiltonian,
             |n| n.m,
-            |&m, rank, _| {
+            |&m, rank, energy| {
                 let n_tilde = m.double_value().unsigned_abs() / 2 + rank as u32;
+                let state = DressedRotation { n_tilde, m };
 
-                (n_tilde <= n_tilde_max).then_some(DressedRotation { n_tilde, m })
+                keep(state, energy).then_some(state)
             },
         )
     }
