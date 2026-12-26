@@ -65,8 +65,9 @@ Each compiles and is reviewed on its own.
 
 1. [x] One `Basis`: `combined`, `symmetrised`; callers ported (`cc_system`, `atomic_systems`, `cc_problems`). States of a
    combined basis have no labels of their own: they are identified by block key and order.
-2. [ ] `eigenstates`, `truncated`.
-3. [ ] `subspace`, `replaced`, `from_matrix` and the assembly, next to the old transforms; tests: equal matrices of both. The
+2. [x] `eigenstates`, `truncated` (not used by the callers yet: subtask 4).
+3. [ ] (proposed split: 3a operators inside a nested factor, 3b non-separable ones with a benchmark) `subspace`, `replaced`,
+   `from_matrix` and the assembly, next to the old transforms; tests: equal matrices of both. The
    risky part.
 4. [ ] Callers ported (atom, rotor, rotor pair, `spin_algebra::coupling`), old transforms and `InnerState` removed. Matrices and
    channel signs compared with `59e375a`.

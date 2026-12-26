@@ -1,4 +1,4 @@
-<!-- synced: f841437 -->
+<!-- synced: 4f3ae90 -->
 # hilbert_space
 
 Foundation for writing Hamiltonian matrix elements on product spaces. A `FactorSpace` is an
@@ -44,8 +44,8 @@ Type-erased label storage and product-state enumeration under `FactorSpace`.
 - `FactorSpace::{label, factor_labels}` — typed labels, check the key; `select(filter, key) -> Basis<K>`, `select_unblocked(filter) -> Basis<()>`.
 - `InnerState` — label of a basis factor: `Arc<FactorSpace>` + `Arc<BasisElementIndices>` (cheap clone for `factor_mel!`); `space`, `indices`, `Index<FactorId<T>>` (inner labels, checks the inner key, so `p[pair][s]`), `PartialEq` (same space by pointer, same indices), `Debug` (inner labels only).
 - `Block<K>` — `key`, `offset`, `range` (state indices in the basis), `len`, `is_empty` (never empty in a `Basis`).
-- `Basis<K>` — states of one space in blocks, either product states (from `select`) or combinations of them (from `combined`, `symmetrised`); `space`, `blocks`, `len`, `is_empty`, `terms(index)` (product states with coefficients, any basis); only for product states (panic otherwise): `elements` (slice in basis order), `element(index)`, `Index<(usize, FactorId<T>)>`, `push_basis`.
-- crate-private: `Combination = Vec<(usize, f64)>`, `Basis::{of_combinations, parts}`, `into_blocks(BTreeMap)`.
+- `Basis<K>` — states of one space in blocks, either product states (from `select`) or combinations of them (from `combined`, `symmetrised`, `eigenstates`); `space`, `blocks`, `len`, `is_empty`, `terms(index)` (product states with coefficients, any basis); only for product states (panic otherwise): `elements` (slice in basis order), `element(index)`, `Index<(usize, FactorId<T>)>`, `push_basis`.
+- crate-private: `Combination = Vec<(usize, f64)>`, `Basis::{of_combinations, parts, in_product_states, with_combinations, retain}`, `into_blocks(BTreeMap)`.
 
 ### `src/factor_operator.rs`
 Operators: basis-independent sums of terms, assembled into `faer::Mat<f64>`.
@@ -75,6 +75,12 @@ Operators: basis-independent sums of terms, assembled into `faer::Mat<f64>`.
 Bases of combinations of the states of another basis (RM-12).
 - `Basis::combined(states: (key, terms) pairs) -> Basis<K2>` — orthonormal combinations (checked, `1e-12`) of the states, given by index and coefficient; combinations of combinations are expanded in the product states; keeps the given order within a block. Panics on empty terms or out-of-range indices.
 - `Basis::symmetrised(exchange, key) -> Basis<K2>` — `(|x⟩ ± φ(x)|x'⟩)/√2` from `exchange(x) = (partner indices, phase φ(x))`; self-partners have sign `φ(x)`; `key(&block key, sign) -> Option<K2>`, `None` leaves the state out. Panics if `exchange` leaves the block or is not an involution.
+
+### `src/eigenstates.rs`
+Eigenstates of an operator in the blocks of a basis (RM-12).
+- `Basis::eigenstates(&operator) -> Eigenstates<K> { basis, energies }` — per block, same keys, ascending energies; any number of factors, any basis; largest component (in the states of the given basis) positive. Elements between blocks are neither calculated nor checked.
+- `Eigenstates::truncated(keep(&key, rank, energy))` — drops states and emptied blocks.
+- crate-private `signed_eigenvectors(matrix)` — eigenvalues and vectors with the sign convention, shared with `FactorTransform::eigen`.
 
 ### `src/perturbation.rs`
 - `van_vleck(h_p, h_q, v_pq) -> Mat` — second-order correction `M_ij = ½ Σ_k V_ik V_kj [1/(ε_i − ε_k) + 1/(ε_j − ε_k)]` in the basis of `h_p`; diagonalises both Hamiltonians.
