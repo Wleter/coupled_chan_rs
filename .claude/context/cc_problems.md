@@ -30,25 +30,25 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
   `au_node(graph, input)`, `zeeman_node(graph, b, g)`, `Structure<S>` =
   `(Arc<FactorSpace>, S)`, `operator_term(builder, name, factor, (structure, basis), op)` (blocks
   node + asymptotic term), `register_atom(builder, nodes, prefix, (AtomParamsInputs, b_field),
-  (hifi, zeeman_e, zeeman_n))`.
+  (hifi, zeeman_e, zeeman_n))`, `spin_spin_term(builder, nodes, (spin_spin, spin_orbit), op)` (optional radial term
+  `spin_rot_coupling`; returns the node of whether it is included).
 
 ### `src/problems/diatom_in_b_field.rs` — `"diatom in B field"`
 - `DiatomInBFieldBasis` (flattened `DiatomRecipe`, `projection`, `l_parity`),
   `DiatomInBFieldParams` (`b_field`, nested `AtomParams` ×2, `red_mass`, `pecs`, `scalings`,
-  `spin_orbit`) — both `Parameters`.
+  `spin_spin: bool` (default false: no `−α²/r³`), `spin_orbit`) — both `Parameters`.
 - `ScanProblem` impl: basis `l`; params `magnetic_field`, `pec_scaling`, `red_mass`; search
   all three; levels `magnetic_field`.
 - `validate` — a curve for every total electronic spin (error, not a panic).
 - `build` — nodes: `CoupledSIDiatom` space (from the recipe), basis (identical-atom symmetry if
   homonuclear, projection, `l` parity; blocked by `l`), channels, reduced mass; asymptotic terms
   `atom_{a,b}.{hifi,zeeman_e,zeeman_n}`; radial terms per `S` named `"{S}"` (projector maskings
-  and scaled curves in separate nodes, zipped) and `spin_rot_coupling` (`second_order_so` with
-  `spin_spin_curve`).
+  and scaled curves in separate nodes, zipped) and optional `spin_rot_coupling` (`spin_spin_term`).
 
 ### `src/problems/rotor_atom_in_b_field.rs` — `"rotor + atom in B field"`
 - `RotorAtomInBFieldBasis` (flattened `RotorAtomRecipe`, `projection`, `l_parity`);
   `RotorSpinParams`, `RotorParams` (nested, `Parameters`), `RotorAtomInBFieldParams`
-  (`b_field`, `red_mass`, `rotor_spins`, `atom`, `rotor`, `pes`, `scalings`, `spin_orbit`).
+  (`b_field`, `red_mass`, `rotor_spins`, `atom`, `rotor`, `pes`, `scalings`, `spin_spin`, `spin_orbit`).
 - `ScanProblem` impl: basis `n_max`, `l_max`, `n_tot` (keeps the `TotalRotationRecipe` kind);
   params `magnetic_field`, `pes_scaling`, `red_mass`; search all three;
   levels `magnetic_field`.
@@ -58,7 +58,7 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
   `rotor.zeeman_e`, `rotor.zeeman_n_a/b`, `rotor.aniso_hifi_a/b`, `rotor.e_rot`,
   `rotor.n_a/b_rot`; private `constant_term`/`zeeman_term`); radial `pes_s_{S}_lambda_{λ}`
   (`(S, λ)` list node, λ ascending; maskings and scaled components zipped) and
-  `spin_rot_coupling`.
+  optional `spin_rot_coupling`.
 
 ### `src/problems/molecule_shielding.rs` — `"molecule shielding"`
 - Two identical spin-free polar molecules in a static electric field (Mukherjee et al.,

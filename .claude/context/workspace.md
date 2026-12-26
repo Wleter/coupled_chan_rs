@@ -45,7 +45,7 @@ where a helper lives and what its visibility is.
 
 `coupled_chan_py/` is a Python package for analysing results (numpy/pandas/pyarrow; `cc_analysis.dataset` reads
 the datasets: `read_scattering`, `read_dataset` for all other scans; `cc_analysis.rates`:
-cross sections (weights and `g` from the channel names, without names `g` and optional `m_degeneracy` by hand), rate constants, sums over `M`, thermal averages; tests in `coupled_chan_py/tests`, run there with
+cross sections (weights and `g` from the channel names, `m_degeneracy` and `g` override them, without names `g` is required), rate constants, sums over `M`, thermal averages; tests in `coupled_chan_py/tests`, run there with
 `../.venv/bin/python -m pytest`); not part of the
 Cargo workspace.
 

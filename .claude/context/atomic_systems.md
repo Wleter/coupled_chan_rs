@@ -53,7 +53,7 @@ definitions), `cc_calculations` (`potential_scalings.rs` uses the PEC/PES scalin
   `UncoupledDiatom`, `CoupledFDiatom`; `CoupledSIDiatom { s_tot, i_tot, l }` (+
   `spin_projector(S)`, `second_order_so()`), `CoupledFTotDiatom { f_tot, l }`, `CoupledDiatom
   { fl_tot }` (all `m_l` always); the last three have `allowed_for_identical_atoms(labels)`.
-- `spin_spin_curve(second_order_so: Option<&Interactions>)` — `−α²/r³` plus the optional curve
+- `spin_spin_curve(dipole: bool, second_order_so: Option<&Interactions>) -> Option<_>` — `−α²/r³` if `dipole`, plus the optional curve
   (radial part of `second_order_so`).
 
 ### `src/tram.rs` — TRAM states (no `cc_system` use)

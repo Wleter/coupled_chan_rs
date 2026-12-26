@@ -104,10 +104,11 @@ antisymmetrised products are complete (5 of 5) and give the thresholds of the di
    22 MHz up to 1000 G (`n = 1` only). To do in subtask 6: degenerate field-free levels (couplings of zero), ties by label.
 3. `state` numbers pairs of particle states. In addition each channel has a `degeneracy`: the number of equivalent channels it
    stands for, i.e. for which changing `m_l` or `M_N` would give the same results but only one is in the basis (`2l + 1`,
-   `2N + 1`), otherwise 1. It weights elastic and inelastic sums and replaces the flag `m_degeneracy` of `cc_analysis`. The
+   `2N + 1`), otherwise 1. It weights elastic and inelastic sums and is the default of `cc_analysis`. The
    problem sets it, only where it holds: `l` (or `N`) conserved and results independent of the projection, so not with
-   the spin–spin term, spin–rotation or anisotropic hyperfine coupling. For diatoms the spin–spin term is always
-   registered, so whether `2l + 1` applies there is to be settled in subtask 5.
+   the spin–spin term, spin–rotation or anisotropic hyperfine coupling. The spin–spin term is an
+   input (`spin_spin`, off by default) for this: diatoms have `2l + 1` if neither `spin_spin` nor `spin_orbit` is included and the
+   basis has only `m_l = 0` (`single`, `l_max`), otherwise 1. `m_degeneracy` of `cc_analysis` overrides the saved weights.
 4. Exchange factor `g` of identical particles: saved per entrance state, separately from `degeneracy`, since it multiplies the
    whole cross section and not single partial waves. It follows from the name: 2 if the particles are identical and in the same state, otherwise 1.
    `g` of `cross_sections` then defaults to the saved value.
@@ -123,9 +124,12 @@ Each compiles and is reviewed on its own.
    CaF example (no `entrance` grid).
 4. [x] cc_analysis: `SMatrix.channels`, `find` (exact order of identical particles: the files do not say whether they are identical),
    `state_name`; `cross_sections` weights by `degeneracy` and takes `g` from `exchange_factor`, without names `g` is required and
-   `m_degeneracy` works as before (author's decision: remove it after subtask 6); `sum_over` compares the names of the entrance states.
+   `m_degeneracy` gives the weights by hand; `sum_over` compares the names of the entrance states.
    A change of `l`, `m_l` alone is elastic. Files with different columns in one directory stay rejected, the error names the columns.
-5. [ ] atomic_systems: atom eigenstates and `CoupledSIDiatom` overlaps; diatom names. Test: thresholds equal to the
-   diagonalised ones, `UᵀU = 1`, homo- and heteronuclear, `A < 0`, `m_l ≠ 0`.
-6. [ ] rotor eigenstates and `RotorAtom` overlaps; rotor + atom names, complete and truncated. Then remove `m_degeneracy` of `cc_analysis`.
+5a. [x] cc_problems: optional spin–spin term (`spin_spin`), `common::spin_spin_term` returns whether the term is included;
+   cc_analysis: `m_degeneracy` overrides the saved `degeneracy`.
+5b. [ ] atomic_systems: atom eigenstates (labels, levels, vectors). Test: `A < 0`, zero field, against the diagonalised atom.
+5c. [ ] atomic_systems, cc_problems: `CoupledSIDiatom` overlaps; diatom names and `degeneracy`. Test: thresholds equal to the
+   diagonalised ones, `UᵀU = 1`, homo- and heteronuclear, `m_l ≠ 0`.
+6. [ ] rotor eigenstates and `RotorAtom` overlaps; rotor + atom names, complete and truncated.
 7. [ ] `cc_analysis`: differential cross sections. Test: their integral gives `σ`.
