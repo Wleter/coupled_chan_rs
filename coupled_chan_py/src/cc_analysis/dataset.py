@@ -144,40 +144,39 @@ class SMatrix:
         """Positions of the channels of the entrance state, one for each of its partial waves."""
         return np.flatnonzero(self.state == self.state[self.entrance])
 
-    def _weights(self, m_degeneracy: bool) -> np.ndarray:
-        """Weights of the entrance channels in the sums over them: `degeneracy`, or without names
-        `2l + 1` or 1."""
+    def _weights(self, m_degeneracy: bool | None) -> np.ndarray:
+        """Weights of the entrance channels in the sums over them: `2l + 1` or 1 if `m_degeneracy` is
+        given, otherwise `degeneracy`, or 1 without names."""
         channels = self.entrance_channels()
-        if self.degeneracy is not None:
-            if m_degeneracy:
-                raise ValueError("m_degeneracy is only for channels without names, these have their degeneracy")
+        if m_degeneracy is None and self.degeneracy is not None:
             return self.degeneracy[channels]
 
         l = self.l[channels]
 
         return 2 * l + 1 if m_degeneracy else np.ones_like(l)
 
-    def elastic(self, m_degeneracy: bool = False) -> float:
+    def elastic(self, m_degeneracy: bool | None = None) -> float:
         """`Σ_j Σ_i |δ_ij - S_ij|²` over the entrance channels `j`, `i`, at most 4 per channel `j`.
 
         A change of the relative motion alone, i.e. of `l` or `m_l`, is thus elastic.
 
-        Here and in the other processes, each channel `j` is counted `degeneracy` times. Channels
-        without names are counted once, or `2 l_j + 1` times with `m_degeneracy`: for their
-        projections `m_l`, if these are equivalent and only one is in the basis.
+        Here and in the other processes, each channel `j` is counted `degeneracy` times, or once if
+        the channels have no names. `m_degeneracy` overrides it: `True` counts the channel
+        `2 l_j + 1` times, for its projections `m_l` if they are equivalent and only one is in the
+        basis, and `False` once.
         """
         channels = self.entrance_channels()
         t = np.eye(len(channels)) - self.s[np.ix_(channels, channels)]
 
         return float(np.sum(np.abs(t) ** 2 * self._weights(m_degeneracy)))
 
-    def inelastic(self, m_degeneracy: bool = False) -> float:
+    def inelastic(self, m_degeneracy: bool | None = None) -> float:
         """`Σ_j Σ_i |S_ij|²` over the entrance channels `j` and the channels `i` of other states."""
         others = self.state != self.state[self.entrance]
 
         return float(np.sum(np.abs(self.s[np.ix_(others, ~others)]) ** 2 * self._weights(m_degeneracy)))
 
-    def reactive(self, m_degeneracy: bool = False) -> float:
+    def reactive(self, m_degeneracy: bool | None = None) -> float:
         """Probability `Σ_j Σ_i |S_0,ij|²` of the loss at short range, summed over the entrance
         channels `j`; 0 without absorption."""
         if self.s_0 is None:

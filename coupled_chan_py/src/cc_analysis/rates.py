@@ -32,7 +32,7 @@ _NODES = 32
 _MAX_OUTSIDE = 0.01
 
 
-def cross_sections(data: pd.DataFrame, g: float | None = None, m_degeneracy: bool = False) -> pd.DataFrame:
+def cross_sections(data: pd.DataFrame, g: float | None = None, m_degeneracy: bool | None = None) -> pd.DataFrame:
     """Returns the cross sections and rate constants of each point of `data` from `read_scattering`.
 
     The columns are the parameters of `data` and
@@ -55,16 +55,16 @@ def cross_sections(data: pd.DataFrame, g: float | None = None, m_degeneracy: boo
 
     `P` is summed over the partial waves in the calculation, so with a conserved projection these are
     only contributions to be added with `sum_over`. Each partial wave of the entrance state is counted
-    `degeneracy` times if the channels have names.
+    `degeneracy` times if the channels have names, otherwise once.
 
-    With `m_degeneracy`, only for channels without names, each partial wave `l` of the entrance state
-    is counted `2l + 1` times. It is for bases of the states `|l 0⟩` (`single` and `l_max` of the input
+    `m_degeneracy` overrides this: with `False` each partial wave `l` of the entrance state is counted
+    once, with `True` `2l + 1` times. The latter is for bases of the states `|l 0⟩` (`single` and `l_max` of the input
     `l`), when `l` is conserved and the results do not depend on its projection. If the projections
     are in the basis (`l_max_projections`) or are added with `sum_over`, it overcounts them. It is also
     not for the coupled states `|(n l) N 0⟩`, where the degeneracy is `2N + 1`: include it in `g` for a
     calculation of a single `N`.
 
-    Raises `ValueError` if `g` is missing or `m_degeneracy` is used for channels with names.
+    Raises `ValueError` if `g` is missing for channels without names.
     """
     rows = [
         _cross_sections(s, mass, g, m_degeneracy) if isinstance(s, SMatrix) else {}
@@ -76,7 +76,7 @@ def cross_sections(data: pd.DataFrame, g: float | None = None, m_degeneracy: boo
     return data.drop(columns=SCATTERING_RESULTS).join(calculated)
 
 
-def _cross_sections(s: SMatrix, mass: float, g: float | None, m_degeneracy: bool) -> dict[str, float | str | None]:
+def _cross_sections(s: SMatrix, mass: float, g: float | None, m_degeneracy: bool | None) -> dict[str, float | str | None]:
     g = s.exchange_factor if g is None else g
     if g is None:
         raise ValueError("the channels have no names, give g: 2 for identical particles in the same state, otherwise 1")

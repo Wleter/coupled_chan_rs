@@ -27,7 +27,9 @@ def named(s, label, degeneracy, exchange_factor=1, entrance=0):
     levels = np.stack([state, np.zeros_like(state)], axis=1)
     names = {"fields": ["l", "m_l", "m_a"], "label": label, "levels": levels, "exchange_factor": exchange_factor}
 
-    return replace(s_matrix(s, state=state, entrance=entrance), degeneracy=np.array(degeneracy), **names)
+    l = label[:, 0].astype(int)
+
+    return replace(s_matrix(s, state=state, entrance=entrance), l=l, degeneracy=np.array(degeneracy), **names)
 
 
 def dataset(rows):
@@ -92,8 +94,11 @@ def test_named_channels():
     assert rates["sigma_inelastic"][0] == pytest.approx(2 * math.pi / 0.1**2 * inelastic)
 
     np.testing.assert_allclose(cross_sections(data, g=1)["sigma_elastic"], rates["sigma_elastic"] / 2)
-    with pytest.raises(ValueError, match="have their degeneracy"):
-        cross_sections(data, m_degeneracy=True)
+    # the saved degeneracy is overridden by 1 or 2l + 1
+    for m_degeneracy, w in [(False, 1), (True, 5)]:
+        inelastic = 0.7**2 + w * 0.8**2
+        rates = cross_sections(data, m_degeneracy=m_degeneracy)
+        assert rates["sigma_inelastic"][0] == pytest.approx(2 * math.pi / 0.1**2 * inelastic)
 
 
 def test_missing_exchange_factor():
