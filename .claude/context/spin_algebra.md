@@ -1,4 +1,4 @@
-<!-- synced: 96a6f05 -->
+<!-- synced: f841437 -->
 # spin_algebra
 
 Angular-momentum algebra for spin and rotational matrix elements: spin state types (`Spin`,

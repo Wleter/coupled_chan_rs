@@ -1,4 +1,4 @@
-<!-- synced: f2c535c -->
+<!-- synced: f841437 -->
 # cc_problems
 
 Concrete problem definitions run by the CLI: each implements `cc_calculations::Problem`
@@ -71,7 +71,7 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
 - `ScanProblem` impl: basis `l`, `n_max`, `n_tilde_max_p`, `n_tilde_max_q` (both set `Some`); params `electric_field`, `red_mass`;
   search both; levels `electric_field`.
 - `build` — undressed `RotorRotor` → `DressedRotorRotor` (dressed up to `max(ñ_max_p, ñ_max_q)`) →
-  symmetrised `TransformedBasis<u32, Symmetrised>` blocked by `l` → `Channels::of_transformed`.
+  symmetrised `Basis<u32>` blocked by `l` → `Channels::of_basis`.
 - Channels are named (`builder.channel_states` from `DressedRotorRotor::channel_states`).
 - Channels (`P`) have both `ñ ≤ ñ_max_p`; `Q` is the rest, with the same projection, parity and `l`.
 - Asymptotic terms `rotor_energy`, `stark`; radial `dipole_dipole` (curve `μ²/r³`), optional `long_range`

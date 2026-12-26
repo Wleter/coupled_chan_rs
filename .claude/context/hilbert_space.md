@@ -1,4 +1,4 @@
-<!-- synced: afc2ee8 -->
+<!-- synced: f841437 -->
 # hilbert_space
 
 Foundation for writing Hamiltonian matrix elements on product spaces. A `FactorSpace` is an
@@ -6,7 +6,7 @@ ordered list of factors with labels of arbitrary types (`push_factor` returns a 
 `FactorId<T>`); a `Basis<K>` selects product states and partitions them into blocks by a key.
 `FactorOperator`s are basis-independent sums of terms whose parts act on a few factors
 (`factor_mel!`, `factor_diag_mel!`), assembled into `faer::Mat<f64>` in a basis; factors and
-whole bases can be transformed (`FactorTransform`, `TransformedBasis`). Labels are stored
+whole bases can be transformed (`FactorTransform`, `Basis::combined`; being unified, RM-12). Labels are stored
 type-erased and downcast through their handles. faer-only.
 
 **Depends on (internal):** `cc_matrix_utils[faer]` (`faer::diagonalize`); dev: `cc_math_utils`
@@ -43,8 +43,9 @@ Type-erased label storage and product-state enumeration under `FactorSpace`.
 - `FactorSpace` (not `Clone`, shared via `Arc`) — ordered factors with their keys; `push_factor(labels)`, `push_basis(&Basis<K>) -> FactorId<InnerState>` (basis states as one factor).
 - `FactorSpace::{label, factor_labels}` — typed labels, check the key; `select(filter, key) -> Basis<K>`, `select_unblocked(filter) -> Basis<()>`.
 - `InnerState` — label of a basis factor: `Arc<FactorSpace>` + `Arc<BasisElementIndices>` (cheap clone for `factor_mel!`); `space`, `indices`, `Index<FactorId<T>>` (inner labels, checks the inner key, so `p[pair][s]`), `PartialEq` (same space by pointer, same indices), `Debug` (inner labels only).
-- `Block<K>` — `key`, `offset`, `elements`, `len`, `is_empty` (never empty in a `Basis`).
-- `Basis<K>` — `Arc<FactorSpace>` plus blocks; `space`, `blocks`, `len`, `is_empty`, `elements` (basis order), `element(index)`; `Index<(usize, FactorId<T>)>`.
+- `Block<K>` — `key`, `offset`, `range` (state indices in the basis), `len`, `is_empty` (never empty in a `Basis`).
+- `Basis<K>` — states of one space in blocks, either product states (from `select`) or combinations of them (from `combined`, `symmetrised`); `space`, `blocks`, `len`, `is_empty`, `terms(index)` (product states with coefficients, any basis); only for product states (panic otherwise): `elements` (slice in basis order), `element(index)`, `Index<(usize, FactorId<T>)>`, `push_basis`.
+- crate-private: `Combination = Vec<(usize, f64)>`, `Basis::{of_combinations, parts}`, `into_blocks(BTreeMap)`.
 
 ### `src/factor_operator.rs`
 Operators: basis-independent sums of terms, assembled into `faer::Mat<f64>`.
@@ -54,8 +55,7 @@ Operators: basis-independent sums of terms, assembled into `faer::Mat<f64>`.
 - `lifted(outer_space, FactorId<InnerState>)` — operator on the inner space → one dense part on the basis factor (matrix in the inner basis, read back from the factor's labels); cross terms between basis factors via `tensor` of lifted operators.
 - `tensor(&other)` — pairwise products of terms; panics "tensor product of operators acting on a common factor".
 - `transformed(old_space, &FactorTransform)` — parts on the transformed factor become `Dense(Tᵀ A T)` (`T = U` on that factor, identity on the part's others) under the transform's new key; other parts unchanged (needs orthonormal `U`). Multi-factor parts check the transform's dense limit.
-- `assemble(&Basis<K>)` (full), `assemble_blocks(&Basis<K>)` (diagonal blocks only), `assemble_between(&Basis<K>, &Basis<L>)` (rectangular, spaces with equal factor keys).
-- `assemble_transformed(&TransformedBasis)`, `assemble_transformed_blocks(..)`, `assemble_transformed_between(&bra, &ket)` — `Uᵀ O V`, assembling only the underlying states in use (private `combined_elements`); cost linear in the sparse terms.
+- `assemble(&Basis<K>)` (full), `assemble_blocks(&Basis<K>)` (diagonal blocks only), `assemble_between(&Basis<K>, &Basis<L>)` (rectangular, spaces with equal factor keys); for combinations `Uᵀ O V`, assembling only the product states in use (private `matrix_between`, `States`, `UsedElements`), cost linear in the terms.
 - `factor_matrix(space, factor)` — matrix on one factor alone (all parts must act only on it).
 - `Add`, `AddAssign` (concatenate terms), `Mul<f64>` both ways (scale coefficients).
 - private `add_elements` — per term, groups ket states by `spectator_keys` excluding the factors of non-diagonal parts, evaluates each bra only within its group, value `coef × Π part` (stops at 0).
@@ -66,19 +66,15 @@ Operators: basis-independent sums of terms, assembled into `faer::Mat<f64>`.
 ### `src/factor_transform.rs`
 - `FactorTransform<L>` — new states of one factor: matrix `U` (columns = new states in the old ones), labels, new key; `factor`, `labels`, `to_matrix`, `with_dense_limit(max_states)`.
 - `FactorTransform::new(id, U, labels)` — dense.
-- `FactorTransform::sparse(space, id, states)` — from column terms; panics on empty states or non-orthonormal columns (`ORTHONORMAL_TOLERANCE = 1e-12`).
+- `FactorTransform::sparse(space, id, states)` — from column terms (`TransformedState<L> { label, terms }`); panics on empty states or non-orthonormal columns (`ORTHONORMAL_TOLERANCE = 1e-12`).
 - `FactorTransform::eigen(space, id, operator, block, label)` — eigenvectors per block, ascending rank, largest component positive; `label` returning `None` truncates.
 - crate-private enum `TransformMatrix { Dense(Mat), Sparse { rows, columns: Vec<Vec<(usize, f64)>> } }` — `nrows`, `ncols`, `dot_column(k, f) = Σ_i U[i,k] f(i)` (sparse visits only the terms).
 - `FactorSpace::transformed(&transform) -> (FactorSpace, FactorId<L>)` — factor replaced under the transform's key, others keep theirs.
 
-### `src/product_transform.rs`
-Product-level transforms (no product structure afterwards; operators assembled underneath and transformed).
-- `TransformedState<L>` (pub `label`, `terms: Vec<(usize, f64)>` = underlying basis index + coefficient), `new`.
-- `TransformedBlock<K, L>` — `key`, `offset`, `states`, `len`, `is_empty`.
-- `TransformedBasis<K, L>` — space, flattened underlying `elements`, blocks by key of the new labels; `space`, `elements`, `blocks`, `len`, `is_empty`, `states`, `state(index)`. Orthonormality not checked.
-- `Basis::transformed(states, key) -> TransformedBasis` — panics on empty terms or out-of-range indices. Block selection = which states are passed (one symmetry) vs. symmetry in the key (all).
-- `Basis::symmetrised_states(exchange) -> Vec<TransformedState<Symmetrised>>` — `(|x⟩ ± φ(x)|x'⟩)/√2` from `exchange(x) = (partner indices, phase φ(x))`; self-partners have sign `φ(x)`; panics if `exchange` leaves the basis or is not an involution.
-- `Symmetrised` (pub `state` = first partner's basis index, `sign` = ±1).
+### `src/combined_basis.rs`
+Bases of combinations of the states of another basis (RM-12).
+- `Basis::combined(states: (key, terms) pairs) -> Basis<K2>` — orthonormal combinations (checked, `1e-12`) of the states, given by index and coefficient; combinations of combinations are expanded in the product states; keeps the given order within a block. Panics on empty terms or out-of-range indices.
+- `Basis::symmetrised(exchange, key) -> Basis<K2>` — `(|x⟩ ± φ(x)|x'⟩)/√2` from `exchange(x) = (partner indices, phase φ(x))`; self-partners have sign `φ(x)`; `key(&block key, sign) -> Option<K2>`, `None` leaves the state out. Panics if `exchange` leaves the block or is not an involution.
 
 ### `src/perturbation.rs`
 - `van_vleck(h_p, h_q, v_pq) -> Mat` — second-order correction `M_ij = ½ Σ_k V_ik V_kj [1/(ε_i − ε_k) + 1/(ε_j − ε_k)]` in the basis of `h_p`; diagonalises both Hamiltonians.

@@ -1,4 +1,4 @@
-<!-- synced: f2c535c -->
+<!-- synced: f841437 -->
 # atomic_systems
 
 Physics building blocks for concrete systems: serde/schema *recipes* that push atom, diatom and
@@ -92,7 +92,7 @@ definitions), `cc_calculations` (`potential_scalings.rs` uses the PEC/PES scalin
 - `DressedRotorRotor` (pub `spins_a, n_a, spins_b, n_b, l, exchange`; private undressed,
   intermediate and dressed spaces, both transforms) — `space`, `projection`, `l`, `operator(&op)`
   (undressed operator → dressed, transform `a` then `b` through the intermediate space),
-  `symmetrised_states(&basis)` (only the allowed sign; swap `a`/`b` factor indices, phase
+  `symmetrised(&basis) -> Basis<K>` (only the allowed sign, same block keys; swap `a`/`b` factor indices, phase
   `(−1)^l`; panics for distinguishable rotors or a basis of another space); private
   `exchange_partner`.
 - `DressedRotorRotor::channel_states(&symmetrised basis) -> cc_system::ChannelStates` — names `[l, m_l, n_a, m_a, …, n_b, m_b, …]`

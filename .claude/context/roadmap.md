@@ -42,6 +42,9 @@ whole; read a plan file only when working on it.
   decided) — plans/named_channels.md, "Rotor + atom"
 - RM-11 **coupled_chan_py** — differential cross sections from the saved S matrices, for problems with named
   channels; independent of RM-10 — idea — plans/named_channels.md, "Differential cross sections"
+- RM-12 **hilbert_space, spin_algebra, atomic_systems, cc_system, cc_problems** — one basis type of product states or their
+  combinations, transforms as bases nested in a space instead of transformed operators — in progress (branch
+  `simplifying`) — plans/basis_api.md
 
 Obstacles to creating problems and calculations and to reading results, not yet plans:
 `plans/usability.md`.
