@@ -9,13 +9,18 @@
 //!
 //! with the hyperfine constant `a_hifi` and the g-factors `g_e`, `g_n` in magnetic dipole units
 //! (`H_Z = −g μ B m`, `g` carrying its sign).
+//!
+//! [`atom_eigenstates`] gives the eigenstates of this Hamiltonian with the quantum numbers that
+//! name them, for the names of asymptotic channels.
 
+use cc_system::ParticleState;
 use hilbert_space::factor_operator::FactorOperator;
 use hilbert_space::factor_space::{
     FactorId,
     FactorSpace,
     ProductLabels,
 };
+use hilbert_space::factor_transform::FactorTransform;
 use hilbert_space::{
     factor_diag_mel,
     factor_mel,
@@ -26,6 +31,7 @@ use spin_algebra::half_integer::{
     HalfU32,
 };
 use spin_algebra::ops::{
+    clebsch_gordan_coef,
     dot,
     red_first_subsystem_mel_factor,
     red_second_subsystem_mel_factor,
@@ -43,6 +49,10 @@ use spin_algebra::{
 };
 
 use crate::operator_mel::dot_coupled;
+use crate::particle::{
+    ParticleEigenstate,
+    numbered_states,
+};
 
 /// Two coupled spins `|(s1 s2) S M⟩`.
 pub type TwiceSpin = SpinPair<HalfU32, HalfU32>;
@@ -152,13 +162,111 @@ impl AtomStructure for CoupledAtom {
     }
 }
 
+/// The factors of the operators of an [`AtomStructure`] in the Hamiltonian of the atom.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AtomFactors {
+    /// Factor `a_hifi` of [`AtomStructure::hifi`].
+    pub hifi: f64,
+    /// Factor `B g_e` of [`AtomStructure::zeeman_e`].
+    pub zeeman_e: f64,
+    /// Factor `B g_n` of [`AtomStructure::zeeman_n`].
+    pub zeeman_n: f64,
+}
+
+/// An eigenstate of a separated atom in a magnetic field.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AtomEigenstate {
+    /// The number of the level and the labels `f`, `m_f`, see [`atom_eigenstates`].
+    pub state: ParticleState,
+    pub energy: f64,
+    /// Coefficients of the state in the products `|s m_s⟩|i m_i⟩` with `m_s + m_i = m_f`, as
+    /// `(m_s, m_i, coefficient)`.
+    pub amplitudes: Vec<(HalfI32, HalfI32, f64)>,
+}
+
+/// Returns all eigenstates of the atom `recipe` with the Hamiltonian given by `factors`, in the
+/// order of their levels ([`numbered_states`]).
+///
+/// The Hamiltonian is diagonalised separately for every `m_f`. A state is labelled by `m_f` and by
+/// the `f` of the field-free state it correlates with: the states of one `m_f` have the order of
+/// the hyperfine levels, ascending in `f` if `a_hifi ≥ 0` and descending if `a_hifi < 0`. The label
+/// follows the state as the field changes, because for `a_hifi ≠ 0` the block of `m_f` is
+/// tridiagonal in `m_s` with nonzero couplings, so its levels do not cross.
+///
+/// Without a field the states are `|(s i) f m_f⟩` with the phases of the Clebsch–Gordan
+/// coefficients. In a field the sign of a state is fixed by making its largest coefficient in
+/// these states positive.
+///
+/// # Panics
+///
+/// Panics if the eigendecomposition of the Hamiltonian fails.
+pub fn atom_eigenstates(recipe: &AtomRecipe, factors: AtomFactors) -> Vec<AtomEigenstate> {
+    let mut space = FactorSpace::new();
+    let atom = CoupledAtom::push(&mut space, recipe);
+    let hamiltonian = factors.hifi * atom.hifi() + factors.zeeman_e * atom.zeeman_e() + factors.zeeman_n * atom.zeeman_n();
+
+    let (s, i) = (recipe.s.double_value(), recipe.i.double_value());
+    let mut eigenstates = vec![];
+    let transform = FactorTransform::eigen(
+        &space,
+        atom.f,
+        &hamiltonian,
+        |f| f.m(),
+        |&m, rank, energy| {
+            let rank = 2 * rank as u32;
+            let double_f = if factors.hifi < 0.0 {
+                s + i - rank
+            } else {
+                s.abs_diff(i).max(m.double_value().unsigned_abs()) + rank
+            };
+            let labels = vec![HalfI32::from_doubled(double_f as i32), m];
+            eigenstates.push(ParticleEigenstate {
+                energy,
+                projection: m,
+                labels: labels.clone(),
+            });
+
+            Some(labels)
+        },
+    );
+    let vectors = transform.to_matrix();
+    let energies: Vec<f64> = eigenstates.iter().map(|x| x.energy).collect();
+
+    (numbered_states(eigenstates).into_iter())
+        .map(|state| {
+            let column = (transform.labels().iter())
+                .position(|x| *x == state.labels)
+                .expect("the numbered states are those of the transform");
+            let amplitude = |m_s: Spin, m_i: Spin| {
+                (space.factor_labels(atom.f).enumerate())
+                    .map(|(row, &f)| vectors[(row, column)] * clebsch_gordan_coef(m_s, m_i, f))
+                    .sum()
+            };
+            let amplitudes = (get_spin_basis(recipe.s).into_iter())
+                .flat_map(|m_s| get_spin_basis(recipe.i).into_iter().map(move |m_i| (m_s, m_i)))
+                .filter(|(m_s, m_i)| m_s.m + m_i.m == state.labels[1])
+                .map(|(m_s, m_i)| (m_s.m, m_i.m, amplitude(m_s, m_i)))
+                .collect();
+
+            AtomEigenstate {
+                state,
+                energy: energies[column],
+                amplitudes,
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
     use cc_math_utils::assert_approx_eq;
     use hilbert_space::factor_space::Basis;
-    use hilbert_space::faer::Side;
+    use hilbert_space::faer::{
+        Mat,
+        Side,
+    };
     use spin_algebra::{
         hi32,
         hu32,
@@ -229,6 +337,120 @@ mod tests {
                 levels(&coupled, &coupled_basis),
                 1e-14
             );
+        }
+    }
+
+    fn labels(state: &AtomEigenstate) -> [HalfI32; 2] {
+        state.state.labels[..].try_into().expect("an atom has two labels")
+    }
+
+    /// Energies by the Breit–Rabi formula for `s = 1/2`, whose upper sign belongs to the field-free
+    /// level `f = i + 1/2`, for both signs of `a_hifi` from weak to strong fields.
+    #[test]
+    fn test_breit_rabi() {
+        let i = 1.0;
+        let recipe = AtomRecipe { i: hu32!(1), ..recipe() };
+
+        for hifi in [1.5, -1.5] {
+            for b_field in [0.0, 0.01, 1.0, 100.0] {
+                let (zeeman_e, zeeman_n) = (-2.0 * b_field, 0.3 * b_field);
+                let factors = AtomFactors {
+                    hifi,
+                    zeeman_e,
+                    zeeman_n,
+                };
+                let states = atom_eigenstates(&recipe, factors);
+                assert_eq!(states.len(), 6);
+
+                let splitting = hifi * (i + 0.5);
+                let x = (zeeman_n - zeeman_e) / splitting;
+                for state in &states {
+                    let [f, m] = labels(state).map(|x| x.value());
+                    let root = if m.abs() == i + 0.5 {
+                        1.0 + m.signum() * x
+                    } else {
+                        (1.0 + 4.0 * m * x / (2.0 * i + 1.0) + x * x).sqrt()
+                    };
+                    let sign = if f > i { 1.0 } else { -1.0 };
+                    let expected = -splitting / (2.0 * (2.0 * i + 1.0)) - zeeman_n * m + sign * splitting / 2.0 * root;
+
+                    assert_approx_eq!(state.energy, expected, 1e-13, "a = {hifi}, B = {b_field}, f = {f}, m = {m}");
+                }
+            }
+        }
+    }
+
+    /// The amplitudes are orthonormal and satisfy `H v = E v` with the Hamiltonian of
+    /// [`UncoupledAtom`], also for `s > 1/2`; levels are numbered in ascending energy.
+    #[test]
+    fn test_eigenstates_uncoupled() {
+        let recipe = AtomRecipe {
+            s: hu32!(3 / 2),
+            ..recipe()
+        };
+        let mut space = FactorSpace::new();
+        let atom = UncoupledAtom::push(&mut space, &recipe);
+        let basis = Arc::new(space).select_unblocked(|_| true);
+
+        for hifi in [1.5, -1.5] {
+            let (zeeman_e, zeeman_n) = (-2.0, 0.3);
+            let states = atom_eigenstates(
+                &recipe,
+                AtomFactors {
+                    hifi,
+                    zeeman_e,
+                    zeeman_n,
+                },
+            );
+            let hamiltonian = hifi * atom.hifi() + zeeman_e * atom.zeeman_e() + zeeman_n * atom.zeeman_n();
+            let hamiltonian = hamiltonian.assemble(&basis);
+
+            let vectors = Mat::from_fn(basis.len(), states.len(), |row, column| {
+                let m = (basis[(row, atom.s)].m, basis[(row, atom.i)].m);
+                let amplitude = states[column].amplitudes.iter().find(|x| (x.0, x.1) == m);
+                amplitude.map_or(0.0, |x| x.2)
+            });
+            let energies = Mat::from_fn(states.len(), states.len(), |i, j| if i == j { states[i].energy } else { 0.0 });
+
+            assert!((vectors.transpose() * &vectors - Mat::<f64>::identity(16, 16)).norm_max() < 1e-14);
+            assert!((&hamiltonian * &vectors - &vectors * energies).norm_max() < 1e-13);
+            assert!(states.is_sorted_by(|x, y| x.energy <= y.energy));
+            assert!((0..).zip(&states).all(|(level, x)| x.state.level == level));
+        }
+    }
+
+    /// Without a field the amplitudes are Clebsch–Gordan coefficients, also without the hyperfine
+    /// coupling, and degenerate levels are numbered by `m_f`.
+    #[test]
+    fn test_zero_field() {
+        let (s, i) = (hu32!(1 / 2), hu32!(3 / 2));
+
+        for (hifi, f_order) in [(1.5, [1, 2]), (-1.5, [2, 1])] {
+            let states = atom_eigenstates(&recipe(), field_free(hifi));
+            let ordered: Vec<_> = states.iter().map(labels).collect();
+            let expected: Vec<_> = (f_order.into_iter())
+                .flat_map(|f| (-f..=f).map(move |m| [f, m].map(HalfI32::from)))
+                .collect();
+            assert_eq!(ordered, expected);
+        }
+
+        for hifi in [1.5, 0.0, -1.5] {
+            for state in atom_eigenstates(&recipe(), field_free(hifi)) {
+                let [f, m] = labels(&state);
+                let f = spin!(HalfU32::from_doubled(f.double_value() as u32), m);
+                for &(m_s, m_i, amplitude) in &state.amplitudes {
+                    let expected = clebsch_gordan_coef(spin!(s, m_s), spin!(i, m_i), f);
+                    assert_approx_eq!(amplitude, expected, 1e-14, "a = {hifi}, f = {f:?}");
+                }
+            }
+        }
+    }
+
+    fn field_free(hifi: f64) -> AtomFactors {
+        AtomFactors {
+            hifi,
+            zeeman_e: 0.0,
+            zeeman_n: 0.0,
         }
     }
 }
