@@ -13,14 +13,16 @@
 //! [`atom_eigenstates`] gives the eigenstates of this Hamiltonian with the quantum numbers that
 //! name them, for the names of asymptotic channels.
 
+use std::sync::Arc;
+
 use cc_system::ParticleState;
+use hilbert_space::eigenstates::Eigenstates;
 use hilbert_space::factor_operator::FactorOperator;
 use hilbert_space::factor_space::{
     FactorId,
     FactorSpace,
     ProductState,
 };
-use hilbert_space::factor_transform::FactorTransform;
 use hilbert_space::{
     factor_diag_mel,
     factor_mel,
@@ -212,41 +214,34 @@ pub fn atom_eigenstates(recipe: &AtomRecipe, factors: AtomFactors) -> Vec<AtomEi
     let atom = CoupledAtom::push(&mut space, recipe);
     let hamiltonian = factors.hifi * atom.hifi() + factors.zeeman_e * atom.zeeman_e() + factors.zeeman_n * atom.zeeman_n();
 
+    let Eigenstates { basis, energies } = Arc::new(space).select(|_| true, |x| x[atom.f].m()).eigenstates(&hamiltonian);
+
     let (s, i) = (recipe.s.double_value(), recipe.i.double_value());
-    let mut eigenstates = vec![];
-    let transform = FactorTransform::eigen(
-        &space,
-        atom.f,
-        &hamiltonian,
-        |f| f.m(),
-        |&m, rank, energy| {
-            let rank = 2 * rank as u32;
+    let eigenstates: Vec<ParticleEigenstate> = (basis.blocks().iter())
+        .flat_map(|block| block.range().zip(0..).map(|(state, rank)| (*block.key(), state, 2 * rank)))
+        .map(|(m, state, double_rank): (HalfI32, usize, u32)| {
             let double_f = if factors.hifi < 0.0 {
-                s + i - rank
+                s + i - double_rank
             } else {
-                s.abs_diff(i).max(m.double_value().unsigned_abs()) + rank
+                s.abs_diff(i).max(m.double_value().unsigned_abs()) + double_rank
             };
-            let labels = vec![HalfI32::from_doubled(double_f as i32), m];
-            eigenstates.push(ParticleEigenstate {
-                energy,
+
+            ParticleEigenstate {
+                energy: energies[state],
                 projection: m,
-                labels: labels.clone(),
-            });
+                labels: vec![HalfI32::from_doubled(double_f as i32), m],
+            }
+        })
+        .collect();
 
-            Some(labels)
-        },
-    );
-    let vectors = transform.to_matrix();
-    let energies: Vec<f64> = eigenstates.iter().map(|x| x.energy).collect();
-
-    (numbered_states(eigenstates).into_iter())
+    (numbered_states(eigenstates.clone()).into_iter())
         .map(|state| {
-            let column = (transform.labels().iter())
-                .position(|x| *x == state.labels)
-                .expect("the numbered states are those of the transform");
+            let index = (eigenstates.iter())
+                .position(|x| x.labels == state.labels)
+                .expect("the numbered states are the eigenstates");
             let amplitude = |m_s: Spin, m_i: Spin| {
-                (space.factor_labels(atom.f).enumerate())
-                    .map(|(row, &f)| vectors[(row, column)] * clebsch_gordan_coef(m_s, m_i, f))
+                (basis.terms(index))
+                    .map(|(x, coef)| coef * clebsch_gordan_coef(m_s, m_i, x[atom.f]))
                     .sum()
             };
             let amplitudes = (get_spin_basis(recipe.s).into_iter())
@@ -257,7 +252,7 @@ pub fn atom_eigenstates(recipe: &AtomRecipe, factors: AtomFactors) -> Vec<AtomEi
 
             AtomEigenstate {
                 state,
-                energy: energies[column],
+                energy: energies[index],
                 amplitudes,
             }
         })
@@ -266,8 +261,6 @@ pub fn atom_eigenstates(recipe: &AtomRecipe, factors: AtomFactors) -> Vec<AtomEi
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use cc_math_utils::assert_approx_eq;
     use hilbert_space::factor_space::Basis;
     use hilbert_space::faer::{

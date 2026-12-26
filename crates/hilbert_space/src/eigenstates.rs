@@ -142,7 +142,6 @@ mod tests {
         FactorId,
         FactorSpace,
     };
-    use crate::factor_transform::FactorTransform;
     use crate::{
         factor_diag_mel,
         factor_mel,
@@ -260,7 +259,7 @@ mod tests {
         assert!((0..8).all(|i| actual.basis.terms(i).count() <= 2));
     }
 
-    /// The same states, energies and signs as the transform of a single factor.
+    /// The convention for the sign, in blocks of states that are not consecutive in the space.
     #[test]
     fn test_eigenstates_of_one_factor() {
         let mut space = FactorSpace::new();
@@ -272,29 +271,19 @@ mod tests {
             _ => 0.0,
         });
 
-        let mut energies = vec![];
-        let transform = FactorTransform::eigen(
-            &space,
-            level,
-            &operator,
-            |x| x % 2,
-            |_, _, energy| {
-                energies.push(energy);
-                Some(energies.len())
-            },
-        );
-        let eigenstates = Arc::new(space).select(|_| true, |x| x[level] % 2).eigenstates(&operator);
+        let Eigenstates { basis, energies } = Arc::new(space).select(|_| true, |x| x[level] % 2).eigenstates(&operator);
+        for block in basis.blocks() {
+            assert!(energies[block.range()].is_sorted());
+            for k in block.range() {
+                assert!(basis.terms(k).all(|(x, _)| x[level] % 2 == *block.key()));
 
-        assert_eq!(eigenstates.energies, energies);
-        let mut matrix = Mat::zeros(7, 7);
-        for k in 0..7 {
-            let terms: Vec<_> = eigenstates.basis.terms(k).collect();
-            terms.iter().for_each(|(x, c)| matrix[(x.index_of(level), k)] = *c);
-
-            let largest = terms.iter().map(|x| x.1).max_by(|a, b| a.abs().total_cmp(&b.abs()));
-            assert!(largest.unwrap() > 0.0, "k = {k}");
+                let largest = basis.terms(k).map(|x| x.1).max_by(|a, b| a.abs().total_cmp(&b.abs()));
+                assert!(largest.unwrap() > 0.0, "k = {k}");
+            }
         }
-        assert_eq!(matrix, transform.to_matrix());
+
+        let expected = Mat::from_fn(7, 7, |i, j| if i == j { energies[i] } else { 0.0 });
+        assert!((operator.assemble(&basis) - &expected).norm_max() < 1e-14 * expected.norm_max());
     }
 
     #[test]

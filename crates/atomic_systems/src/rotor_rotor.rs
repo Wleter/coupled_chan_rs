@@ -9,18 +9,18 @@
 //!
 //! of the rotors `a` and `b` ([`Rotor`]) and the partial waves. The operators of the pair are built
 //! in this space: the angular part of the dipole–dipole interaction ([`RotorRotor::dipole_dipole`])
-//! and the monomer operators of [`Rotor`]. [`RotorRotor::dressed`] transforms both rotations to
-//! field-dressed states ([`RotorRotation::dressing`]); the resulting [`DressedRotorRotor`] carries
-//! the operators to the dressed space and symmetrises bases of identical molecules
-//! ([`ExchangeSymmetry`]).
+//! and the monomer operators of [`Rotor`]. [`RotorRotor::dressed`] replaces both rotations by their
+//! field-dressed states ([`RotorRotation::dressing`]); the resulting [`DressedRotorRotor`] has the
+//! dressed space, in which the operators of the pair are assembled as they are, and symmetrises
+//! bases of identical molecules ([`ExchangeSymmetry`]).
 //!
 //! [`RotorRotation::dressing`]: crate::rotor::RotorRotation::dressing
 //!
 //! Operators are meant to be assembled only in the dressed space. The rotation factors of the
 //! undressed space have `(n_max + 1)²` states each, usually many more than the kept dressed
-//! states, so a basis of the undressed product space is much larger than the dressed one.
-//! [`DressedRotorRotor::operator`] transforms the operator parts acting on a rotation factor one
-//! at a time, so it never forms matrices larger than those of the parts.
+//! states, so a basis of the undressed product space is much larger than the dressed one. The
+//! parts of an operator that act on a single rotation are expressed in its dressed states one at a
+//! time, so no matrices larger than those of the parts are formed.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -40,7 +40,6 @@ use hilbert_space::factor_space::{
     FactorSpace,
     ProductState,
 };
-use hilbert_space::factor_transform::FactorTransform;
 use hilbert_space::faer::Mat;
 use serde::Deserialize;
 use spin_algebra::angular::Angular;
@@ -141,8 +140,8 @@ impl RotorRotor {
     /// units.
     ///
     /// The operator is a sum of the 9 products `C^(1)_qa(r̂_a) ⊗ C^(1)_qb(r̂_b) ⊗ C^(2)_−q(R̂)` with
-    /// `q = qa + qb`, each part acting on a single factor, so that dressing the rotations
-    /// transforms every part on its own factor.
+    /// `q = qa + qb`, each part acting on a single factor, so that every part is
+    /// expressed in the dressed states of its own rotation.
     pub fn dipole_dipole(&self) -> FactorOperator {
         let mut operator = FactorOperator::zero();
         for q_a in -1..=1 {
@@ -161,14 +160,15 @@ impl RotorRotor {
         operator
     }
 
-    /// Returns the pair with both rotations transformed to their field-dressed states with
+    /// Returns the pair with both rotations replaced by their field-dressed states with
     /// `ñ ≤ n_tilde_max` ([`RotorRotation::dressing`]).
     ///
     /// `space` is the space this pair was pushed into. Rotor `a` is dressed by the eigenstates of
     /// `hamiltonian_a`, which acts on its rotation factor only. Rotor `b` is dressed by the
     /// eigenstates of `hamiltonian_b`, acting on its rotation factor, if the rotors are
-    /// distinguishable; identical rotors take `None` and rotor `b` gets the transform of rotor
-    /// `a`, so both are dressed alike, as the exchange symmetry requires.
+    /// distinguishable; identical rotors take `None` and the states of rotor `b` get the
+    /// coefficients of those of rotor `a`, so both are dressed alike, as the exchange symmetry
+    /// requires.
     ///
     /// # Panics
     ///
@@ -179,26 +179,26 @@ impl RotorRotor {
     /// [`RotorRotation::dressing`]: crate::rotor::RotorRotation::dressing
     pub fn dressed(
         &self,
-        space: &Arc<FactorSpace>,
+        space: &FactorSpace,
         hamiltonian_a: &FactorOperator,
         hamiltonian_b: Option<&FactorOperator>,
         n_tilde_max: u32,
     ) -> DressedRotorRotor {
-        let transform_a = self.rotor_a.rot.dressing(space, hamiltonian_a, n_tilde_max);
-        let transform_b = match (self.exchange, hamiltonian_b) {
+        let (rot_a, rot_b) = (self.rotor_a.rot, self.rotor_b.rot);
+        let states_a = rot_a.dressing(space, hamiltonian_a, n_tilde_max).basis;
+        let states_b = match (self.exchange, hamiltonian_b) {
             (ExchangeSymmetry::Distinguishable, Some(hamiltonian_b)) => {
-                self.rotor_b.rot.dressing(space, hamiltonian_b, n_tilde_max)
+                rot_b.dressing(space, hamiltonian_b, n_tilde_max).basis
             }
             (ExchangeSymmetry::Distinguishable, None) => {
                 panic!("rotor b of distinguishable rotors dressed without its Hamiltonian")
             }
-            // identical rotors have rotation factors with equal labels, so the matrix fits
-            (_, None) => FactorTransform::new(self.rotor_b.rot.n, transform_a.to_matrix(), transform_a.labels().to_vec()),
+            (_, None) => rot_b.dressed_alike(space, &rot_a, &states_a),
             (_, Some(_)) => panic!("separate Hamiltonian of rotor b of identical rotors"),
         };
 
-        let (space_a, n_a) = space.transformed(&transform_a);
-        let (dressed_space, n_b) = space_a.transformed(&transform_b);
+        let (space_a, n_a) = space.replaced(&states_a, DressedRotation::labels(&states_a));
+        let (dressed_space, n_b) = space_a.replaced(&states_b, DressedRotation::labels(&states_b));
 
         DressedRotorRotor {
             spins_a: self.rotor_a.spins,
@@ -207,12 +207,8 @@ impl RotorRotor {
             n_b,
             l: self.l,
             exchange: self.exchange,
-            undressed_space: Arc::clone(space),
-            space_a,
             space: Arc::new(dressed_space),
-            transform_a,
-            transform_b,
-            energies_a: self.rotor_a.rot.dressed_energies(space, hamiltonian_a),
+            energies_a: rot_a.dressed_energies(space, hamiltonian_a),
         }
     }
 }
@@ -221,9 +217,9 @@ impl RotorRotor {
 /// `|s_a m⟩|i_aa m⟩|i_ab m⟩|ñ_a m⟩|s_b m⟩|i_ba m⟩|i_bb m⟩|ñ_b m⟩|l m_l⟩`, created by
 /// [`RotorRotor::dressed`].
 ///
-/// It owns the dressed space ([`Self::space`]) and the transforms that lead to it, to carry the
-/// operators of the undressed pair over ([`Self::operator`]). The spin and partial-wave handles
-/// are those of the undressed pair.
+/// The operators of the undressed pair are assembled in the bases of the dressed space
+/// ([`Self::space`]) as they are; if states are left out, this projects them onto the kept states.
+/// The spin and partial-wave handles are those of the undressed pair.
 pub struct DressedRotorRotor {
     pub spins_a: RotorSpins,
     pub n_a: FactorId<DressedRotation>,
@@ -232,12 +228,7 @@ pub struct DressedRotorRotor {
     pub l: FactorId<Angular>,
     pub exchange: ExchangeSymmetry,
 
-    undressed_space: Arc<FactorSpace>,
-    // the undressed space with only rotor `a` dressed, where `transform_b` is applied
-    space_a: FactorSpace,
     space: Arc<FactorSpace>,
-    transform_a: FactorTransform<DressedRotation>,
-    transform_b: FactorTransform<DressedRotation>,
     // all dressed states of rotor `a`, also those above `n_tilde_max`
     energies_a: Vec<(DressedRotation, f64)>,
 }
@@ -260,20 +251,6 @@ impl DressedRotorRotor {
     /// Returns the partial wave `l` in the product state `labels`.
     pub fn l(&self, labels: ProductState) -> u32 {
         labels[self.l].l_value()
-    }
-
-    /// Returns `operator`, an operator of the undressed pair, in the dressed space.
-    ///
-    /// Every part acting on a rotation factor is projected onto the kept dressed states of that
-    /// factor ([`FactorOperator::transformed`]), one rotation after the other.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `operator` acts on a factor that is not in the undressed space of this pair.
-    pub fn operator(&self, operator: &FactorOperator) -> FactorOperator {
-        operator
-            .transformed(&self.undressed_space, &self.transform_a)
-            .transformed(&self.space_a, &self.transform_b)
     }
 
     /// Returns the basis of the states of `basis`, a basis of product states of the dressed space,
@@ -442,6 +419,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::rotor::RotorRotation;
 
     fn rotor(name: &str, s: HalfU32, i_a: HalfU32, i_b: HalfU32) -> RotorRecipe {
         RotorRecipe {
@@ -531,25 +509,35 @@ mod tests {
         assert!(max_difference < 1e-14, "max difference {max_difference:e}");
     }
 
+    /// The states of `dressed` as columns expanded in the states of the factor of `rotation`.
+    fn dense_states(rotation: &RotorRotation, dressed: &Basis<HalfI32>, n_max: usize) -> Mat<f64> {
+        let mut u = Mat::zeros((n_max + 1).pow(2), dressed.len());
+        for k in 0..dressed.len() {
+            for (x, coef) in dressed.terms(k) {
+                u[(x.index_of(rotation.n), k)] = coef;
+            }
+        }
+
+        u
+    }
+
     /// The dressed operator equals `Tᵀ O T` with `O` the undressed operator in the full product
     /// basis and `T = U_a ⊗ U_b ⊗ I` built from the dressing matrices of distinguishable rotors in
     /// different fields.
     #[test]
     fn test_dressed_operator() {
         let (space, pair) = push(spinless_rotor("a"), spinless_rotor("b"), 2, 1);
-        let dressed = pair.dressed(
-            &space,
-            &stark_hamiltonian(&pair.rotor_a, 0.8),
-            Some(&stark_hamiltonian(&pair.rotor_b, 0.2)),
-            1,
-        );
+        let (rot_a, rot_b) = (pair.rotor_a.rot, pair.rotor_b.rot);
+        let (hamiltonian_a, hamiltonian_b) = (stark_hamiltonian(&pair.rotor_a, 0.8), stark_hamiltonian(&pair.rotor_b, 0.2));
+        let dressed = pair.dressed(&space, &hamiltonian_a, Some(&hamiltonian_b), 1);
         let undressed_basis = space.select_unblocked(|_| true);
         let dressed_basis = dressed.space().select_unblocked(|_| true);
         assert_eq!((undressed_basis.len(), dressed_basis.len()), (324, 64));
 
-        let (u_a, u_b) = (dressed.transform_a.to_matrix(), dressed.transform_b.to_matrix());
+        let u_a = dense_states(&rot_a, &rot_a.dressing(&space, &hamiltonian_a, 1).basis, 2);
+        let u_b = dense_states(&rot_b, &rot_b.dressing(&space, &hamiltonian_b, 1).basis, 2);
         assert!((&u_a - &u_b).norm_max() > 0.1);
-        let (n_a, n_b) = (pair.rotor_a.rot.n, pair.rotor_b.rot.n);
+        let (n_a, n_b) = (rot_a.n, rot_b.n);
         let transform = Mat::from_fn(undressed_basis.len(), dressed_basis.len(), |i, k| {
             let (x, y) = (undressed_basis.element(i), dressed_basis.element(k));
             if x[pair.l] == y[dressed.l] {
@@ -561,7 +549,7 @@ mod tests {
 
         let operator = pair.dipole_dipole();
         let expected = transform.transpose() * operator.assemble(&undressed_basis) * &transform;
-        let actual = dressed.operator(&operator).assemble(&dressed_basis);
+        let actual = operator.assemble(&dressed_basis);
 
         assert!(actual.norm_max() > 0.1);
         assert!((actual - expected).norm_max() < 1e-14);
@@ -575,7 +563,6 @@ mod tests {
     fn test_symmetrised() {
         let (space, pair) = push(spinless_rotor("a"), spinless_rotor("a"), 2, 1);
         let dressed = pair.dressed(&space, &stark_hamiltonian(&pair.rotor_a, 0.8), None, 1);
-        assert_eq!(dressed.transform_a.to_matrix(), dressed.transform_b.to_matrix());
         let basis = dressed.space().select_unblocked(|_| true);
 
         let symmetrised = dressed.symmetrised(&basis);
@@ -586,7 +573,7 @@ mod tests {
         let (antisymmetric, symmetric) = (&blocks[0], &blocks[1]);
         assert_eq!((antisymmetric.len(), symmetric.len()), (36, 28));
 
-        let matrix = dressed.operator(&pair.dipole_dipole()).assemble(&symmetrised);
+        let matrix = pair.dipole_dipole().assemble(&symmetrised);
         assert!(matrix.norm_max() > 0.1);
         for i in 0..antisymmetric.len() {
             for j in 0..symmetric.len() {
@@ -594,6 +581,18 @@ mod tests {
                 assert!(matrix[(i, j)].abs() < 1e-14, "i = {i}, j = {j}");
             }
         }
+    }
+
+    /// The states of rotor `b` of identical rotors have exactly the coefficients of rotor `a`.
+    #[test]
+    fn test_dressed_alike() {
+        let (space, pair) = push(spinless_rotor("a"), spinless_rotor("a"), 3, 0);
+        let (rot_a, rot_b) = (pair.rotor_a.rot, pair.rotor_b.rot);
+        let states_a = rot_a.dressing(&space, &stark_hamiltonian(&pair.rotor_a, 0.8), 2).basis;
+        let states_b = rot_b.dressed_alike(&space, &rot_a, &states_a);
+
+        assert_eq!(DressedRotation::labels(&states_a), DressedRotation::labels(&states_b));
+        assert_eq!(dense_states(&rot_a, &states_a, 3), dense_states(&rot_b, &states_b, 3));
     }
 
     /// Identical rotors with `s = 1/2` are fermions: 8 dressed states per rotor (`ñ ≤ 1`, two spin
@@ -708,7 +707,7 @@ mod tests {
             }
         }
 
-        let matrix = dressed.operator(&pair.dipole_dipole()).assemble(&basis);
+        let matrix = pair.dipole_dipole().assemble(&basis);
         for (i, x) in basis.elements().enumerate() {
             for (j, y) in basis.elements().enumerate() {
                 if expected(x) != expected(y) {

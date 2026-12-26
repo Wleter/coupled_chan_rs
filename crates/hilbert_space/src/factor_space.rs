@@ -11,9 +11,8 @@
 //! the factor `id`.
 //!
 //! A basis can also consist of combinations of product states ([`Basis::combined`],
-//! [`Basis::eigenstates`], [`Basis::symmetrised`]). A basis of product states can itself be a
-//! factor of another space ([`FactorSpace::push_basis`]), with [`InnerState`] labels that give the
-//! labels of the inner factors.
+//! [`Basis::eigenstates`], [`Basis::symmetrised`]). A basis of any kind can itself be a
+//! factor of a space ([`FactorSpace::push_basis`], [`FactorSpace::replaced`]).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -38,7 +37,7 @@ use crate::space::{
 };
 
 /// Identifies one factor (its labels) across the spaces that contain it: a factor keeps its key
-/// in a space derived by transforming another factor, and a replaced factor gets a new key.
+/// in a space derived by replacing other factors, and a factor made of a basis gets a new key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct FactorKey(u64);
 
@@ -56,7 +55,7 @@ pub(crate) const UNKNOWN_FACTOR: &str = "factor id of another factor space or of
 /// A typed handle to a factor of a [`FactorSpace`] whose labels have type `T`.
 ///
 /// A handle is valid for the space that created it and for spaces derived from it that contain the
-/// factor: those with *other* factors transformed or replaced, and subspaces with the factor. Using
+/// factor: those with *other* factors replaced, and subspaces with the factor. Using
 /// it with any other space panics.
 pub struct FactorId<T> {
     index: usize,
@@ -250,8 +249,7 @@ impl fmt::Debug for ProductState<'_> {
 ///
 /// Every factor has a unique key, which its [`FactorId`] and the operators acting on it check. A
 /// space is built once and then shared (e.g. behind an [`Arc`]); it is not [`Clone`], so a
-/// modified copy can never share keys with it, except through
-/// [`FactorSpace::transformed`](crate::factor_transform), [`FactorSpace::subspace`] and
+/// modified copy can never share keys with it, except through [`FactorSpace::subspace`] and
 /// [`FactorSpace::replaced`], which keep the keys of the untouched factors on purpose.
 #[derive(Debug, Default)]
 pub struct FactorSpace {
@@ -287,28 +285,6 @@ impl FactorSpace {
         self.keys.push(key);
 
         FactorId::new(self.factors.len() - 1, key)
-    }
-
-    /// Appends a factor whose states are the states of `basis`, a basis of another space, in
-    /// basis order, and returns its handle.
-    ///
-    /// The labels are [`InnerState`]s, which give the labels of the inner factors; operators on
-    /// the inner space act on the factor through
-    /// [`FactorOperator::lifted`](crate::factor_operator::FactorOperator::lifted).
-    ///
-    /// # Panics
-    ///
-    /// Panics if `basis` is empty or its states are combinations of product states.
-    pub fn push_basis<K>(&mut self, basis: &Basis<K>) -> FactorId<InnerState> {
-        let labels = basis
-            .elements()
-            .map(|state| InnerState {
-                space: Arc::clone(basis.space()),
-                indices: Arc::new(state.indices.clone()),
-            })
-            .collect();
-
-        self.push_factor(labels)
     }
 
     /// Returns the factors in order.
@@ -369,34 +345,6 @@ impl FactorSpace {
         (self.nested.iter())
             .find(|(key, _)| *key == self.keys[position])
             .map(|(_, basis)| basis)
-    }
-
-    /// Returns a copy of the space with factor `index` replaced by `labels` under the key `key`,
-    /// and the handle of the new factor; all other factors keep their keys.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `index` is out of range or `labels` is empty.
-    pub(crate) fn replace_factor<L: DynSubspaceElement>(
-        &self,
-        index: usize,
-        labels: Vec<L>,
-        key: FactorKey,
-    ) -> (Self, FactorId<L>) {
-        assert!(
-            index < self.factors.len(),
-            "factor {index} out of a space of {} factors",
-            self.factors.len()
-        );
-
-        let mut factors = self.factors.clone();
-        let mut keys = self.keys.clone();
-        let mut nested = self.nested.clone();
-        nested.retain(|(nested_key, _)| *nested_key != keys[index]);
-        factors[index] = SubspaceBasis::new(labels);
-        keys[index] = key;
-
-        (Self { keys, factors, nested }, FactorId::new(index, key))
     }
 
     /// Returns the number of product states, the product of the factor sizes.
@@ -707,57 +655,6 @@ impl<K> Basis<K> {
     }
 }
 
-/// A state of a basis used as the label of a factor ([`FactorSpace::push_basis`]): a product
-/// state of the inner space, whose labels are read with the inner space's [`FactorId`]s.
-///
-/// Cloning is cheap (two reference counts), as labels are cloned for every matrix element of
-/// [`factor_mel!`](crate::factor_mel). Two states are equal if they are the same product state
-/// of the same inner space.
-#[derive(Clone)]
-pub struct InnerState {
-    space: Arc<FactorSpace>,
-    indices: Arc<BasisElementIndices>,
-}
-
-impl InnerState {
-    /// Returns the inner space.
-    pub fn space(&self) -> &Arc<FactorSpace> {
-        &self.space
-    }
-
-    /// Returns the state as a product state of the inner space.
-    pub fn product_state(&self) -> ProductState<'_> {
-        ProductState {
-            space: &self.space,
-            indices: &self.indices,
-        }
-    }
-
-    pub(crate) fn indices(&self) -> &BasisElementIndices {
-        &self.indices
-    }
-}
-
-impl<T: DynSubspaceElement> Index<FactorId<T>> for InnerState {
-    type Output = T;
-
-    fn index(&self, id: FactorId<T>) -> &Self::Output {
-        self.product_state().label(id)
-    }
-}
-
-impl PartialEq for InnerState {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.space, &other.space) && self.indices[..] == other.indices[..]
-    }
-}
-
-impl fmt::Debug for InnerState {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.product_state().fmt(f)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -914,100 +811,5 @@ mod tests {
     #[should_panic(expected = "0 size basis is not allowed")]
     fn test_empty_factor() {
         FactorSpace::new().push_factor::<Vibrational>(vec![]);
-    }
-
-    struct Nested {
-        outer: Arc<FactorSpace>,
-        e: FactorId<ElectronSpin>,
-        n: FactorId<NuclearSpin>,
-        spins: Basis<i32>,
-        pair: FactorId<InnerState>,
-        vib: FactorId<Vibrational>,
-    }
-
-    /// Outer space with the spin states of odd projection (blocked by `m_e`) of an inner space as
-    /// one factor and the vibrational levels as another.
-    fn nested() -> Nested {
-        let mut inner = FactorSpace::new();
-        let e = inner.push_factor(ELECTRON.to_vec());
-        let n = inner.push_factor(NUCLEAR.to_vec());
-        let spins = Arc::new(inner).select(|s| (s[e].1 + s[n].1).rem_euclid(2) == 1, |s| s[e].1);
-
-        let mut outer = FactorSpace::new();
-        let pair = outer.push_basis(&spins);
-        let vib = outer.push_factor(VIBRATIONAL.to_vec());
-
-        Nested {
-            outer: Arc::new(outer),
-            e,
-            n,
-            spins,
-            pair,
-            vib,
-        }
-    }
-
-    #[test]
-    fn test_basis_as_factor() {
-        let Nested {
-            outer,
-            e,
-            n,
-            spins,
-            pair,
-            vib,
-        } = nested();
-        assert_eq!(outer.factor_labels(pair).len(), spins.len());
-
-        // the inner labels are readable in selections of the outer space
-        let basis = outer.select_unblocked(|s| s[pair][e].1 + s[pair][n].1 == 1 && s[vib].0 < 2);
-
-        // reference: inner basis order fastest, then the vibrational levels
-        let mut expected = vec![];
-        for v in &VIBRATIONAL[..2] {
-            for index in 0..spins.len() {
-                if spins.element(index)[e].1 + spins.element(index)[n].1 == 1 {
-                    expected.push((spins.element(index)[e], spins.element(index)[n], *v));
-                }
-            }
-        }
-
-        let actual: Vec<(ElectronSpin, NuclearSpin, Vibrational)> = (0..basis.len())
-            .map(|index| {
-                (
-                    basis.element(index)[pair][e],
-                    basis.element(index)[pair][n],
-                    basis.element(index)[vib],
-                )
-            })
-            .collect();
-        assert_eq!(actual, expected);
-
-        // equal if the same state of the same inner space
-        let label = |index| basis.element(index)[pair].clone();
-        assert_eq!(label(0), label(0));
-        assert_ne!(label(0), label(1));
-        let other = nested();
-        let first =
-            |outer: &Arc<FactorSpace>, pair: FactorId<InnerState>| outer.select_unblocked(|_| true).element(0)[pair].clone();
-        assert_eq!(
-            first(&outer, pair).product_state().indices(),
-            first(&other.outer, other.pair).product_state().indices()
-        );
-        assert_ne!(first(&outer, pair), first(&other.outer, other.pair));
-
-        assert_eq!(
-            format!("{:?}", label(0)),
-            format!("[{:?}, {:?}]", expected[0].0, expected[0].1)
-        );
-    }
-
-    #[test]
-    #[should_panic(expected = "factor id of another factor space or of a replaced factor")]
-    fn test_inner_label_of_another_space() {
-        let Nested { outer, pair, .. } = nested();
-        let Nested { n, .. } = nested();
-
-        let _ = outer.select_unblocked(|_| true).element(0)[pair][n];
     }
 }

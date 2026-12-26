@@ -98,6 +98,41 @@ impl FactorSpace {
         subspace
     }
 
+    /// Appends a nested factor whose states are the states of `basis`, a basis of another space,
+    /// with the labels `labels`, and returns its handle.
+    ///
+    /// Operators acting on the factors of that space are assembled in this one as they are, see
+    /// the [module documentation](crate::nested_factor). They can't tell apart two factors made of
+    /// the same inner factors, so those can be in a space only once; for a copy push the labels as
+    /// an ordinary factor, on which
+    /// [`FactorOperator::from_matrix`](crate::factor_operator::FactorOperator::from_matrix) takes
+    /// the matrix of an operator in `basis`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `basis` is empty, the number of labels differs from the number of its states, or
+    /// a factor of its space is already in this space, also inside a nested factor.
+    pub fn push_basis<K, L: DynSubspaceElement>(&mut self, basis: &Basis<K>, labels: Vec<L>) -> FactorId<L> {
+        check_labels(basis, &labels);
+        let keys = self.all_keys();
+        assert!(
+            basis.space().all_keys().iter().all(|key| !keys.contains(key)),
+            "basis of factors that are already in the space"
+        );
+
+        let id = self.push_factor(labels);
+        self.nested.push((id.erase().key(), Arc::new(basis.unblocked())));
+
+        id
+    }
+
+    /// Returns the keys of the factors of this space and of those inside nested factors.
+    fn all_keys(&self) -> Vec<FactorKey> {
+        let inner = self.nested.iter().flat_map(|(_, basis)| basis.space().all_keys());
+
+        self.keys.iter().copied().chain(inner).collect()
+    }
+
     /// Returns the space with the factors of the space of `basis` replaced by one factor, whose
     /// states are the states of `basis` with the labels `labels`, and the handle of that factor.
     ///
@@ -115,14 +150,7 @@ impl FactorSpace {
     /// Panics if `basis` is empty, the number of labels differs from the number of its states, or
     /// a factor of its space is not a factor of this space.
     pub fn replaced<K, L: DynSubspaceElement>(&self, basis: &Basis<K>, labels: Vec<L>) -> (FactorSpace, FactorId<L>) {
-        assert!(!basis.is_empty(), "factors replaced by an empty basis");
-        assert_eq!(
-            basis.len(),
-            labels.len(),
-            "nested factor with {} states but {} labels",
-            basis.len(),
-            labels.len()
-        );
+        check_labels(basis, &labels);
         let inner_keys = basis.space().keys();
         assert!(
             inner_keys.iter().all(|key| self.keys.contains(key)),
@@ -153,6 +181,18 @@ impl FactorSpace {
     }
 }
 
+/// Panics unless `basis` has states and `labels` one label for each of them.
+fn check_labels<K, L>(basis: &Basis<K>, labels: &[L]) {
+    assert!(!basis.is_empty(), "nested factor of an empty basis");
+    assert_eq!(
+        basis.len(),
+        labels.len(),
+        "nested factor with {} states but {} labels",
+        basis.len(),
+        labels.len()
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use faer::Mat;
@@ -161,7 +201,6 @@ mod tests {
     use crate::eigenstates::Eigenstates;
     use crate::factor_operator::FactorOperator;
     use crate::factor_space::ProductState;
-    use crate::factor_transform::FactorTransform;
     use crate::{
         factor_diag_mel,
         factor_mel,
@@ -411,57 +450,63 @@ mod tests {
         }
     }
 
-    /// One factor replaced by its eigenstates against the transform of the factor and of the
-    /// operators.
+    /// The orthonormal combinations of the states of `basis` given by the first `count` columns of
+    /// a rotation without symmetry, so that errors of indices and transposition show up.
+    fn rotated(basis: &Basis<()>, count: usize) -> (Basis<()>, Mat<f64>) {
+        let size = basis.len();
+        let mut u = Mat::<f64>::identity(size, size);
+        for k in 1..size {
+            let (sin, cos) = (0.4 + 0.3 * k as f64).sin_cos();
+            let plane = Mat::from_fn(size, size, |i, j| match (i, j) {
+                _ if (i, j) == (k - 1, k - 1) || (i, j) == (k, k) => cos,
+                _ if (i, j) == (k, k - 1) => sin,
+                _ if (i, j) == (k - 1, k) => -sin,
+                _ => f64::from(u8::from(i == j)),
+            });
+            u = u * plane;
+        }
+        let states = (0..count).map(|k| ((), (0..size).map(|i| (i, u[(i, k)])).collect()));
+
+        (basis.combined(states), u.subcols(0, count).to_owned())
+    }
+
+    /// One factor, first or not in the space, replaced by combinations of its states, against
+    /// `(U ⊗ I)ᵀ O (U ⊗ I)`.
     #[test]
-    fn test_same_as_factor_transform() {
-        let spaces = spaces();
-        let n = spaces.n;
-        let hamiltonian = factor_mel!([n], |[n]| if n.is_diagonal() { (n.bra * n.bra) as f64 } else { 0.3 });
+    fn test_one_factor_replaced() {
+        fn check<T: DynSubspaceElement>(spaces: &Spaces, factor: FactorId<T>, count: usize) {
+            let states = Arc::new(spaces.space.subspace([factor.erase()])).select_unblocked(|_| true);
+            let (states, u) = rotated(&states, count);
+            let (space, d) = spaces.space.replaced(&states, labels(count));
+            assert_eq!(space.position(d), spaces.space.position(factor));
+            let basis = Arc::new(space).select(|x| x[spaces.s] == 1 || !x[spaces.q], |x| x[spaces.q]);
 
-        for count in [4, 2] {
-            let transform = FactorTransform::eigen(
-                &spaces.space,
-                n,
-                &hamiltonian,
-                |_| (),
-                |_, rank, _| (rank < count).then_some(Dressed(rank)),
-            );
-            let (expected_space, expected_n) = spaces.space.transformed(&transform);
-            let expected_basis =
-                Arc::new(expected_space).select(|x| x[expected_n].0 + x[spaces.l] as usize != 2, |x| x[spaces.q]);
+            let factors = [spaces.n.erase(), spaces.l.erase(), spaces.s.erase(), spaces.q.erase()];
+            let full = Arc::new(spaces.space.subspace(factors)).select_unblocked(|_| true);
+            let position = spaces.space.position(factor);
+            let u = Mat::from_fn(full.len(), basis.len(), |i, k| {
+                let (x, y) = (full.element(i).indices(), basis.element(k).indices());
+                let is_equal = (0..x.len()).all(|p| p == position || x[p] == y[p]);
 
-            let dressed = Arc::new(spaces.space.subspace([n.erase()]))
-                .select_unblocked(|_| true)
-                .eigenstates(&hamiltonian)
-                .truncated(|_, rank, _| rank < count);
-            let (space, d) = spaces.space.replaced(&dressed.basis, labels(count));
-            assert_eq!(space.position(d), expected_n.index());
-            let basis = Arc::new(space).select(|x| x[d].0 + x[spaces.l] as usize != 2, |x| x[spaces.q]);
-            assert!(
-                basis
-                    .elements()
-                    .map(ProductState::indices)
-                    .eq(expected_basis.elements().map(ProductState::indices))
-            );
+                if is_equal { u[(x[position], y[position])] } else { 0.0 }
+            });
 
-            for operator in [
-                spaces.on_n(),
-                spaces.on_n_l(),
-                spaces.on_n_l().tensor(&spaces.on_q()),
-                spaces.on_n().tensor(&spaces.on_l()),
-                spaces.on_s().tensor(&spaces.on_q()),
-                spaces.on_n().tensor(&spaces.on_q()) + spaces.on_l() * 0.5,
-            ] {
-                let transformed = operator.transformed(&spaces.space, &transform);
+            for operator in [spaces.operators(), spaces.operators_across()].concat() {
+                let expected = u.transpose() * operator.assemble(&full) * &u;
 
-                assert_close(&operator.assemble(&basis), &transformed.assemble(&expected_basis));
-                let blocks = operator.assemble_blocks(&basis);
-                for (actual, expected) in blocks.iter().zip(transformed.assemble_blocks(&expected_basis)) {
-                    assert_close(actual, &expected);
+                assert_close(&operator.assemble(&basis), &expected);
+                for (block, actual) in basis.blocks().iter().zip(operator.assemble_blocks(&basis)) {
+                    let (offset, len) = (block.offset(), block.len());
+                    let difference = actual - expected.submatrix(offset, offset, len, len);
+                    assert!(difference.norm_max() <= 1e-14 * expected.norm_max());
                 }
             }
         }
+
+        let spaces = spaces();
+        check(&spaces, spaces.n, 4);
+        check(&spaces, spaces.n, 2);
+        check(&spaces, spaces.l, 2);
     }
 
     /// Selected product states as one factor give the matrices of the original space exactly.
@@ -599,26 +644,26 @@ mod tests {
         }
     }
 
-    /// The transform of a nested factor applied to a part that acts inside of it and on
-    /// another factor.
+    /// A nested factor alone replaced by combinations of its states, for operators inside of it and
+    /// also on another factor.
     #[test]
-    fn test_transform_of_part_across() {
+    fn test_nested_factor_replaced() {
         let spaces = spaces();
         let (space, d) = spaces.space.replaced(&spaces.eigenstates(3).basis, labels(3));
-        let space = Arc::new(space);
-        let (sin, cos) = 0.7_f64.sin_cos();
-        let rotation = faer::mat![[cos, -sin, 0.0], [sin, cos, 0.0], [0.0, 0.0, 1.0]];
-        let transform = FactorTransform::new(d, rotation.clone(), labels(3));
-        let (rotated_space, _) = space.transformed(&transform);
+        let states = Arc::new(space.subspace([d.erase()])).select_unblocked(|_| true);
+        let (states, u) = rotated(&states, 2);
+        let (rotated_space, _) = space.replaced(&states, labels(2));
 
-        let operator = spaces.on_n_l();
-        let matrix = operator.assemble(&space.select_unblocked(|x| x[spaces.q]));
-        // `d` is the first factor, so the rotation acts on groups of three states
-        let u = Mat::from_fn(9, 9, |i, j| if i / 3 == j / 3 { rotation[(i % 3, j % 3)] } else { 0.0 });
-        let actual =
-            (operator.transformed(&space, &transform)).assemble(&Arc::new(rotated_space).select_unblocked(|x| x[spaces.q]));
-
-        assert_close(&actual, &(u.transpose() * matrix * &u));
+        let basis = Arc::new(space).select_unblocked(|x| x[spaces.q]);
+        let rotated_basis = Arc::new(rotated_space).select_unblocked(|x| x[spaces.q]);
+        // `d` is the first factor, so the combinations are made in groups of its states
+        let u = Mat::from_fn(9, 6, |i, k| if i / 3 == k / 2 { u[(i % 3, k % 2)] } else { 0.0 });
+        for operator in [spaces.on_n().tensor(&spaces.on_s()), spaces.on_n_l()] {
+            assert_close(
+                &operator.assemble(&rotated_basis),
+                &(u.transpose() * operator.assemble(&basis) * &u),
+            );
+        }
     }
 
     /// Labels and indices are read at the positions that the factors have after a replacement.
@@ -669,24 +714,47 @@ mod tests {
         assert_eq!(matrix, expected);
     }
 
-    /// Transforming a nested factor: operators inside it are first expressed on it.
+    /// Building the space from the bottom up gives the same states as replacing its factors.
     #[test]
-    fn test_transform_of_nested_factor() {
+    fn test_push_basis() {
         let spaces = spaces();
-        let (space, d) = spaces.space.replaced(&spaces.eigenstates(3).basis, labels(3));
-        let space = Arc::new(space);
-        // reverses the states
-        let reversal = Mat::from_fn(3, 3, |i, j| if i + j == 2 { 1.0 } else { 0.0 });
-        let transform = FactorTransform::new(d, reversal, labels(3));
-        let (reversed_space, reversed) = space.transformed(&transform);
+        let (l, q) = (spaces.l, spaces.q);
+        let eigenstates = spaces.eigenstates(3).basis;
+        let (replaced, _) = spaces.space.replaced(&eigenstates, labels(3));
+        let expected = Arc::new(replaced).select_unblocked(|x| x[l] > 0);
 
-        let operator = spaces.on_n().tensor(&spaces.on_s());
-        let is_selected = |x: ProductState| x[spaces.l] == 0 && x[spaces.q];
-        let expected = operator.assemble(&space.select_unblocked(is_selected));
-        let actual = (operator.transformed(&space, &transform))
-            .assemble(&Arc::new(reversed_space).select_unblocked(|x| is_selected(x) && x[reversed].0 < 3));
+        let mut space = spaces.space.subspace([l.erase(), q.erase()]);
+        let d = space.push_basis(&eigenstates, labels(3));
+        assert_eq!(space.position(d), 2);
+        assert!(space.factor_labels(d).eq(&labels(3)));
 
-        assert_eq!(actual, Mat::from_fn(3, 3, |i, j| expected[(2 - i, 2 - j)]));
+        // `d` is the last factor instead of the first one
+        let basis = Arc::new(space).select_unblocked(|x| x[l] > 0);
+        let order: Vec<usize> = (basis.elements())
+            .map(|x| {
+                let is_same = |y: &ProductState| {
+                    (x.index_of(l), x.index_of(q), x[d].0) == (y.index_of(l), y.index_of(q), y.indices()[0])
+                };
+                expected.elements().position(|y| is_same(&y)).expect("the same states")
+            })
+            .collect();
+        for operator in [spaces.operators(), spaces.operators_across()].concat() {
+            let matrix = operator.assemble(&expected);
+            let matrix = Mat::from_fn(order.len(), order.len(), |i, j| matrix[(order[i], order[j])]);
+
+            assert_close(&operator.assemble(&basis), &matrix);
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "basis of factors that are already in the space")]
+    fn test_push_basis_twice() {
+        let spaces = spaces();
+        let eigenstates = spaces.eigenstates(3).basis;
+        let mut space = FactorSpace::new();
+        space.push_basis(&eigenstates, labels(3));
+
+        space.push_basis(&eigenstates, labels(3));
     }
 
     #[test]
@@ -707,7 +775,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "dense part of another size than its factors")]
+    #[should_panic(expected = "matrix of another size than its factor")]
     fn test_from_matrix_wrong_size() {
         let Spaces { space, n, .. } = spaces();
 
@@ -743,7 +811,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "factors replaced by an empty basis")]
+    #[should_panic(expected = "nested factor of an empty basis")]
     fn test_replaced_by_empty_basis() {
         let spaces = spaces();
 

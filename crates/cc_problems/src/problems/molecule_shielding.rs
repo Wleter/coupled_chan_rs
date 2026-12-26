@@ -225,8 +225,8 @@ fn pair_energies(
     rot_const: f64,
     stark: f64,
 ) -> Vec<f64> {
-    let monomer = dressed.operator(&monomer_hamiltonian(&pair.rotor_a.rot, rot_const, stark));
-    // rotor `b` is dressed by the same transform, so these are the dressed energies of both rotors
+    // rotor `b` is dressed alike, so these are the dressed energies of both rotors
+    let monomer = monomer_hamiltonian(&pair.rotor_a.rot, rot_const, stark);
     let energies = monomer.factor_matrix(dressed.space(), dressed.n_a.erase());
 
     (0..basis.len())
@@ -266,22 +266,19 @@ fn larger_n_tilde(dressed: &DressedRotorRotor, labels: ProductState) -> u32 {
     labels[dressed.n_a].n_tilde.max(labels[dressed.n_b].n_tilde)
 }
 
-type Nodes = (Node<Structure<RotorRotor>>, Node<DressedRotorRotor>, Node<Basis<u32>>);
-
 /// Registers the asymptotic term `name`: the factor `factor` times the angular blocks of
-/// `operator` of the undressed pair, carried to the dressed pair, in the channel basis.
-fn dressed_term(
+/// `operator` of the pair in the channel basis.
+fn asymptotic_term(
     builder: &mut SystemBuilder<MoleculeShieldingInputs>,
     name: &str,
     factor: Node<f64>,
-    (structure, dressed, basis): Nodes,
+    (structure, basis): (Node<Structure<RotorRotor>>, Node<Basis<u32>>),
     operator: impl Fn(&RotorRotor) -> FactorOperator + Send + Sync + 'static,
 ) {
     let channels = builder.channels();
     let blocks = builder.graph().derived_no_eq(move |cx| {
         let (_, pair) = &*cx.get(structure);
-        let dressed_operator = cx.get(dressed).operator(&operator(pair));
-        let blocks = dressed_operator.assemble_blocks(&cx.get(basis));
+        let blocks = operator(pair).assemble_blocks(&cx.get(basis));
 
         cx.get(channels).angular_blocks(blocks)
     });
@@ -367,19 +364,16 @@ impl Problem for MoleculeShieldingProblem {
         let channel_states = derived!(graph, no_eq, |dressed, basis| Some(dressed.channel_states(&basis)));
         let red_mass = au_node(&mut graph, red_mass);
 
-        let dressed_dipole_dipole = derived!(graph, no_eq, |structure, dressed| {
-            let (_, pair) = &*structure;
-            dressed.operator(&pair.dipole_dipole())
-        });
-        let dipole_dipole_masking = derived!(graph, no_eq, |dressed_dipole_dipole, basis| {
-            dressed_dipole_dipole.assemble(&basis)
+        let dipole_dipole_angular = derived!(graph, no_eq, |structure| structure.1.dipole_dipole());
+        let dipole_dipole_masking = derived!(graph, no_eq, |dipole_dipole_angular, basis| {
+            dipole_dipole_angular.assemble(&basis)
         });
         // `V_PQ = μ² r⁻³ A_PQ` gives the correction `μ⁴ r⁻⁶ M` with `M` from the angular part `A`
         let van_vleck_terms = derived!(graph, no_eq, |structure,
                                                       dressed,
                                                       basis,
                                                       excluded_basis,
-                                                      dressed_dipole_dipole,
+                                                      dipole_dipole_angular,
                                                       rot_energy_factor,
                                                       stark_factor,
                                                       dipole| {
@@ -391,7 +385,7 @@ impl Problem for MoleculeShieldingProblem {
             // energies are needed, not the (large, diagonal) matrices
             let energies_p = pair_energies(pair, &dressed, &basis, *rot_energy_factor, *stark_factor);
             let energies_q = pair_energies(pair, &dressed, excluded_basis, *rot_energy_factor, *stark_factor);
-            let v_pq = dressed_dipole_dipole.assemble_between(&basis, excluded_basis);
+            let v_pq = dipole_dipole_angular.assemble_between(&basis, excluded_basis);
 
             vec![RadialTerm {
                 name: "van_vleck".into(),
@@ -413,11 +407,11 @@ impl Problem for MoleculeShieldingProblem {
         });
 
         let mut builder = SystemBuilder::new(graph, inputs, channels, red_mass);
-        let nodes = (structure, dressed, basis);
-        dressed_term(&mut builder, "rotor_energy", rot_energy_factor, nodes, |pair| {
+        let nodes = (structure, basis);
+        asymptotic_term(&mut builder, "rotor_energy", rot_energy_factor, nodes, |pair| {
             pair.rotor_a.rot.rot_energy() + pair.rotor_b.rot.rot_energy()
         });
-        dressed_term(&mut builder, "stark", stark_factor, nodes, |pair| {
+        asymptotic_term(&mut builder, "stark", stark_factor, nodes, |pair| {
             pair.rotor_a.rot.stark_effect() + pair.rotor_b.rot.stark_effect()
         });
 

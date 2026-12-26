@@ -3,19 +3,17 @@
 //! A [`FactorOperator`] is `Σ_t c_t A_t1 ⊗ A_t2 ⊗ ... ⊗ I`: each term is a tensor product of
 //! parts acting on disjoint groups of factors, and the identity on all other factors. A part has
 //! matrix elements given either by a function of the labels of its factors (symbolic) or by a
-//! matrix on the product states of its factors (dense, created by transforms).
+//! matrix on the states of one factor (dense).
 //!
 //! An operator is independent of any basis; [`FactorOperator::assemble`] and the related methods
 //! build its matrix in a [`Basis`] of the space (or between two bases of it). The
 //! [`factor_mel!`] and [`factor_diag_mel!`] macros create one-term operators with typed labels,
 //! [`FactorOperator::tensor`] combines operators on different factors,
-//! [`FactorOperator::transformed`] expresses an operator in the space with one factor transformed
-//! by a [`FactorTransform`], and [`FactorOperator::lifted`] turns an operator on an inner space
-//! into one on a factor made of a basis of it. [`FactorOperator::from_matrix`] takes a matrix on
-//! one factor.
+//! and [`FactorOperator::from_matrix`] takes a matrix on one factor.
 //!
-//! Operators on factors that were replaced by a nested factor ([`FactorSpace::replaced`]) are
-//! assembled in the space with the nested factor as they are.
+//! Operators on factors inside a nested factor, made of a basis of them
+//! ([`FactorSpace::replaced`], [`FactorSpace::push_basis`]), are assembled in the space with the
+//! nested factor as they are.
 //!
 //! [`factor_mel!`]: crate::factor_mel
 //! [`factor_diag_mel!`]: crate::factor_diag_mel
@@ -33,10 +31,7 @@ use std::ops::{
 };
 use std::sync::Arc;
 
-use faer::{
-    Mat,
-    MatRef,
-};
+use faer::Mat;
 
 use crate::expanded_part::{
     ExpandedMatrix,
@@ -50,12 +45,7 @@ use crate::factor_space::{
     FactorKey,
     FactorPlace,
     FactorSpace,
-    InnerState,
     UNKNOWN_FACTOR,
-};
-use crate::factor_transform::{
-    FactorTransform,
-    TransformMatrix,
 };
 use crate::operator::Braket;
 use crate::space::{
@@ -70,9 +60,8 @@ type LabelMel = dyn Fn(&[Braket<&SubspaceElement>]) -> f64 + Send + Sync;
 enum PartMel {
     /// Function of the bra and ket labels of the acting factors, in the order of `acting`.
     Symbolic(Arc<LabelMel>),
-    /// Matrix on the product states of the acting factors; state `Σ_k i_k strides[k]` has state
-    /// `i_k` of factor `acting[k]` (first acting factor fastest).
-    Dense { matrix: Arc<Mat<f64>>, strides: Vec<usize> },
+    /// Matrix on the states of the only acting factor.
+    Dense(Arc<Mat<f64>>),
     /// Operator inside nested factors and on others, evaluated only between the states in use.
     Expanded(Arc<ExpandedPart>),
 }
@@ -113,7 +102,7 @@ impl fmt::Debug for FactorOperator {
             let parts: Vec<String> = (term.parts.iter())
                 .map(|part| {
                     let kind = match (&part.mel, part.diagonal) {
-                        (PartMel::Dense { .. }, _) => "dense",
+                        (PartMel::Dense(_), _) => "dense",
                         (PartMel::Expanded(_), _) => "expanded",
                         (PartMel::Symbolic(_), true) => "diag",
                         (PartMel::Symbolic(_), false) => "",
@@ -218,30 +207,6 @@ impl FactorOperator {
         Self { terms }
     }
 
-    /// Returns the operator on the factor `factor` of `space`, made of the states of a basis
-    /// ([`FactorSpace::push_basis`]), given the operator on the inner space of that basis.
-    ///
-    /// The result is one dense part on `factor`, the matrix of the operator in the inner basis.
-    /// Operators coupling several such factors are tensor products of lifted operators
-    /// ([`FactorOperator::tensor`]).
-    ///
-    /// # Panics
-    ///
-    /// Panics if `factor` is not a factor of `space`, or the operator acts on a factor that is not
-    /// in the inner space.
-    pub fn lifted(&self, space: &FactorSpace, factor: FactorId<InnerState>) -> Self {
-        let states: Vec<&InnerState> = space.factor_labels(factor).collect();
-        let elements: Vec<&BasisElementIndices> = states.iter().map(|state| state.indices()).collect();
-
-        // all states come from one basis, and factors are never empty
-        let inner_space = states[0].space();
-        let mut matrix = Mat::zeros(elements.len(), elements.len());
-        self.placed(inner_space)
-            .add_elements(inner_space, &elements, &elements, &mut matrix);
-
-        Self::from_matrix(factor, matrix)
-    }
-
     /// Creates the operator on the factor `factor` with the matrix `matrix` on its states, in the
     /// order of its labels, bra = row.
     ///
@@ -288,41 +253,6 @@ impl FactorOperator {
         Self {
             terms: self.terms.iter().map(|term| term.placed(space)).collect(),
         }
-    }
-
-    /// Returns the operator in the space with the factor of `transform` replaced by its new states
-    /// ([`FactorSpace::transformed`]), given the operator in `space`, the space before the
-    /// transform.
-    ///
-    /// Every part acting on the transformed factor `f` becomes the dense matrix
-    /// `Tᵀ A T`, where `A` is the matrix of the part on the product states of its factors and
-    /// `T = U ⊗ I` applies the transform matrix `U` to factor `f` only. With a truncating
-    /// transform this is the projection of the part onto the kept states. Other parts are
-    /// unchanged, which relies on orthonormal columns of `U` (`UᵀU = I`, so that the identity on
-    /// `f` stays the identity).
-    ///
-    /// # Panics
-    ///
-    /// Panics if the transformed factor or a factor the operator acts on is not a factor of
-    /// `space`, or a part acting on the transformed factor and other factors would exceed the
-    /// dense limit of the transform ([`FactorTransform::with_dense_limit`]).
-    pub fn transformed<L>(&self, space: &FactorSpace, transform: &FactorTransform<L>) -> Self {
-        let factor = space.position_of(transform.factor());
-
-        let terms = (self.placed(space).terms.iter())
-            .map(|term| {
-                let parts = (term.parts.iter())
-                    .map(|part| match part.acting.iter().position(|&f| f == factor) {
-                        Some(position) => part.transformed(space.factors(), position, transform),
-                        None => part.clone(),
-                    })
-                    .collect();
-
-                Term { coef: term.coef, parts }
-            })
-            .collect();
-
-        Self { terms }
     }
 
     /// Returns the matrix of the operator in `basis`, including elements between different
@@ -559,7 +489,11 @@ impl Term {
             "operator term acting on a nested factor and on a factor inside it"
         );
         products.sort_by_key(|x| x.inside.first().copied());
-        parts.extend(products.into_iter().map(|product| product.into_part(space)));
+        // elements of these parts are read from matrices, so they come before the symbolic parts,
+        // which are not evaluated if an element read before is zero
+        let parts = (products.into_iter().map(|product| product.into_part(space)))
+            .chain(parts)
+            .collect();
 
         Self { coef: self.coef, parts }
     }
@@ -611,18 +545,15 @@ impl Part {
             acting: vec![index],
             keys: vec![key],
             diagonal: false,
-            mel: PartMel::Dense {
-                matrix: Arc::new(matrix),
-                strides: vec![1],
-            },
+            mel: PartMel::Dense(Arc::new(matrix)),
         }
     }
 
-    /// Panics unless a dense matrix has the size of the product of the acting factors in `space`.
+    /// Panics unless a dense matrix has the size of its factor in `space`.
     fn check_size(&self, space: &FactorSpace) {
-        if let PartMel::Dense { matrix, .. } = &self.mel {
-            let size: usize = self.acting.iter().map(|&f| space.factors()[f].size()).product();
-            assert_eq!(matrix.nrows(), size, "dense part of another size than its factors");
+        if let PartMel::Dense(matrix) = &self.mel {
+            let size = space.factors()[self.acting[0]].size();
+            assert_eq!(matrix.nrows(), size, "matrix of another size than its factor");
         }
     }
 
@@ -655,135 +586,10 @@ impl Part {
 
                 mel(brakets)
             }
-            PartMel::Dense { matrix, strides } => {
-                let index = |indices: &BasisElementIndices| -> usize {
-                    self.acting.iter().zip(strides).map(|(&f, stride)| indices[f] * stride).sum()
-                };
-
-                matrix[(index(bra), index(ket))]
-            }
+            PartMel::Dense(matrix) => matrix[(bra[self.acting[0]], ket[self.acting[0]])],
             PartMel::Expanded(_) => unreachable!("elements of expanded parts are read from their matrix"),
         }
     }
-
-    /// Returns the numbers of states of the acting factors.
-    fn sizes(&self, factors: &[SubspaceBasis]) -> Vec<usize> {
-        self.acting.iter().map(|&f| factors[f].size()).collect()
-    }
-
-    /// Returns the matrix of the part on the product states of its acting factors (see
-    /// [`PartMel::Dense`]).
-    fn dense_matrix(&self, factors: &[SubspaceBasis]) -> Mat<f64> {
-        match &self.mel {
-            PartMel::Dense { matrix, .. } => matrix.as_ref().clone(),
-            PartMel::Expanded(part) => {
-                let sizes = self.sizes(factors);
-                let size = sizes.iter().product();
-                let states = (0..size).map(|state| product_indices(&sizes, state));
-                let matrix = part.matrix(states.clone(), states);
-
-                Mat::from_fn(size, size, |a, b| matrix.element(a, b))
-            }
-            PartMel::Symbolic(mel) => {
-                let sizes = self.sizes(factors);
-                let size = sizes.iter().product();
-
-                // labels of the acting factors in every product state
-                let states: Vec<Vec<&SubspaceElement>> = (0..size)
-                    .map(|state| {
-                        (self.acting.iter().zip(product_indices(&sizes, state)))
-                            .map(|(&f, index)| &factors[f].elements()[index])
-                            .collect()
-                    })
-                    .collect();
-
-                let mut brakets = Vec::with_capacity(self.acting.len());
-                let mut element = |a: usize, b: usize| {
-                    brakets.clear();
-                    brakets.extend(states[a].iter().zip(&states[b]).map(|(&bra, &ket)| Braket::new(bra, ket)));
-
-                    mel(&brakets)
-                };
-
-                if self.diagonal {
-                    Mat::from_fn(size, size, |a, b| if a == b { element(a, b) } else { 0.0 })
-                } else {
-                    Mat::from_fn(size, size, element)
-                }
-            }
-        }
-    }
-
-    /// Returns the part with its factor at `position` in `acting` transformed by `transform`.
-    fn transformed<L>(&self, factors: &[SubspaceBasis], position: usize, transform: &FactorTransform<L>) -> Self {
-        let u = transform.matrix();
-        let mut sizes = self.sizes(factors);
-        let old_size: usize = sizes.iter().product();
-        let new_size = old_size / u.nrows() * u.ncols();
-
-        if let Some(limit) = transform.dense_limit()
-            && self.acting.len() > 1
-        {
-            let size = old_size.max(new_size);
-            assert!(size <= limit, "dense part of {size} states exceeds the limit of {limit}");
-        }
-
-        let stride = sizes[..position].iter().product();
-        let half = transform_rows(self.dense_matrix(factors).as_ref(), stride, u);
-        let matrix = transform_rows(half.transpose(), stride, u).transpose().to_owned();
-
-        sizes[position] = u.ncols();
-        let strides = (sizes.iter())
-            .scan(1, |stride, &size| {
-                let current = *stride;
-                *stride *= size;
-
-                Some(current)
-            })
-            .collect();
-
-        let mut keys = self.keys.clone();
-        keys[position] = transform.new_key();
-
-        Self {
-            acting: self.acting.clone(),
-            keys,
-            diagonal: false,
-            mel: PartMel::Dense {
-                matrix: Arc::new(matrix),
-                strides,
-            },
-        }
-    }
-}
-
-/// Returns `(I ⊗ Uᵀ ⊗ I) m` for the rows of `m` numbered as product states in which the factor
-/// transformed by `u` has stride `stride`: the rows of the result are the product states with
-/// that factor replaced by the columns of `u`, in the same numbering. A sparse `u` costs time
-/// proportional to its number of terms per element of the result.
-fn transform_rows(m: MatRef<f64>, stride: usize, u: &TransformMatrix) -> Mat<f64> {
-    let (old, new) = (u.nrows(), u.ncols());
-    let outer = m.nrows() / (stride * old);
-
-    Mat::from_fn(stride * new * outer, m.ncols(), |row, col| {
-        let (inner, rest) = (row % stride, row / stride);
-        let (k, high) = (rest % new, rest / new);
-
-        u.dot_column(k, |i| m[(inner + stride * (i + old * high), col)])
-    })
-}
-
-/// Returns the indices of the states of factors with the sizes `sizes` in their product state
-/// `state` (first factor fastest).
-fn product_indices(sizes: &[usize], mut state: usize) -> Vec<usize> {
-    (sizes.iter())
-        .map(|size| {
-            let index = state % size;
-            state /= size;
-
-            index
-        })
-        .collect()
 }
 
 /// Returns, for each product state in `elements`, the mixed-radix index of its states in the
@@ -1046,8 +852,8 @@ mod tests {
         (Arc::new(space), ids)
     }
 
-    /// The labels of the product state `state`, read from the constants
-    /// directly (independent of `FactorSpace`).
+    /// The labels of the product state `state`, read from the constants directly (independent of
+    /// `FactorSpace`).
     fn labels(state: ProductState) -> (ElectronSpin, NuclearSpin, Vibrational) {
         let indices = state.indices();
 
@@ -1214,70 +1020,56 @@ mod tests {
     }
 
     #[test]
-    fn test_lifted_matches_flat() {
+    fn test_basis_as_factor() {
         let (flat, (e, n, vib)) = spaces();
         let flat_basis = flat.select_unblocked(|s| odd_projection(s[e].1, s[n].1) && s[vib].0 > 0);
-        let vib_op = |vib: FactorId<Vibrational>| factor_mel!([vib], |[v]| (v.bra.0 + 3 * v.ket.0) as f64);
-
-        let flat_op = factor_mel!([e, n], |[e, n]| spin_spin(e, n))
-            + electron_op(e).tensor(&vib_op(vib))
-            + factor_mel!([e, vib], |[e, vib]| coupling(e, vib));
+        let operator = |e: FactorId<ElectronSpin>, n: FactorId<NuclearSpin>, vib: FactorId<Vibrational>| {
+            factor_mel!([e, n], |[e, n]| spin_spin(e, n))
+                + electron_op(e).tensor(&factor_mel!([vib], |[v]| (v.bra.0 + 3 * v.ket.0) as f64))
+                + factor_mel!([e, vib], |[e, vib]| coupling(e, vib))
+        };
 
         // the spin states as one factor; with an unblocked inner basis the nested states have the
         // flat order
         let (spins, inner_e, inner_n) = spin_basis();
         let mut outer = FactorSpace::new();
-        let pair = outer.push_basis(&spins);
+        outer.push_basis(&spins, (0..spins.len()).collect());
         let outer_vib = outer.push_factor(VIBRATIONAL.to_vec());
-        let outer = Arc::new(outer);
-        let nested_basis = outer.select_unblocked(|s| s[outer_vib].0 > 0);
+        let nested_basis = Arc::new(outer).select_unblocked(|s| s[outer_vib].0 > 0);
 
-        let nested_op = factor_mel!([inner_e, inner_n], |[e, n]| spin_spin(e, n)).lifted(&outer, pair)
-            + electron_op(inner_e).lifted(&outer, pair).tensor(&vib_op(outer_vib))
-            + factor_mel!([pair, outer_vib], |[p, vib]| {
-                if p.bra[inner_n] == p.ket[inner_n] {
-                    coupling(Braket::new(p.bra[inner_e], p.ket[inner_e]), vib)
-                } else {
-                    0.0
-                }
-            });
-
-        assert_eq!(nested_op.assemble(&nested_basis), flat_op.assemble(&flat_basis));
+        assert_eq!(
+            operator(inner_e, inner_n, outer_vib).assemble(&nested_basis),
+            operator(e, n, vib).assemble(&flat_basis)
+        );
     }
 
     #[test]
-    fn test_lifted_on_two_factors() {
-        // two copies of the spins, as four flat factors and as two factors of one inner basis
+    fn test_two_basis_factors() {
+        // two copies of the spins as four flat factors
         let mut flat = FactorSpace::new();
         let (e_a, n_a) = (flat.push_factor(ELECTRON.to_vec()), flat.push_factor(NUCLEAR.to_vec()));
         let (e_b, n_b) = (flat.push_factor(ELECTRON.to_vec()), flat.push_factor(NUCLEAR.to_vec()));
         let flat_basis =
             Arc::new(flat).select_unblocked(|s| odd_projection(s[e_a].1, s[n_a].1) && odd_projection(s[e_b].1, s[n_b].1));
-        let flat_op = factor_mel!([e_a, n_a], |[e, n]| spin_spin(e, n)).tensor(&electron_op(e_b));
+        let on_spins = |e: FactorId<ElectronSpin>, n: FactorId<NuclearSpin>| factor_mel!([e, n], |[e, n]| spin_spin(e, n));
+        let expected = on_spins(e_a, n_a).tensor(&electron_op(e_b)).assemble(&flat_basis);
 
-        let (spins, e, n) = spin_basis();
+        // as two factors of different bases
+        let (spins_a, e_a, n_a) = spin_basis();
+        let (spins_b, e_b, _) = spin_basis();
+        let labels: Vec<usize> = (0..spins_a.len()).collect();
         let mut outer = FactorSpace::new();
-        let (a, b) = (outer.push_basis(&spins), outer.push_basis(&spins));
-        let outer = Arc::new(outer);
-        let nested_op = factor_mel!([e, n], |[e, n]| spin_spin(e, n))
-            .lifted(&outer, a)
-            .tensor(&electron_op(e).lifted(&outer, b));
+        outer.push_basis(&spins_a, labels.clone());
+        outer.push_basis(&spins_b, labels.clone());
+        let operator = on_spins(e_a, n_a).tensor(&electron_op(e_b));
+        assert_eq!(operator.assemble(&Arc::new(outer).select_unblocked(|_| true)), expected);
 
-        assert_eq!(
-            nested_op.assemble(&outer.select_unblocked(|_| true)),
-            flat_op.assemble(&flat_basis)
-        );
-    }
-
-    #[test]
-    #[should_panic(expected = "factor id of another factor space or of a replaced factor")]
-    fn test_lifted_operator_of_another_inner_space() {
-        let (spins, _, _) = spin_basis();
-        let (_, other_e, _) = spin_basis();
+        // as two factors with the states of one basis, by the matrices in it
         let mut outer = FactorSpace::new();
-        let pair = outer.push_basis(&spins);
-
-        electron_op(other_e).lifted(&outer, pair);
+        let (a, b) = (outer.push_factor(labels.clone()), outer.push_factor(labels));
+        let operator = FactorOperator::from_matrix(a, on_spins(e_a, n_a).assemble(&spins_a))
+            .tensor(&FactorOperator::from_matrix(b, electron_op(e_a).assemble(&spins_a)));
+        assert_eq!(operator.assemble(&Arc::new(outer).select_unblocked(|_| true)), expected);
     }
 
     #[test]

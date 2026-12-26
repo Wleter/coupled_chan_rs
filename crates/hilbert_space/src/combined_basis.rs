@@ -21,7 +21,11 @@ use crate::factor_space::{
     Combination,
     ProductState,
 };
-use crate::factor_transform::assert_orthonormal;
+
+/// Largest deviation of the overlaps of new states given by their terms from `δ_kl`: far above
+/// rounding errors of coefficients from closed forms (e.g. Clebsch–Gordan coefficients), far below
+/// any deliberate non-orthogonality.
+const ORTHONORMAL_TOLERANCE: f64 = 1e-12;
 
 impl<K> Basis<K> {
     /// Returns the basis of the orthonormal combinations `Σ c |i⟩` of the states `|i⟩` of this
@@ -153,6 +157,45 @@ impl<K> Basis<K> {
 
         let (elements, _) = self.parts();
         Basis::of_combinations(Arc::clone(self.space()), elements.to_vec(), grouped)
+    }
+}
+
+/// Asserts that the sparse `columns` of a matrix with `rows` rows are orthonormal up to
+/// [`ORTHONORMAL_TOLERANCE`], computing only the overlaps of columns with a common row.
+fn assert_orthonormal(rows: usize, columns: &[Vec<(usize, f64)>]) {
+    // the (column, summed coefficient) pairs of every row, in column order
+    let mut row_terms: Vec<Vec<(usize, f64)>> = vec![vec![]; rows];
+    for (k, column) in columns.iter().enumerate() {
+        for &(i, coef) in column {
+            match row_terms[i].last_mut() {
+                Some((last, sum)) if *last == k => *sum += coef,
+                _ => row_terms[i].push((k, coef)),
+            }
+        }
+    }
+
+    // overlaps (k, l) with k <= l
+    let mut overlaps: HashMap<(usize, usize), f64> = HashMap::new();
+    for terms in &row_terms {
+        for (a, &(k, coef_k)) in terms.iter().enumerate() {
+            for &(l, coef_l) in &terms[a..] {
+                *overlaps.entry((k, l)).or_default() += coef_k * coef_l;
+            }
+        }
+    }
+
+    for k in 0..columns.len() {
+        let norm = overlaps.get(&(k, k)).copied().unwrap_or(0.0);
+        assert!(
+            (norm - 1.0).abs() <= ORTHONORMAL_TOLERANCE,
+            "state {k} with squared norm {norm}"
+        );
+    }
+    for (&(k, l), &overlap) in &overlaps {
+        assert!(
+            k == l || overlap.abs() <= ORTHONORMAL_TOLERANCE,
+            "states {k} and {l} with overlap {overlap}"
+        );
     }
 }
 

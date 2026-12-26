@@ -12,16 +12,19 @@
 //! operators of the internal structure without coupling constants.
 //!
 //! [`RotorRotation::dressing`] diagonalises a rotational Hamiltonian, such as rotation plus Stark,
-//! separately for every `m_n` and gives the transform of the rotation factor to the truncated
-//! field-dressed states `|ñ m_n⟩` ([`DressedRotation`]).
+//! separately for every `m_n` and gives the truncated field-dressed states `|ñ m_n⟩`
+//! ([`DressedRotation`]), which can replace the rotation factor ([`FactorSpace::replaced`]).
 
+use std::sync::Arc;
+
+use hilbert_space::eigenstates::Eigenstates;
 use hilbert_space::factor_operator::FactorOperator;
 use hilbert_space::factor_space::{
+    Basis,
     FactorId,
     FactorSpace,
     ProductState,
 };
-use hilbert_space::factor_transform::FactorTransform;
 use hilbert_space::{
     factor_diag_mel,
     factor_mel,
@@ -189,8 +192,8 @@ impl RotorRotation {
         factor_mel!([self.n], |[n]| harmonic_component(n, 1, q.into()))
     }
 
-    /// Returns the transform of the rotation factor to the eigenstates `|ñ m_n⟩` of `hamiltonian`
-    /// with `ñ ≤ n_tilde_max`.
+    /// Returns the eigenstates `|ñ m_n⟩` of `hamiltonian` with `ñ ≤ n_tilde_max`, as a basis of the
+    /// rotation factor in blocks of `m_n`; their labels are given by [`DressedRotation::labels`].
     ///
     /// `hamiltonian` acts on the rotation factor of `space` only and conserves `m_n`, for example
     /// `rot_energy() * b + stark_effect() * (μ E)`. It is diagonalised separately for every
@@ -207,13 +210,9 @@ impl RotorRotation {
     ///
     /// Panics if the rotation factor is not a factor of `space`, a term of `hamiltonian` acts on
     /// another factor, or the eigendecomposition fails.
-    pub fn dressing(
-        &self,
-        space: &FactorSpace,
-        hamiltonian: &FactorOperator,
-        n_tilde_max: u32,
-    ) -> FactorTransform<DressedRotation> {
-        self.eigenstates(space, hamiltonian, |state, _| state.n_tilde <= n_tilde_max)
+    pub fn dressing(&self, space: &FactorSpace, hamiltonian: &FactorOperator, n_tilde_max: u32) -> Eigenstates<HalfI32> {
+        (self.states(space).eigenstates(hamiltonian))
+            .truncated(|&m, rank, _| DressedRotation::new(m, rank).n_tilde <= n_tilde_max)
     }
 
     /// Returns all eigenstates `|ñ m_n⟩` of `hamiltonian`, those of [`Self::dressing`] with
@@ -223,39 +222,44 @@ impl RotorRotation {
     ///
     /// Panics under the conditions of [`Self::dressing`].
     pub fn dressed_energies(&self, space: &FactorSpace, hamiltonian: &FactorOperator) -> Vec<(DressedRotation, f64)> {
-        let mut energies = vec![];
-        self.eigenstates(space, hamiltonian, |state, energy| {
-            energies.push((state, energy));
-            true
-        });
+        let Eigenstates { basis, energies } = self.states(space).eigenstates(hamiltonian);
 
-        energies
+        DressedRotation::labels(&basis).into_iter().zip(energies).collect()
     }
 
-    /// Returns the transform to the eigenstates of `hamiltonian` for which `keep(state, energy)`
-    /// is true.
-    fn eigenstates(
+    /// Returns the states of this rotation with the coefficients of `dressed`, states of the
+    /// rotation `other` with the same labels, e.g. of the other one of two identical rotors.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the rotation factor is not a factor of `space`, `dressed` is not a basis of the
+    /// rotation factor of `other`, or that one has more states.
+    pub(crate) fn dressed_alike(
         &self,
         space: &FactorSpace,
-        hamiltonian: &FactorOperator,
-        mut keep: impl FnMut(DressedRotation, f64) -> bool,
-    ) -> FactorTransform<DressedRotation> {
-        FactorTransform::eigen(
-            space,
-            self.n,
-            hamiltonian,
-            |n| n.m,
-            |&m, rank, energy| {
-                let n_tilde = m.double_value().unsigned_abs() / 2 + rank as u32;
-                let state = DressedRotation { n_tilde, m };
+        other: &RotorRotation,
+        dressed: &Basis<HalfI32>,
+    ) -> Basis<HalfI32> {
+        // the states of the factor in its order, so they are given by their index in it
+        let states = Arc::new(space.subspace([self.n.erase()])).select_unblocked(|_| true);
 
-                keep(state, energy).then_some(state)
-            },
-        )
+        states.combined(dressed.blocks().iter().flat_map(|block| {
+            (block.range()).map(|k| {
+                (
+                    *block.key(),
+                    dressed.terms(k).map(|(x, c)| (x.index_of(other.n), c)).collect(),
+                )
+            })
+        }))
+    }
+
+    /// Returns the states `|n m_n⟩` of the rotation alone, in blocks of `m_n`.
+    fn states(&self, space: &FactorSpace) -> Basis<HalfI32> {
+        Arc::new(space.subspace([self.n.erase()])).select(|_| true, |x| x[self.n].m)
     }
 }
 
-/// A field-dressed rotational state `|ñ m_n⟩`, a label of the factor transformed by
+/// A field-dressed rotational state `|ñ m_n⟩`, a label of the states given by
 /// [`RotorRotation::dressing`].
 ///
 /// `ñ` is the field-free rotational quantum number `n` the state correlates with; it is not an
@@ -264,6 +268,24 @@ impl RotorRotation {
 pub struct DressedRotation {
     pub n_tilde: u32,
     pub m: HalfI32,
+}
+
+impl DressedRotation {
+    /// Creates the label of the state of rank `rank` in ascending energy among those of
+    /// projection `m`.
+    fn new(m: HalfI32, rank: usize) -> Self {
+        let n_tilde = m.double_value().unsigned_abs() / 2 + rank as u32;
+
+        Self { n_tilde, m }
+    }
+
+    /// Returns the labels of the states of `dressed`, a basis given by
+    /// [`RotorRotation::dressing`].
+    pub fn labels(dressed: &Basis<HalfI32>) -> Vec<Self> {
+        (dressed.blocks().iter())
+            .flat_map(|block| (0..block.len()).map(|rank| Self::new(*block.key(), rank)))
+            .collect()
+    }
 }
 
 /// A rotor with spins in the states `|s_r m⟩|i_ra m⟩|i_rb m⟩|n m_n⟩`.
@@ -323,8 +345,6 @@ fn spin_rot(s: FactorId<Spin>, n: FactorId<Angular>) -> FactorOperator {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use cc_math_utils::assert_approx_eq;
     use spin_algebra::{
         SpinLike,
@@ -383,43 +403,33 @@ mod tests {
     fn test_dressing_zero_field() {
         let mut space = FactorSpace::new();
         let rot = RotorRotation::push(&mut space, 4);
-        let transform = rot.dressing(&space, &rot.rot_energy(), 2);
+        let dressed = rot.dressing(&space, &rot.rot_energy(), 2).basis;
 
         let expected: Vec<(u32, i32)> = vec![(2, -2), (1, -1), (2, -1), (0, 0), (1, 0), (2, 0), (1, 1), (2, 1), (2, 2)];
-        let labels: Vec<(u32, i32)> = transform
-            .labels()
-            .iter()
+        let labels: Vec<(u32, i32)> = (DressedRotation::labels(&dressed).iter())
             .map(|d| (d.n_tilde, d.m.double_value() / 2))
             .collect();
         assert_eq!(labels, expected);
 
-        let u = transform.to_matrix();
-        let old_labels: Vec<&Angular> = space.factor_labels(rot.n).collect();
         for (k, &(n_tilde, m)) in expected.iter().enumerate() {
-            for (i, old) in old_labels.iter().enumerate() {
-                let delta = if **old == Angular::new(n_tilde, m) { 1.0 } else { 0.0 };
-                assert_eq!(u[(i, k)], delta, "old = {old:?}, dressed = ({n_tilde}, {m})");
-            }
+            let terms: Vec<(Angular, f64)> = dressed.terms(k).map(|(x, coef)| (x[rot.n], coef)).collect();
+            assert_eq!(terms, [(Angular::new(n_tilde, m), 1.0)]);
         }
     }
 
     /// In a weak field the energies of `n² + x (−cos θ)` are, to second order in `x`,
     /// `n(n + 1) + x² [n(n + 1) − 3m²] / [2 n(n + 1)(2n − 1)(2n + 3)]` for `n > 0` and `−x²/6` for
-    /// `n = 0` (Townes and Schawlow, Microwave Spectroscopy, eq. 10-9); the transformed operator is
-    /// diagonal in the dressed states.
+    /// `n = 0` (Townes and Schawlow, Microwave Spectroscopy, eq. 10-9); the operator is diagonal in
+    /// the dressed states.
     #[test]
     fn test_dressing_weak_field() {
         let x = 1e-3;
         let mut space = FactorSpace::new();
         let rot = RotorRotation::push(&mut space, 8);
         let hamiltonian = rot.rot_energy() + rot.stark_effect() * x;
-        let transform = rot.dressing(&space, &hamiltonian, 3);
-
-        let (dressed_space, dressed) = space.transformed(&transform);
-        let energies = hamiltonian
-            .transformed(&space, &transform)
-            .factor_matrix(&dressed_space, dressed.erase());
-        let labels = transform.labels();
+        let dressed = rot.dressing(&space, &hamiltonian, 3).basis;
+        let energies = hamiltonian.assemble(&dressed);
+        let labels = DressedRotation::labels(&dressed);
         assert_eq!(labels.len(), 16);
 
         for (i, label) in labels.iter().enumerate() {

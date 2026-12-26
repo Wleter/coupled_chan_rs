@@ -1,6 +1,5 @@
-//! Operators in the eigenstates of one factor, in a basis with other factors: the factor replaced
-//! by a basis of its eigenstates (`FactorSpace::replaced`) against transformed operators
-//! (`FactorTransform`).
+//! Operators in the eigenstates of one factor, in a basis with other factors: assembled in a space
+//! with the factor replaced by its eigenstates (`FactorSpace::replaced`).
 
 use std::sync::Arc;
 
@@ -11,7 +10,6 @@ use hilbert_space::factor_space::{
     FactorId,
     FactorSpace,
 };
-use hilbert_space::factor_transform::FactorTransform;
 use hilbert_space::faer::Mat;
 use hilbert_space::{
     factor_diag_mel,
@@ -31,48 +29,25 @@ use spin_algebra::{
 const SIZES: [u32; 3] = [2, 4, 6];
 
 fn main() -> eyre::Result<()> {
-    for size in SIZES {
-        let rotor = DressedRotor::new(size);
-        for operator in [rotor.non_separable(), rotor.separable()] {
-            let difference = (rotor.nested(&operator) - rotor.transformed(&operator)).norm_max();
-            assert!(difference < 1e-12, "matrices differ by {difference:e} for size {size}");
-        }
-        println!("size {size}: {} states", rotor.nested_basis.len());
-    }
-
     let bench = Bench::new(Config::from_args()?);
 
-    bench.register("non-separable, nested", non_separable_nested, SIZES);
-    bench.register("non-separable, transformed", non_separable_transformed, SIZES);
-    bench.register("separable, nested", separable_nested, SIZES);
-    bench.register("separable, transformed", separable_transformed, SIZES);
+    bench.register("non-separable", non_separable, SIZES);
+    bench.register("separable", separable, SIZES);
 
     bench.run()?;
     Ok(())
 }
 
-fn non_separable_nested(bencher: Bencher, size: u32) {
+fn non_separable(bencher: Bencher, size: u32) {
     let rotor = DressedRotor::new(size);
 
-    bencher.bench(|| black_box(rotor.nested(&rotor.non_separable())));
+    bencher.bench(|| black_box(rotor.assemble(&rotor.non_separable())));
 }
 
-fn non_separable_transformed(bencher: Bencher, size: u32) {
+fn separable(bencher: Bencher, size: u32) {
     let rotor = DressedRotor::new(size);
 
-    bencher.bench(|| black_box(rotor.transformed(&rotor.non_separable())));
-}
-
-fn separable_nested(bencher: Bencher, size: u32) {
-    let rotor = DressedRotor::new(size);
-
-    bencher.bench(|| black_box(rotor.nested(&rotor.separable())));
-}
-
-fn separable_transformed(bencher: Bencher, size: u32) {
-    let rotor = DressedRotor::new(size);
-
-    bencher.bench(|| black_box(rotor.transformed(&rotor.separable())));
+    bencher.bench(|| black_box(rotor.assemble(&rotor.separable())));
 }
 
 /// A rotor `n` in its eigenstates in an electric field, with the angular momentum `l` and a spin
@@ -80,10 +55,7 @@ fn separable_transformed(bencher: Bencher, size: u32) {
 struct DressedRotor {
     n: FactorId<Spin>,
     l: FactorId<Spin>,
-    nested_basis: Basis<()>,
-    space: FactorSpace,
-    transform: FactorTransform<(HalfI32, usize)>,
-    transformed_basis: Basis<()>,
+    basis: Basis<()>,
 }
 
 impl DressedRotor {
@@ -110,26 +82,10 @@ impl DressedRotor {
             .flat_map(|block| (0..block.len()).map(|i| (*block.key(), i)))
             .collect();
 
-        let mut matrix = Mat::zeros(states.len(), states.len());
-        for k in 0..states.len() {
-            for (state, coef) in states.terms(k) {
-                matrix[(state.index_of(n), k)] = coef;
-            }
-        }
-        let transform = FactorTransform::new(n, matrix, labels.clone());
+        let (space, d) = space.replaced(&states, labels);
+        let basis = Arc::new(space).select_unblocked(|x| (x[d].0 + x[l].m + x[s].m).double_value() == 1);
 
-        let basis = |(space, d): (FactorSpace, FactorId<(HalfI32, usize)>)| {
-            Arc::new(space).select_unblocked(|x| (x[d].0 + x[l].m + x[s].m).double_value() == 1)
-        };
-
-        Self {
-            n,
-            l,
-            nested_basis: basis(space.replaced(&states, labels)),
-            transformed_basis: basis(space.transformed(&transform)),
-            space,
-            transform,
-        }
+        Self { n, l, basis }
     }
 
     /// `n · l` as one part on both factors.
@@ -144,12 +100,7 @@ impl DressedRotor {
 
     // Kept out of line so that the measured code does not depend on where it is called from.
     #[inline(never)]
-    fn nested(&self, operator: &FactorOperator) -> Mat<f64> {
-        operator.assemble(&self.nested_basis)
-    }
-
-    #[inline(never)]
-    fn transformed(&self, operator: &FactorOperator) -> Mat<f64> {
-        (operator.transformed(&self.space, &self.transform)).assemble(&self.transformed_basis)
+    fn assemble(&self, operator: &FactorOperator) -> Mat<f64> {
+        operator.assemble(&self.basis)
     }
 }
