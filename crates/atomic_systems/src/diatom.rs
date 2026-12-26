@@ -489,16 +489,20 @@ impl DiatomStructure for CoupledDiatom {
     }
 }
 
-/// Returns the radial curve of [`CoupledSIDiatom::second_order_so`]: the magnetic dipole–dipole
-/// coefficient `−α²/r³` of the electron spins, plus the effective second-order spin–orbit curve
-/// `second_order_so` if given.
-pub fn spin_spin_curve(second_order_so: Option<&Interactions>) -> DynInteraction {
+/// Returns the radial curve of [`CoupledSIDiatom::second_order_so`]: the sum of the magnetic
+/// dipole–dipole coefficient `−α²/r³` of the electron spins, if `dipole`, and the effective
+/// second-order spin–orbit curve `second_order_so`, if given; `None` without both.
+pub fn spin_spin_curve(dipole: bool, second_order_so: Option<&Interactions>) -> Option<DynInteraction> {
+    let second_order_so = second_order_so.map(Interactions::interactions);
+    if !dipole {
+        return second_order_so;
+    }
     let dipole_term = PowerLaw::new(-CODATA_2022.fine_constant.powi(2), -3);
 
-    match second_order_so {
-        Some(second_order_so) => DynInteraction::new(Pair::new(dipole_term, second_order_so.interactions())),
+    Some(match second_order_so {
+        Some(second_order_so) => DynInteraction::new(Pair::new(dipole_term, second_order_so)),
         None => DynInteraction::new(dipole_term),
-    }
+    })
 }
 
 /// Returns whether the state with total spins `s_tot`, `i_tot` and orbital angular momentum `l`

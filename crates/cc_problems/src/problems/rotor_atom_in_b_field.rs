@@ -16,10 +16,7 @@ use atomic_systems::atom_operators::{
     AtomParams,
     electron_g_e,
 };
-use atomic_systems::diatom::{
-    Atom,
-    spin_spin_curve,
-};
+use atomic_systems::diatom::Atom;
 use atomic_systems::interactions::Interactions;
 use atomic_systems::interactions::pes::{
     PesPolarizationScalings,
@@ -83,6 +80,7 @@ use crate::problems::common::{
     operator_term,
     register_atom,
     scan_calculations,
+    spin_spin_term,
     zeeman_node,
 };
 
@@ -172,7 +170,10 @@ pub struct RotorAtomInBFieldParams {
     #[serde(default)]
     pub scalings: PesPolarizationScalings,
 
-    /// effective second-order spin–orbit curve, added to the spin–spin dipole term
+    /// whether to include the magnetic dipole interaction of the electron spins, `−α²/r³`
+    #[serde(default)]
+    pub spin_spin: bool,
+    /// effective second-order spin–orbit curve, with the same angular part as the spin–spin term
     #[serde(default)]
     pub spin_orbit: Option<Interactions>,
 }
@@ -318,6 +319,7 @@ impl Problem for RotorAtomInBFieldProblem {
                     rotor: r,
                     pes,
                     scalings,
+                    spin_spin,
                     spin_orbit,
                 },
         } = inputs;
@@ -373,12 +375,6 @@ impl Problem for RotorAtomInBFieldProblem {
                 .collect::<Vec<_>>()
         });
 
-        let spin_spin_masking = derived!(graph, no_eq, |structure, basis| {
-            let (_, rotor_atom) = &*structure;
-            rotor_atom.second_order_so().assemble(&basis)
-        });
-        let spin_spin = derived!(graph, no_eq, |spin_orbit| spin_spin_curve(Option::as_ref(&spin_orbit)));
-
         let mut builder = SystemBuilder::new(graph, inputs, channels, red_mass);
         let nodes = (structure, basis);
         let atom_operators = (
@@ -413,7 +409,7 @@ impl Problem for RotorAtomInBFieldProblem {
         constant_term(b, nodes, "rotor.n_b_rot", r.spin_n_b_rot, |ra| ra.spin_n_rot(Atom::B));
 
         builder.radial_terms(pes_terms);
-        builder.radial_term("spin_rot_coupling", spin_spin_masking, spin_spin);
+        spin_spin_term(&mut builder, nodes, (spin_spin, spin_orbit), RotorAtom::second_order_so);
 
         builder.build()
     }
@@ -478,13 +474,7 @@ mod tests {
         // l ≤ n_max + N_max
         assert_eq!(system.channels().l(), [0, 1, 2]);
         let names: Vec<Box<str>> = system.radial_terms().iter().map(|term| term.name.clone()).collect();
-        let expected = [
-            "pes_s_0_lambda_0",
-            "pes_s_0_lambda_2",
-            "pes_s_1_lambda_0",
-            "pes_s_1_lambda_2",
-            "spin_rot_coupling",
-        ];
+        let expected = ["pes_s_0_lambda_0", "pes_s_0_lambda_2", "pes_s_1_lambda_0", "pes_s_1_lambda_2"];
         assert_eq!(names, expected.map(Box::<str>::from));
         assert_eq!(system.asymptotic_terms().len(), 15);
 

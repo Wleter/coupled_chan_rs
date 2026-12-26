@@ -1,5 +1,6 @@
 //! `diatom in B field`: two atoms with hyperfine structure in a magnetic field, coupled by
-//! potential curves of their total electronic spin and by the spin–spin dipole interaction.
+//! potential curves of their total electronic spin and optionally by the spin–spin dipole
+//! interaction and the second-order spin–orbit coupling.
 //!
 //! The states are `|(s_a s_b) S M_S⟩|(i_a i_b) I M_I⟩|l m_l⟩` ([`CoupledSIDiatom`]), optionally of
 //! a fixed total projection and parity of `l`, and of the exchange symmetry of identical atoms
@@ -20,7 +21,6 @@ use atomic_systems::diatom::{
     CoupledSIDiatom,
     DiatomRecipe,
     DiatomStructure,
-    spin_spin_curve,
 };
 use atomic_systems::interactions::pec::{
     PecPolarizationScalings,
@@ -79,6 +79,7 @@ use crate::problems::common::{
     au_node,
     register_atom,
     scan_calculations,
+    spin_spin_term,
 };
 
 /// The basis recipe: the atoms, the orbital angular momenta and the selected states.
@@ -116,7 +117,10 @@ pub struct DiatomInBFieldParams {
     #[serde(default)]
     pub scalings: PecPolarizationScalings,
 
-    /// effective second-order spin–orbit curve, added to the spin–spin dipole term
+    /// whether to include the magnetic dipole interaction of the electron spins, `−α²/r³`
+    #[serde(default)]
+    pub spin_spin: bool,
+    /// effective second-order spin–orbit curve, with the same angular part as the spin–spin term
     #[serde(default)]
     pub spin_orbit: Option<Interactions>,
 }
@@ -237,6 +241,7 @@ impl Problem for DiatomInBFieldProblem {
                     red_mass,
                     pecs,
                     scalings,
+                    spin_spin,
                     spin_orbit,
                 },
         } = inputs;
@@ -289,17 +294,16 @@ impl Problem for DiatomInBFieldProblem {
                 .collect::<Vec<_>>()
         });
 
-        let spin_spin_masking = derived!(graph, no_eq, |structure, basis| {
-            let (_, diatom) = &*structure;
-            diatom.second_order_so().assemble(&basis)
-        });
-        let spin_spin = derived!(graph, no_eq, |spin_orbit| spin_spin_curve(Option::as_ref(&spin_orbit)));
-
         let mut builder = SystemBuilder::new(graph, inputs, channels, red_mass);
         register_diatom_atom(&mut builder, (structure, basis), Atom::A, "atom_a", (atom_a, b_field));
         register_diatom_atom(&mut builder, (structure, basis), Atom::B, "atom_b", (atom_b, b_field));
         builder.radial_terms(pec_terms);
-        builder.radial_term("spin_rot_coupling", spin_spin_masking, spin_spin);
+        spin_spin_term(
+            &mut builder,
+            (structure, basis),
+            (spin_spin, spin_orbit),
+            CoupledSIDiatom::second_order_so,
+        );
 
         builder.build()
     }
@@ -312,7 +316,10 @@ impl Problem for DiatomInBFieldProblem {
 #[cfg(test)]
 mod tests {
     use cc_calculations::modifier::ModifierLookup;
+    use cc_math_utils::assert_approx_eq;
+    use coupled_chan::Interaction;
     use serde_json::json;
+    use unit_systems::CODATA_2022;
 
     use super::*;
 
@@ -360,7 +367,7 @@ mod tests {
         // even l only
         assert_eq!(system.channels().l(), [0, 2]);
         let names: Vec<Box<str>> = system.radial_terms().iter().map(|term| term.name.clone()).collect();
-        assert_eq!(names, ["0".into(), "1".into(), "spin_rot_coupling".into()]);
+        assert_eq!(names, ["0".into(), "1".into()]);
         assert_eq!(system.asymptotic_terms().len(), 6);
 
         let l_modifier = DiatomInBFieldProblem::basis_mods::<()>()
@@ -368,5 +375,35 @@ mod tests {
             .unwrap();
         l_modifier.apply(&mut system.inputs_mut(), &mut ());
         assert_eq!(system.channels().l(), [0]);
+    }
+
+    /// The angular part times `−α²/r³`, the second-order spin–orbit curve, or their sum.
+    #[test]
+    fn test_spin_spin_term() {
+        let r = 5.0_f64;
+        let spin_orbit = json!({ "analytic": { "power_law": [{ "n": 6, "d": [2.0, "Hartree"], "r_e": [1.0, "bohr"] }] } });
+        let spin_orbit: Interactions = serde_json::from_value(spin_orbit).unwrap();
+        let dipole = -CODATA_2022.fine_constant.powi(2) / r.powi(3);
+        let second_order = spin_orbit.interactions().value(r);
+
+        for (spin_spin, spin_orbit, expected) in [
+            (false, None, None),
+            (true, None, Some(dipole)),
+            (false, Some(&spin_orbit), Some(second_order)),
+            (true, Some(&spin_orbit), Some(dipole + second_order)),
+        ] {
+            let (basis, mut params) = inputs();
+            params.spin_spin = spin_spin;
+            params.spin_orbit = spin_orbit.cloned();
+            let mut system = DiatomInBFieldProblem::system(basis, params);
+
+            let terms = system.radial_terms();
+            let term = terms.iter().find(|term| &*term.name == "spin_rot_coupling");
+            assert_eq!(term.is_some(), expected.is_some());
+            if let (Some(term), Some(expected)) = (term, expected) {
+                assert_approx_eq!(term.curve.value(r), expected, 1e-14);
+                assert!(term.masking.norm_max() > 0.1);
+            }
+        }
     }
 }

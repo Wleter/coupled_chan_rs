@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use atomic_systems::atom_operators::AtomParamsInputs;
+use atomic_systems::diatom::spin_spin_curve;
+use atomic_systems::interactions::Interactions;
 use cc_calculations::calculations::bound_states::BoundStateCalcInput;
 use cc_calculations::calculations::reactive_scattering::{
     ReactiveScatteringCalc,
@@ -32,6 +34,7 @@ use cc_system::{
     GraphBuilder,
     Input,
     Node,
+    RadialTerm,
     SystemBuilder,
     derived,
 };
@@ -166,6 +169,38 @@ pub fn operator_term<I, S: Send + Sync + 'static>(
     });
 
     builder.asymptotic_term(name, factor, blocks);
+}
+
+/// Registers the radial term `spin_rot_coupling`, the operator `operator` (`second_order_so` of the
+/// structure) times [`spin_spin_curve`] of the inputs `spin_spin` and `spin_orbit`.
+///
+/// Returns the node of whether the system has the term, i.e. at least one of its two parts.
+pub fn spin_spin_term<I, S: Send + Sync + 'static>(
+    builder: &mut SystemBuilder<I>,
+    (structure, basis): (Node<Structure<S>>, Node<Basis<u32>>),
+    (spin_spin, spin_orbit): (Input<bool>, Input<Option<Interactions>>),
+    operator: impl Fn(&S) -> FactorOperator + Send + Sync + 'static,
+) -> Node<bool> {
+    let graph = builder.graph();
+    let included = derived!(graph, |spin_spin, spin_orbit| *spin_spin || spin_orbit.is_some());
+    let masking = derived!(graph, no_eq, |structure, basis, included| {
+        let (_, handles) = &*structure;
+        included.then(|| Arc::new(operator(handles).assemble(&basis)))
+    });
+    let term = derived!(graph, no_eq, |masking, spin_spin, spin_orbit| {
+        let curve = spin_spin_curve(*spin_spin, Option::as_ref(&spin_orbit));
+
+        (masking.iter().zip(curve))
+            .map(|(masking, curve)| RadialTerm {
+                name: "spin_rot_coupling".into(),
+                masking: Arc::clone(masking),
+                curve,
+            })
+            .collect::<Vec<_>>()
+    });
+    builder.radial_terms(term);
+
+    included
 }
 
 /// Registers the hyperfine and Zeeman terms of an atom with parameters `params`, named

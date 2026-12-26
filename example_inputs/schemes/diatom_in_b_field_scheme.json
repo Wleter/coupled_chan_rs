@@ -885,7 +885,12 @@
               "type": "null"
             }
           ],
-          "description": "effective second-order spin–orbit curve, added to the spin–spin dipole term"
+          "description": "effective second-order spin–orbit curve, with the same angular part as the spin–spin term"
+        },
+        "spin_spin": {
+          "default": false,
+          "description": "whether to include the magnetic dipole interaction of the electron spins, `−α²/r³`",
+          "type": "boolean"
         }
       },
       "required": [
