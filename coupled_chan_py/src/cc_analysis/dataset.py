@@ -11,6 +11,7 @@ import math
 import warnings
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,9 @@ SCATTERING_RESULTS = ["total_energy", "reduced_mass", "flux_defect", "s_matrix",
 #: Columns of a scattering dataset that describe the S matrix and its channels.
 _S_MATRIX_COLUMNS = ("channels", "channel_fields", "entrance_channel", "exchange_factor", "s_matrix", "s_0_matrix")
 
+#: Fields of the names of channels that describe the relative motion, the others are of the particles.
+_RELATIVE_FIELDS = ("l", "m_l", "N", "M_N")
+
 #: Relative difference below which two values of a parameter are the same.
 _PARAMETER_TOLERANCE = 1e-10
 
@@ -42,12 +46,17 @@ _RESULT_TOLERANCE = 1e-6
 
 @dataclass(frozen=True, eq=False)
 class SMatrix:
-    """S matrix of the open channels, with elements `s[i, j]` from channel `j` to `i`."""
+    """S matrix of the open channels, with elements `s[i, j]` from channel `j` to `i`.
+
+    A channel is a state of the separated particles and of their relative motion, e.g. `l` and `m_l`.
+    Some problems name the channels by the quantum numbers of both, see `channels` and `find`.
+    """
 
     s: np.ndarray
     #: Block into the channels open at short range (rows), `None` without absorption.
     s_0: np.ndarray | None
-    #: Number of the state of the separated particles of every channel.
+    #: Number of the state of the separated particles of every channel, the same for all states of
+    #: their relative motion. Without names, states of equal threshold have one number.
     state: np.ndarray
     #: Partial wave of every channel.
     l: np.ndarray
@@ -56,6 +65,70 @@ class SMatrix:
     momentum: np.ndarray
     #: Position of the entrance channel.
     entrance: int
+    #: What the columns of `label` are, e.g. `l`, `m_l`, `n_a`; this and the next ones are `None`
+    #: without names.
+    fields: list[str] | None = None
+    #: Quantum numbers of every channel (rows).
+    label: np.ndarray | None = None
+    #: Numbers of the energy levels of both particles, counted from 0, of every channel (rows).
+    levels: np.ndarray | None = None
+    #: Number of equivalent channels that every channel stands for, itself included: they differ by a
+    #: projection, e.g. `m_l`, and only one of them is in the basis.
+    degeneracy: np.ndarray | None = None
+    #: Factor of the cross sections: 2 for identical particles in the same state, otherwise 1.
+    exchange_factor: int | None = None
+
+    @cached_property
+    def channels(self) -> pd.DataFrame:
+        """The channels as rows, in the order of `s`.
+
+        The columns are the quantum numbers by name, `level_a`, `level_b` and `degeneracy`, or only
+        `l` without names, then `state`, `threshold` and `momentum`.
+        """
+        columns: dict[str, np.ndarray] = {"l": self.l}
+        if self.fields is not None and self.label is not None and self.levels is not None:
+            columns = dict(zip(self.fields, self.label.T))
+            columns |= {"level_a": self.levels[:, 0], "level_b": self.levels[:, 1], "degeneracy": self.degeneracy}
+
+        return pd.DataFrame(columns | {"state": self.state, "threshold": self.threshold, "momentum": self.momentum})
+
+    def find(self, **name: float) -> int:
+        """Returns the position of the open channel with the given numbers, columns of `channels`,
+        e.g. `find(l=2, m_l=0, n_a=1, m_a=0, n_b=1, m_b=0)` or `find(level_a=0, level_b=1)`.
+
+        Numbers that are not given can have any value. Those given have to select one state of the
+        particles; of its channels, the first one is returned, which has the lowest `l`. The states of
+        identical particles are in the order of `channels`, not in the swapped one.
+
+        Raises `KeyError` if there is no such open channel and `ValueError` if the numbers are of
+        several states.
+        """
+        if self.fields is None:
+            raise ValueError("the channels have no names")
+        if unknown := [x for x in name if x not in (*self.fields, "level_a", "level_b")]:
+            raise ValueError(f"{unknown} are not in the names of channels, which have {self.fields}, level_a, level_b")
+
+        found = np.ones(len(self.state), dtype=bool)
+        for field, value in name.items():
+            found &= self.channels[field].to_numpy() == value
+        positions = np.flatnonzero(found)
+
+        if len(positions) == 0:
+            states = dict.fromkeys(self.state_name(i) for i in range(len(self.state)))
+            raise KeyError(f"no open channel {name}, the states of the open channels are {[*states]}")
+        if len(states := np.unique(self.state[positions])) > 1:
+            raise ValueError(f"{name} are numbers of {len(states)} states of the particles")
+
+        return int(positions[0])
+
+    def state_name(self, channel: int | None = None) -> str | None:
+        """Quantum numbers of the particles in `channel` (the entrance one by default) as text, e.g.
+        `n_a = 1, m_a = 0, n_b = 1, m_b = 0`; `None` without names."""
+        if self.fields is None or self.label is None:
+            return None
+        numbers = zip(self.fields, self.label[self.entrance if channel is None else channel])
+
+        return ", ".join(f"{field} = {x:g}" for field, x in numbers if field not in _RELATIVE_FIELDS)
 
     def scattering_length(self, channel: int | None = None) -> complex:
         """Scattering length `(1 - S) / (1 + S) / ik` of `channel` (the entrance one by default).
@@ -72,16 +145,26 @@ class SMatrix:
         return np.flatnonzero(self.state == self.state[self.entrance])
 
     def _weights(self, m_degeneracy: bool) -> np.ndarray:
-        """Weights of the entrance channels in the sums over them: `2l + 1` or 1."""
-        l = self.l[self.entrance_channels()]
+        """Weights of the entrance channels in the sums over them: `degeneracy`, or without names
+        `2l + 1` or 1."""
+        channels = self.entrance_channels()
+        if self.degeneracy is not None:
+            if m_degeneracy:
+                raise ValueError("m_degeneracy is only for channels without names, these have their degeneracy")
+            return self.degeneracy[channels]
+
+        l = self.l[channels]
 
         return 2 * l + 1 if m_degeneracy else np.ones_like(l)
 
     def elastic(self, m_degeneracy: bool = False) -> float:
         """`Σ_j Σ_i |δ_ij - S_ij|²` over the entrance channels `j`, `i`, at most 4 per channel `j`.
 
-        With `m_degeneracy`, here and in the other processes, each channel `j` is counted `2 l_j + 1`
-        times: for its projections `m_l`, if they are equivalent and only one is in the basis.
+        A change of the relative motion alone, i.e. of `l` or `m_l`, is thus elastic.
+
+        Here and in the other processes, each channel `j` is counted `degeneracy` times. Channels
+        without names are counted once, or `2 l_j + 1` times with `m_degeneracy`: for their
+        projections `m_l`, if these are equivalent and only one is in the basis.
         """
         channels = self.entrance_channels()
         t = np.eye(len(channels)) - self.s[np.ix_(channels, channels)]
@@ -184,7 +267,12 @@ def _read_parts(path: str | Path) -> list[_Part]:
     if not parts:
         raise ValueError(f"no points in {path}")
     if any(part.results != parts[0].results for part in parts):
-        raise ValueError(f"{path} has results of different calculations")
+        names = list(dict.fromkeys(name for part in parts for name in part.results))
+        differing = [name for name in names if any(name not in part.results for part in parts)]
+        raise ValueError(
+            f"{path} has files of different calculations or versions of the program: "
+            f"only some of them have the columns {differing}"
+        )
 
     return parts
 
@@ -314,6 +402,17 @@ def _s_matrix(batch: pa.RecordBatch) -> SMatrix:
     channels = batch.column("channels").flatten()
     size = len(channels)
 
+    names: dict[str, Any] = {}
+    # files written before the channels had names do not have the column
+    if "channel_fields" in batch.schema.names and batch.column("channel_fields")[0].is_valid:
+        names = {
+            "fields": batch.column("channel_fields")[0].as_py(),
+            "label": channels.field("label").flatten().to_numpy().reshape(size, -1),
+            "levels": channels.field("levels").flatten().to_numpy().reshape(size, -1),
+            "degeneracy": channels.field("degeneracy").to_numpy(),
+            "exchange_factor": batch.column("exchange_factor")[0].as_py(),
+        }
+
     def matrix(name: str) -> np.ndarray:
         # elements row by row, each as its real and imaginary part
         return batch.column(name).flatten().to_numpy().view(np.complex128).reshape(-1, size)
@@ -323,6 +422,7 @@ def _s_matrix(batch: pa.RecordBatch) -> SMatrix:
         s_0=matrix("s_0_matrix") if batch.column("s_0_matrix")[0].is_valid else None,
         **{name: channels.field(name).to_numpy() for name in ("state", "l", "threshold", "momentum")},
         entrance=batch.column("entrance_channel")[0].as_py(),
+        **names,
     )
 
 

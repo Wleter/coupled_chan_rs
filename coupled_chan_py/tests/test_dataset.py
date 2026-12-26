@@ -23,6 +23,19 @@ SCHEMA = pa.schema(
         ("error", pa.string()),
     ]
 )
+NAMED_CHANNEL = pa.struct(
+    [*CHANNEL, ("degeneracy", pa.uint32()), ("label", pa.list_(pa.float64())), ("levels", pa.list_(pa.uint32()))]
+)
+NAMED_SCHEMA = pa.schema(
+    [
+        *(SCHEMA.field(name) for name in ("magnetic_field", "total_energy", "reduced_mass")),
+        ("channels", pa.list_(NAMED_CHANNEL)),
+        ("channel_fields", pa.list_(pa.string())),
+        ("entrance_channel", pa.uint32()),
+        ("exchange_factor", pa.uint32()),
+        *(SCHEMA.field(name) for name in ("s_matrix", "s_0_matrix", "flux_defect", "error")),
+    ]
+)
 BOUND_SCHEMA = pa.schema(
     [
         ("magnetic_field", pa.float64()),
@@ -52,6 +65,16 @@ def point(field, s=((1.0,),), s_0=None, states=(0,), entrance=0, error=None):
         row |= {"s_matrix": elements(s), "s_0_matrix": None if s_0 is None else elements(s_0)}
 
     return row
+
+
+def named_point(field):
+    """A point with channels of two particle states, each with `l` = 0 and 1 (`m_l = 0`)."""
+    row = point(field, np.eye(4), states=(0, 1, 0, 1), entrance=1)
+    labels = [(0, 0, 0.5, -0.5), (0, 0, 0.5, 0.5), (1, 0, 0.5, -0.5), (1, 0, 0.5, 0.5)]
+    for i, (channel, label) in enumerate(zip(row["channels"], labels)):
+        channel |= {"l": label[0], "label": label, "levels": [3, i % 2], "degeneracy": 2 * label[0] + 1}
+
+    return row | {"channel_fields": ["l", "m_l", "m_a", "m_b"], "exchange_factor": 2}
 
 
 def state(field, nodes=None, parameter=None, error=None):
@@ -105,6 +128,47 @@ def test_matrix_layout_and_states(tmp_path):
     assert s_matrix.inelastic() == pytest.approx(0.2**2 + 0.3**2)
     assert s_matrix.elastic() == pytest.approx(0.5**2 + 0.6**2 + 0.8**2 + 0.1**2)
     assert s_matrix.reactive() == pytest.approx(0.2**2 + 0.3**2)
+
+
+def test_named_channels(tmp_path):
+    write(tmp_path, "1", [named_point(1.0), point(2.0), point(3.0, error="failed")], schema=NAMED_SCHEMA)
+
+    s_matrix, unnamed, failed = read_scattering(tmp_path)["s_matrix"]
+    names = ["l", "m_l", "m_a", "m_b", "level_a", "level_b", "degeneracy"]
+    assert list(s_matrix.channels) == [*names, "state", "threshold", "momentum"]
+    np.testing.assert_array_equal(s_matrix.channels.loc[2, names], [1, 0, 0.5, -0.5, 3, 0, 3])
+    assert s_matrix.exchange_factor == 2
+    assert s_matrix.state_name() == "m_a = 0.5, m_b = 0.5"
+    assert s_matrix.state_name(2) == "m_a = 0.5, m_b = -0.5"
+
+    # without names in a new file
+    assert failed is None
+    assert list(unnamed.channels) == ["l", "state", "threshold", "momentum"]
+    assert unnamed.exchange_factor is unnamed.state_name() is None
+    with pytest.raises(ValueError, match="no names"):
+        unnamed.find(l=0)
+
+
+def test_find_channel(tmp_path):
+    write(tmp_path, "1", [named_point(1.0)], schema=NAMED_SCHEMA)
+    s_matrix = read_scattering(tmp_path)["s_matrix"][0]
+
+    assert s_matrix.find(l=1, m_l=0, m_a=0.5, m_b=0.5) == 3
+    assert s_matrix.find(m_a=0.5, m_b=0.5) == 1
+    assert s_matrix.find(level_a=3, level_b=0, l=1) == 2
+    with pytest.raises(KeyError, match="m_a = 0.5, m_b = -0.5"):
+        s_matrix.find(m_a=1.5, m_b=0.5)
+    with pytest.raises(ValueError, match="2 states"):
+        s_matrix.find(l=0, m_a=0.5)
+    with pytest.raises(ValueError, match="'n_a'"):
+        s_matrix.find(n_a=1)
+
+
+def test_different_columns(tmp_path):
+    write(tmp_path, "1", [point(1.0)])
+    write(tmp_path, "2", [named_point(2.0)], schema=NAMED_SCHEMA)
+    with pytest.raises(ValueError, match=r"columns \['channel_fields', 'exchange_factor'\]"):
+        read_scattering(tmp_path)
 
 
 def test_join_parts(tmp_path):

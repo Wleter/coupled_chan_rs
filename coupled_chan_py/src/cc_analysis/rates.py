@@ -16,7 +16,8 @@ from cc_analysis.dataset import SCATTERING_RESULTS, SMatrix, _keys
 
 _PROCESSES = ("elastic", "inelastic", "reactive")
 _SUMMED = [f"{quantity}_{process}" for quantity in ("sigma", "rate") for process in _PROCESSES]
-_ENTRANCE = ["entrance_threshold", "collision_energy"]
+_ENTRANCE_ENERGIES = ["entrance_threshold", "collision_energy"]
+_ENTRANCE = ["entrance_state", *_ENTRANCE_ENERGIES]
 
 #: Difference of thresholds below which they belong to one state, relative to the threshold and to
 #: the collision energy.
@@ -31,43 +32,61 @@ _NODES = 32
 _MAX_OUTSIDE = 0.01
 
 
-def cross_sections(data: pd.DataFrame, g: float = 1.0, m_degeneracy: bool = False) -> pd.DataFrame:
+def cross_sections(data: pd.DataFrame, g: float | None = None, m_degeneracy: bool = False) -> pd.DataFrame:
     """Returns the cross sections and rate constants of each point of `data` from `read_scattering`.
 
     The columns are the parameters of `data` and
 
+    - `entrance_state`, the quantum numbers of the particles in the entrance channel from
+      `SMatrix.state_name`, missing without names;
     - `entrance_threshold` and `collision_energy = k² / 2μ` of the entrance channel;
     - `sigma_<process> = g π/k² P`, with `P` from the method `<process>` of `SMatrix`;
     - `rate_<process> = (k/μ) sigma_<process>`,
 
     where the processes are `elastic`, `inelastic` and `reactive`. They are missing for failed points.
+    Elastic collisions do not change the states of the particles, but can change `l` and `m_l`.
+    Without names, states of equal threshold count as one state: transitions between them are elastic
+    and `P` is summed, not averaged, over them. With names they are different states, e.g. those with
+    opposite projections of a molecule in an electric field.
 
-    `g` is 1 for distinguishable particles and 2 for identical ones in the same state. The rates are
-    those of collisions: the number of particles lost in each is not included.
+    `g` is 1 for distinguishable particles and 2 for identical ones in the same state. By default it
+    is the `exchange_factor` of each S matrix; without names it has to be given. The rates are those of
+    collisions: the number of particles lost in each is not included.
 
     `P` is summed over the partial waves in the calculation, so with a conserved projection these are
-    only contributions to be added with `sum_over`. States of equal threshold count as one entrance
-    state and are summed, not averaged.
+    only contributions to be added with `sum_over`. Each partial wave of the entrance state is counted
+    `degeneracy` times if the channels have names.
 
-    With `m_degeneracy`, each partial wave `l` of the entrance state is counted `2l + 1` times. It is
-    only for bases of the states `|l 0⟩` (`single` and `l_max` of the input `l`), when `l` is
-    conserved and the results do not depend on its projection. If the projections are in the basis
-    (`l_max_projections`) or are added with `sum_over`, it overcounts them. It is also not for the
-    coupled states `|(n l) N 0⟩`, where the degeneracy is `2N + 1`: include it in `g` for a
+    With `m_degeneracy`, only for channels without names, each partial wave `l` of the entrance state
+    is counted `2l + 1` times. It is for bases of the states `|l 0⟩` (`single` and `l_max` of the input
+    `l`), when `l` is conserved and the results do not depend on its projection. If the projections
+    are in the basis (`l_max_projections`) or are added with `sum_over`, it overcounts them. It is also
+    not for the coupled states `|(n l) N 0⟩`, where the degeneracy is `2N + 1`: include it in `g` for a
     calculation of a single `N`.
+
+    Raises `ValueError` if `g` is missing or `m_degeneracy` is used for channels with names.
     """
     rows = [
         _cross_sections(s, mass, g, m_degeneracy) if isinstance(s, SMatrix) else {}
         for s, mass in zip(data["s_matrix"], data["reduced_mass"])
     ]
-    calculated = pd.DataFrame(rows, columns=_ENTRANCE + _SUMMED, index=data.index, dtype=float)
+    calculated = pd.DataFrame(rows, columns=_ENTRANCE + _SUMMED, index=data.index)
+    calculated = calculated.astype(dict.fromkeys(_ENTRANCE_ENERGIES + _SUMMED, float))
 
     return data.drop(columns=SCATTERING_RESULTS).join(calculated)
 
 
-def _cross_sections(s: SMatrix, mass: float, g: float, m_degeneracy: bool) -> dict[str, float]:
+def _cross_sections(s: SMatrix, mass: float, g: float | None, m_degeneracy: bool) -> dict[str, float | str | None]:
+    g = s.exchange_factor if g is None else g
+    if g is None:
+        raise ValueError("the channels have no names, give g: 2 for identical particles in the same state, otherwise 1")
+
     momentum = s.momentum[s.entrance]
-    row = {"entrance_threshold": s.threshold[s.entrance], "collision_energy": momentum**2 / (2 * mass)}
+    row = {
+        "entrance_state": s.state_name(),
+        "entrance_threshold": s.threshold[s.entrance],
+        "collision_energy": momentum**2 / (2 * mass),
+    }
 
     for process in _PROCESSES:
         sigma = g * math.pi / momentum**2 * getattr(s, process)(m_degeneracy)
@@ -84,8 +103,8 @@ def sum_over(rates: pd.DataFrame, names: str | list[str]) -> pd.DataFrame:
     their combinations present in `rates`. If one of them is missing or failed at a point, the
     sums there are NaN, with a warning.
 
-    Raises `ValueError` if the entrance channels of the added rows have different thresholds: the
-    input `entrance` can be a different state at each projection.
+    Raises `ValueError` if the entrance channels of the added rows have different states or
+    thresholds: the input `entrance` as an index can be a different state at each projection.
     """
     names = [names] if isinstance(names, str) else names
     parameters = [x for x in rates.columns if x not in _ENTRANCE + _SUMMED]
@@ -108,7 +127,9 @@ def sum_over(rates: pd.DataFrame, names: str | list[str]) -> pd.DataFrame:
         if len(point) < terms or sums.isna().any():
             incomplete += 1
             sums[:] = np.nan
-        entrance = {x: point[x].max() for x in _ENTRANCE}  # skips failed rows
+        states = point["entrance_state"].dropna()
+        entrance = {"entrance_state": states.iloc[0] if len(states) else None}
+        entrance |= {x: point[x].max() for x in _ENTRANCE_ENERGIES}  # skips failed rows
         rows.append({x: point[x].iloc[0] for x in others} | entrance | sums.to_dict())
 
     if incomplete:
@@ -118,6 +139,10 @@ def sum_over(rates: pd.DataFrame, names: str | list[str]) -> pd.DataFrame:
 
 
 def _check_entrance(point: pd.DataFrame, others: list[str]) -> None:
+    states = point["entrance_state"].dropna().unique()
+    if len(states) > 1:
+        raise ValueError(f"different entrance states at {point[others].iloc[0].to_dict()}: {[*states]}")
+
     threshold = point["entrance_threshold"]
     tolerance = max(_THRESHOLD_TOLERANCE * threshold.abs().max(), _ENERGY_TOLERANCE * point["collision_energy"].max())
 
