@@ -24,20 +24,24 @@ whole; read a plan file only when working on it.
   `i_b` with their monomer terms (spin–rotation, hyperfine, Zeeman if a magnetic field is added)
   instead of spectators; the dressing then has to act on the rotation and spin factors together
   (only the total projection conserved), so `RotorRotation::dressing` and its `ñ` labelling by
-  rank per `m_n` need a generalisation (see RM-6 for the labelling) — idea
+  rank per `m_n` need a generalisation (see RM-10 for the labelling) — idea
 - RM-5 **cc_propagator, cc_calculations, cc_problems** — reactive (absorbing) short-range boundary
   condition, e.g. a fully absorbing log-derivative at `r_min` for loss in shielding, instead of
   the classically forbidden start — in progress (branch `experimental`; calculation in
   `cc_calculations::calculations::reactive_scattering`, open CALC-18–20)
 - RM-6 **cc_system, coupled_chan, cc_calculations, cc_problems, coupled_chan_py** — entrance channel given by
-  name (labels of the dressed monomer states and `|l m_l⟩`) instead of an index, labels and fixed
-  phases of channels in the datasets, differential cross sections.
-  In progress (branch `experimental`) —
+  name instead of an index, names and fixed phases of channels in the datasets — done (branch `experimental`)
+  for `diatom in B field` and `molecule shielding`; the rest is RM-10 and RM-11, which use its file —
   plans/named_channels.md
 - RM-8 **cc_dataset, cc_calculations, coupled_chan_py** — resume scans: skip points already in the
   dataset; merge a dataset into one Parquet file — idea
 - RM-9 **cc_system, coupled_chan** — cache the block diagonalisation of the asymptotic Hamiltonian (the
   energy-independent part of `Asymptote::new_angular_blocks`) as a system output — done with RM-6, subtask 1b (`System::asymptotic_states`)
+- RM-10 **atomic_systems, cc_problems** — channel names and fixed phases for `rotor + atom in B field`, with the
+  complete and the truncated `N` basis; only the index works until then — idea (the names and labels are
+  decided) — plans/named_channels.md, "Rotor + atom"
+- RM-11 **coupled_chan_py** — differential cross sections from the saved S matrices, for problems with named
+  channels; independent of RM-10 — idea — plans/named_channels.md, "Differential cross sections"
 
 Obstacles to creating problems and calculations and to reading results, not yet plans:
 `plans/usability.md`.

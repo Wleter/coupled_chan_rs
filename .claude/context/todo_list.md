@@ -10,7 +10,7 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - Index line: `- <ID> **<crate>** — <a few words>`; add "(possible)" when unconfirmed.
 - IDs are `<PREFIX>-<n>`, numbered per prefix and never reused. Prefixes: ATOM atomic_systems,
   CALC cc_calculations, CC coupled_chan, CLI coupled_chan_cli, DRV cc_derive, HS hilbert_space,
-  MATH cc_math_utils, MATU cc_matrix_utils, PRB cc_problems, PROP cc_propagator,
+  MATH cc_math_utils, MATU cc_matrix_utils, PRB cc_problems, PROP cc_propagator, PY coupled_chan_py,
   SCH single_chan, SPIN spin_algebra, UNIT unit_systems, WS workspace / several
   crates.
 - Adding: next free number of the prefix, an index line here and a detail line there.
@@ -32,7 +32,8 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - CALC-13 **cc_calculations** — `refine_resonance` samples at the fitted pole; a NaN fit counts as converged
 - CALC-15 **cc_calculations** — `refine_resonance` rejects broad resonances: fixed ±50·`err` window around the bound-state crossing
 - MATH-4 **cc_math_utils** — `brent_root_method` needs > 30 iterations on a kinked root function (possible)
-- CC-5 **coupled_chan** — sign and degenerate mixing of asymptotic eigenvectors not fixed: saved `S` unusable for differential cross sections
+- CC-5 **coupled_chan** — without channel names (rotor + atom) sign and degenerate mixing of asymptotic eigenvectors not fixed: saved `S` unusable for differential cross sections
+- PY-1 **coupled_chan_py** — cross sections without channel names (rotor + atom) silently lack the weight `2N + 1`
 
 ## Style / structure
 

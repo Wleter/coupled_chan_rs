@@ -1,6 +1,7 @@
 # RM-6: named channels with fixed phases, differential cross sections
 
-Status: in progress on branch `experimental`; subtasks 1a, 1b, 2, 3, 4, 5a, 5b, 5c done.
+Status: RM-6 done on branch `experimental` for `diatom in B field` and `molecule shielding`. Left as separate ideas:
+rotor + atom (RM-10) and differential cross sections (RM-11), at the end of this file.
 
 ## Goal
 
@@ -101,7 +102,7 @@ antisymmetrised products are complete (5 of 5) and give the thresholds of the di
    their magnitudes, 2 intermediate couplings, `F`, `m_F`). Without a field only `F`, `m_F` and parity are exact; `n`, `j`, `F1` are assigned one-to-one, by
    the order of the diagonal energies of the coupled states within `n`, `F`. Checked with numpy for CaF `n = 1`: the two `F = 1` states have
    43% and 57% of `j = 3/2`, so `j` is a name there and not a good quantum number; the smallest gap within a block of `m_F` is
-   22 MHz up to 1000 G (`n = 1` only). To do in subtask 6: degenerate field-free levels (couplings of zero), ties by label.
+   22 MHz up to 1000 G (`n = 1` only). To do in RM-10: degenerate field-free levels (couplings of zero), ties by label.
 3. `state` numbers pairs of particle states. In addition each channel has a `degeneracy`: the number of equivalent channels it
    stands for, i.e. for which changing `m_l` or `M_N` would give the same results but only one is in the basis (`2l + 1`,
    `2N + 1`), otherwise 1. It weights elastic and inelastic sums and is the default of `cc_analysis`. The
@@ -137,5 +138,29 @@ Each compiles and is reviewed on its own.
    Checked with ⁶Li₂ (1 mK, `l ≤ 2`, 4 fields): sums of `|S|²` over degenerate channels as before to 2e-9; cross sections with
    `degeneracy` at one projection equal the sums over all projections to 1.2e-8.
    Identical atoms: the overlaps of the product with the allowed states, times `√2` if the atomic states differ.
-6. [ ] rotor eigenstates and `RotorAtom` overlaps; rotor + atom names, complete and truncated.
-7. [ ] `cc_analysis`: differential cross sections. Test: their integral gives `σ`.
+
+## Rotor + atom (RM-10, idea)
+
+Nothing is implemented; the problem has no `channel_states`, so its channels are found by diagonalisation and have
+only an index. Names: table above; labels of the rotor: decision 2. Intended order:
+
+a. Rotor eigenstates: labels `n, j, F1, F, m_F`, levels, coefficients in the products of `|n m_n⟩` and the spins.
+b. Complete basis (all projections, `N_max ≥ n_max + l`): overlaps with `|(n l) N M_N⟩`, names with `l`, `m_l`.
+c. Truncated basis: `l`, `N`, `M_N` with the rotor spins alone, `degeneracy = 2N + 1` where it holds. No names with nonzero
+   spin–rotation or anisotropic hyperfine constants.
+
+Findings from a trial of (a), reverted:
+
+- Match labels to the field-free states by the diagonal energies only among the coupled states that the Hamiltonian
+  connects. Ranking all states of one `F` and parity gives a wrong `F1` when `i_b` is uncoupled.
+- Degenerate states also occur in a field (`g_n = 0` by default) and need a rule there too: the limit of a weak coupling that is
+  diagonal in the labels.
+- With rank within `m_F` and parity, labels are exchanged at true crossings, e.g. of `n = 0` and `n = 2` without anisotropic
+  hyperfine coupling.
+- Not decided: name of the projection without nuclear spins (tried: `m_j` with `s` only, `m_n` without spins).
+- Cost per field: 13 ms for CaF with `n_max = 10`, 0.4 s for `n_max = 20`.
+
+## Differential cross sections (RM-11, idea)
+
+In `cc_analysis`, from the amplitudes of channels with `l`, `m_l` and fixed phases. Files without names have to be rejected (CC-5).
+Test: the integral over the angles gives `σ`.
