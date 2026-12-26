@@ -19,7 +19,7 @@ use hilbert_space::factor_operator::FactorOperator;
 use hilbert_space::factor_space::{
     FactorId,
     FactorSpace,
-    ProductLabels,
+    ProductState,
 };
 use hilbert_space::factor_transform::FactorTransform;
 use hilbert_space::{
@@ -113,7 +113,7 @@ impl RotorSpins {
     }
 
     /// Returns the projection `m_s + m_ia + m_ib` of the rotor spins in the product state `labels`.
-    pub fn projection(&self, labels: ProductLabels) -> HalfI32 {
+    pub fn projection(&self, labels: ProductState) -> HalfI32 {
         labels[self.s].m + labels[self.i_a].m + labels[self.i_b].m
     }
 
@@ -284,7 +284,7 @@ impl Rotor {
     }
 
     /// Returns the total projection `m_s + m_ia + m_ib + m_n` in the product state `labels`.
-    pub fn projection(&self, labels: ProductLabels) -> HalfI32 {
+    pub fn projection(&self, labels: ProductState) -> HalfI32 {
         self.spins.projection(labels) + labels[self.rot.n].m
     }
 
@@ -488,8 +488,8 @@ mod tests {
 
         for i in 0..basis.len() {
             assert_eq!(
-                basis[(i, rotor.rot.n)].m,
-                rotor_atom_basis[(i, rotor_atom.tram)].m(),
+                basis.element(i)[rotor.rot.n].m,
+                rotor_atom_basis.element(i)[rotor_atom.tram].m(),
                 "i = {i}"
             );
         }

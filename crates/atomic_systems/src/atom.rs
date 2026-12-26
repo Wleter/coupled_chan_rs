@@ -18,7 +18,7 @@ use hilbert_space::factor_operator::FactorOperator;
 use hilbert_space::factor_space::{
     FactorId,
     FactorSpace,
-    ProductLabels,
+    ProductState,
 };
 use hilbert_space::factor_transform::FactorTransform;
 use hilbert_space::{
@@ -80,7 +80,7 @@ pub trait AtomStructure {
         Self: Sized;
 
     /// Returns the projection `m_s + m_i` of the atom in the product state `labels`.
-    fn projection(&self, labels: ProductLabels) -> HalfI32;
+    fn projection(&self, labels: ProductState) -> HalfI32;
 
     /// Returns the hyperfine operator `s · i`.
     fn hifi(&self) -> FactorOperator;
@@ -107,7 +107,7 @@ impl AtomStructure for UncoupledAtom {
         Self { s, i }
     }
 
-    fn projection(&self, labels: ProductLabels) -> HalfI32 {
+    fn projection(&self, labels: ProductState) -> HalfI32 {
         labels[self.s].m + labels[self.i].m
     }
 
@@ -137,7 +137,7 @@ impl AtomStructure for CoupledAtom {
         Self { f: space.push_factor(f) }
     }
 
-    fn projection(&self, labels: ProductLabels) -> HalfI32 {
+    fn projection(&self, labels: ProductState) -> HalfI32 {
         labels[self.f].m()
     }
 
@@ -317,10 +317,10 @@ mod tests {
         let (atom, basis) = atom_basis::<UncoupledAtom>(hi32!(1));
 
         assert_eq!(basis.len(), 2);
-        assert_eq!(basis[(0, atom.s)], spin!(hu32!(1 / 2), hi32!(1 / 2)));
-        assert_eq!(basis[(0, atom.i)], spin!(hu32!(3 / 2), hi32!(1 / 2)));
-        assert_eq!(basis[(1, atom.s)], spin!(hu32!(1 / 2), hi32!(-1 / 2)));
-        assert_eq!(basis[(1, atom.i)], spin!(hu32!(3 / 2), hi32!(3 / 2)));
+        assert_eq!(basis.element(0)[atom.s], spin!(hu32!(1 / 2), hi32!(1 / 2)));
+        assert_eq!(basis.element(0)[atom.i], spin!(hu32!(3 / 2), hi32!(1 / 2)));
+        assert_eq!(basis.element(1)[atom.s], spin!(hu32!(1 / 2), hi32!(-1 / 2)));
+        assert_eq!(basis.element(1)[atom.i], spin!(hu32!(3 / 2), hi32!(3 / 2)));
     }
 
     #[test]
@@ -329,8 +329,8 @@ mod tests {
 
         assert_eq!(basis.len(), 2);
         let (s, i) = (hu32!(1 / 2), hu32!(3 / 2));
-        assert_eq!(basis[(0, atom.f)], spin!((s, i), hu32!(1), hi32!(1)));
-        assert_eq!(basis[(1, atom.f)], spin!((s, i), hu32!(2), hi32!(1)));
+        assert_eq!(basis.element(0)[atom.f], spin!((s, i), hu32!(1), hi32!(1)));
+        assert_eq!(basis.element(1)[atom.f], spin!((s, i), hu32!(2), hi32!(1)));
     }
 
     #[test]
@@ -413,7 +413,7 @@ mod tests {
             let hamiltonian = hamiltonian.assemble(&basis);
 
             let vectors = Mat::from_fn(basis.len(), states.len(), |row, column| {
-                let m = (basis[(row, atom.s)].m, basis[(row, atom.i)].m);
+                let m = (basis.element(row)[atom.s].m, basis.element(row)[atom.i].m);
                 let amplitude = states[column].amplitudes.iter().find(|x| (x.0, x.1) == m);
                 amplitude.map_or(0.0, |x| x.2)
             });

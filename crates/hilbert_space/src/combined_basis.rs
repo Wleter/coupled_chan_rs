@@ -19,9 +19,9 @@ use std::sync::Arc;
 use crate::factor_space::{
     Basis,
     Combination,
+    ProductState,
 };
 use crate::factor_transform::assert_orthonormal;
-use crate::space::BasisElementIndices;
 
 impl<K> Basis<K> {
     /// Returns the basis of the orthonormal combinations `Σ c |i⟩` of the states `|i⟩` of this
@@ -90,17 +90,20 @@ impl<K> Basis<K> {
     }
 
     /// Returns the basis of the states of definite symmetry under the exchange
-    /// `P|x⟩ = φ(x) |x'⟩`, where `exchange(x)` gives the factor indices of the partner `x'` and the
-    /// phase `φ(x)` of the product state with factor indices `x`.
+    /// `P|x⟩ = φ(x) |x'⟩`, where `exchange(x)` gives the partner `x'` of the product state `x`, as
+    /// its factor indices ([`ProductState::indices`], [`ProductState::swapped`]), and the phase
+    /// `φ(x)`.
     ///
     /// For every pair of partners `x ≠ x'` (in order of the first one in this basis) the states
     /// are `(|x⟩ + σ φ(x) |x'⟩) / √2` with the symmetry `σ = 1`, then `σ = -1`; a state that is its
     /// own partner is itself of symmetry `σ = φ(x)`.
     ///
     /// `key(block, σ)` gives the block key of a state of symmetry `σ` made of states of the block
-    /// with the key `block`, or `None` to leave the state out. E.g. for identical bosons `a`, `b`
-    /// with a partial wave `l` in a basis blocked by `l`, `exchange` swaps the indices of `a` and
-    /// `b` with the phase `(-1)^l`, and `key` is `|&l, sign| (sign == 1).then_some(l)`.
+    /// with the key `block`, or `None` to leave the state out.
+    ///
+    /// E.g. for identical bosons `a`, `b` with a partial wave `l` in a basis blocked by `l`,
+    /// `exchange` returns `x.swapped([(a.erase(), b.erase())])` with the phase `(-1)^l`, and `key`
+    /// is `|&l, sign| (sign == 1).then_some(l)`.
     ///
     /// # Panics
     ///
@@ -109,13 +112,12 @@ impl<K> Basis<K> {
     /// `φ(x) φ(x') ≠ 1`.
     pub fn symmetrised<K2: Ord>(
         &self,
-        mut exchange: impl FnMut(&BasisElementIndices) -> (Vec<usize>, f64),
+        mut exchange: impl FnMut(ProductState) -> (Vec<usize>, f64),
         mut key: impl FnMut(&K, i32) -> Option<K2>,
     ) -> Basis<K2> {
-        let elements = self.elements();
-        let positions: HashMap<&[usize], usize> = elements.iter().enumerate().map(|(i, x)| (&**x, i)).collect();
-        let mut partner = |x: &BasisElementIndices| {
-            let (indices, phase) = exchange(x);
+        let positions: HashMap<&[usize], usize> = self.elements().enumerate().map(|(i, x)| (x.indices(), i)).collect();
+        let mut partner = |i| {
+            let (indices, phase) = exchange(self.element(i));
             let position = *positions.get(&*indices).expect("exchange partner outside the basis");
 
             (position, phase)
@@ -130,8 +132,8 @@ impl<K> Basis<K> {
             };
 
             for i in block.range() {
-                let (j, phase) = partner(&elements[i]);
-                let (back, back_phase) = partner(&elements[j]);
+                let (j, phase) = partner(i);
+                let (back, back_phase) = partner(j);
                 assert!(
                     back == i && (phase * back_phase - 1.0).abs() < 1e-12,
                     "exchange is not an involution"
@@ -149,6 +151,7 @@ impl<K> Basis<K> {
             }
         }
 
+        let (elements, _) = self.parts();
         Basis::of_combinations(Arc::clone(self.space()), elements.to_vec(), grouped)
     }
 }
@@ -245,7 +248,7 @@ mod tests {
         let mut u = Mat::zeros(27, basis.len());
         for k in 0..basis.len() {
             for (x, c) in basis.terms(k) {
-                u[(x[0] + 3 * x[1] + 9 * x[2], k)] += c;
+                u[(x.indices()[0] + 3 * x.indices()[1] + 9 * x.indices()[2], k)] += c;
             }
         }
 
@@ -276,8 +279,8 @@ mod tests {
         // states keep the given order within a block
         let expected = [exchange_states(-1), exchange_states(1)].concat();
         for (k, (_, terms)) in expected.iter().enumerate() {
-            let expected = terms.iter().map(|&(i, c)| (pair.basis.element(i).to_vec(), c));
-            assert!(basis.terms(k).map(|(x, c)| (x.to_vec(), c)).eq(expected), "k = {k}");
+            let expected = terms.iter().map(|&(i, c)| (pair.basis.element(i).indices().to_vec(), c));
+            assert!(basis.terms(k).map(|(x, c)| (x.indices().to_vec(), c)).eq(expected), "k = {k}");
         }
     }
 
@@ -343,16 +346,13 @@ mod tests {
     }
 
     /// Swaps the atoms with the phase `(-1)^l`.
-    fn exchange(pair: &Pair) -> impl FnMut(&BasisElementIndices) -> (Vec<usize>, f64) + use<> {
+    fn exchange(pair: &Pair) -> impl FnMut(ProductState) -> (Vec<usize>, f64) + use<> {
         let (a, b, l) = (pair.a, pair.b, pair.l);
-        let space = Arc::clone(pair.basis.space());
 
         move |x| {
-            let mut partner = x.to_vec();
-            partner.swap(a.index(), b.index());
-            let phase = if space.label(x, l).0 % 2 == 0 { 1.0 } else { -1.0 };
+            let phase = if x[l].0 % 2 == 0 { 1.0 } else { -1.0 };
 
-            (partner, phase)
+            (x.swapped([(a.erase(), b.erase())]), phase)
         }
     }
 
@@ -361,7 +361,7 @@ mod tests {
         assert_eq!(blocks(actual), blocks(expected));
         assert!((actual.blocks().iter().map(|x| x.key())).eq(expected.blocks().iter().map(|x| x.key())));
 
-        let terms = |basis: &Basis<K>, k| basis.terms(k).map(|(x, c)| (x.to_vec(), c)).collect::<Vec<_>>();
+        let terms = |basis: &Basis<K>, k| basis.terms(k).map(|(x, c)| (x.indices().to_vec(), c)).collect::<Vec<_>>();
         for k in 0..expected.len() {
             assert_eq!(terms(actual, k), terms(expected, k), "k = {k}");
         }
@@ -405,7 +405,7 @@ mod tests {
     fn test_exchange_not_involution() {
         let pair = pair();
         let mut exchange = exchange(&pair);
-        let doubled = |x: &BasisElementIndices| {
+        let doubled = |x: ProductState| {
             let (partner, phase) = exchange(x);
             (partner, 2.0 * phase)
         };
@@ -432,7 +432,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "factor indices of combinations of product states")]
+    #[should_panic(expected = "combinations of product states read as product states")]
     fn test_elements_of_combinations() {
         both_symmetries(&pair()).element(0);
     }

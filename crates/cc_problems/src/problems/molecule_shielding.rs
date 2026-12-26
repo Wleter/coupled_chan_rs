@@ -71,7 +71,7 @@ use hilbert_space::factor_operator::FactorOperator;
 use hilbert_space::factor_space::{
     Basis,
     FactorSpace,
-    ProductLabels,
+    ProductState,
 };
 use hilbert_space::perturbation::van_vleck_in_eigenbases;
 use serde::Deserialize;
@@ -231,10 +231,15 @@ fn pair_energies(
 
     (0..basis.len())
         .map(|state| {
-            let (element, _) = basis.terms(state).next().expect("states have terms");
+            let (product, _) = basis.terms(state).next().expect("states have terms");
 
-            energies[(element[dressed.n_a.index()], element[dressed.n_a.index()])]
-                + energies[(element[dressed.n_b.index()], element[dressed.n_b.index()])]
+            let [energy_a, energy_b] = [dressed.n_a, dressed.n_b].map(|n| {
+                let i = product.index_of(n);
+
+                energies[(i, i)]
+            });
+
+            energy_a + energy_b
         })
         .collect()
 }
@@ -246,7 +251,7 @@ fn symmetrised_basis(
     dressed: &DressedRotorRotor,
     projection: Option<HalfI32>,
     l_parity: &OrbitalParity,
-    filter: impl Fn(ProductLabels) -> bool,
+    filter: impl Fn(ProductState) -> bool,
 ) -> Basis<u32> {
     let selected = dressed.space().select(
         |x| projection.is_none_or(|m| dressed.projection(x) == m) && l_parity.allows(dressed.l(x)) && filter(x),
@@ -257,7 +262,7 @@ fn symmetrised_basis(
 }
 
 /// Returns the larger `ñ` of the two rotors in the dressed product state `labels`.
-fn larger_n_tilde(dressed: &DressedRotorRotor, labels: ProductLabels) -> u32 {
+fn larger_n_tilde(dressed: &DressedRotorRotor, labels: ProductState) -> u32 {
     labels[dressed.n_a].n_tilde.max(labels[dressed.n_b].n_tilde)
 }
 

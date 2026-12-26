@@ -467,7 +467,7 @@ mod tests {
         // the untouched factor keeps its handle and the operators acting on it
         let basis = new_space.select_unblocked(|s| s[spin].0 == 1);
         assert_eq!(basis.len(), 2);
-        assert_eq!(basis[(1, dressed)], Dressed { parity: 1, rank: 0 });
+        assert_eq!(basis.element(1)[dressed], Dressed { parity: 1, rank: 0 });
 
         let zeeman = factor_diag_mel!([spin], |[s]| s.0 as f64);
         let matrix = zeeman.assemble(&new_space.select_unblocked(|_| true));
@@ -716,7 +716,7 @@ mod tests {
         // the other factor keeps its handle in the coupled space
         let (coupled, total_m) = outer.transformed(&transform);
         let basis = Arc::new(coupled).select_unblocked(|p| p[level].0 == 1);
-        assert_eq!(basis[(1, total_m)], 0);
+        assert_eq!(basis.element(1)[total_m], 0);
     }
 
     #[test]

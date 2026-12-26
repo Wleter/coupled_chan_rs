@@ -160,6 +160,7 @@ mod tests {
     use super::*;
     use crate::eigenstates::Eigenstates;
     use crate::factor_operator::FactorOperator;
+    use crate::factor_space::ProductState;
     use crate::factor_transform::FactorTransform;
     use crate::{
         factor_diag_mel,
@@ -296,10 +297,10 @@ mod tests {
     /// expanded in the product states of `n`, `l`, `s`, `q`, with the first factor fastest.
     fn dense_states<K>(inner: &Basis<()>, basis: &Basis<K>) -> Mat<f64> {
         let mut u = Mat::zeros(4 * 3 * 2 * 2, basis.len());
-        for (k, x) in basis.elements().iter().enumerate() {
-            let (d, l, q) = (x[0], x[1], x[2]);
+        for (k, x) in basis.elements().enumerate() {
+            let &[d, l, q] = x.indices() else { unreachable!() };
             for (sn, c) in inner.terms(d) {
-                let (s, n) = (sn[0], sn[1]);
+                let &[s, n] = sn.indices() else { unreachable!() };
                 u[(n + 4 * (l + 3 * (s + 2 * q)), k)] += c;
             }
         }
@@ -330,7 +331,11 @@ mod tests {
         let basis = Arc::new(new_space).select(|x| x[d].0 > 0 && x[*l] != 1, |x| x[*q]);
         assert_eq!(basis.len(), 2 * 2 * 2);
         for block in basis.blocks() {
-            assert!(block.range().all(|i| basis[(i, *q)] == *block.key() && basis[(i, d)].0 > 0));
+            assert!(
+                block
+                    .range()
+                    .all(|i| basis.element(i)[*q] == *block.key() && basis.element(i)[d].0 > 0)
+            );
         }
     }
 
@@ -373,7 +378,11 @@ mod tests {
             // the states are eigenstates of the Hamiltonian they were calculated from
             let energies = spaces.hamiltonian().assemble(&basis);
             let expected = Mat::from_fn(basis.len(), basis.len(), |i, j| {
-                if i == j { dressed.energies[basis[(i, d)].0] } else { 0.0 }
+                if i == j {
+                    dressed.energies[basis.element(i)[d].0]
+                } else {
+                    0.0
+                }
             });
             assert_close(&energies, &expected);
         }
@@ -432,9 +441,8 @@ mod tests {
             assert!(
                 basis
                     .elements()
-                    .iter()
-                    .map(|x| &**x)
-                    .eq(expected_basis.elements().iter().map(|x| &**x))
+                    .map(ProductState::indices)
+                    .eq(expected_basis.elements().map(ProductState::indices))
             );
 
             for operator in [
@@ -464,14 +472,17 @@ mod tests {
         let is_selected = |n: i32, s: i8| (n + s as i32).rem_euclid(2) == 0;
 
         let inner = Arc::new(spaces.space.subspace([n.erase(), s.erase()])).select_unblocked(|x| is_selected(x[n], x[s]));
-        let pairs: Vec<_> = (0..inner.len()).map(|i| (inner[(i, n)], inner[(i, s)])).collect();
+        let pairs: Vec<_> = (0..inner.len()).map(|i| (inner.element(i)[n], inner.element(i)[s])).collect();
         let (space, d) = spaces.space.replaced(&inner, pairs);
         let basis = Arc::new(space).select_unblocked(|_| true);
 
         // the same states in the same order: `n`, `s`, then `l`, `q`
         let flat = Arc::new(spaces.space.subspace([n.erase(), s.erase(), l.erase(), q.erase()]));
         let flat = flat.select_unblocked(|x| is_selected(x[n], x[s]));
-        assert!((0..flat.len()).all(|i| basis[(i, d)] == (flat[(i, n)], flat[(i, s)]) && basis[(i, l)] == flat[(i, l)]));
+        assert!(
+            (0..flat.len()).all(|i| basis.element(i)[d] == (flat.element(i)[n], flat.element(i)[s])
+                && basis.element(i)[l] == flat.element(i)[l])
+        );
 
         for operator in spaces.operators() {
             assert_eq!(operator.assemble(&basis), operator.assemble(&flat));
@@ -572,10 +583,13 @@ mod tests {
         .select_unblocked(|_| true);
 
         let mut u = Mat::<f64>::zeros(full.len(), basis.len());
-        for (k, x) in basis.elements().iter().enumerate() {
-            for (sn, a) in first.terms(x[0]) {
-                for (lq, b) in second.terms(x[1]) {
-                    u[(sn[1] + 4 * (lq[0] + 3 * (sn[0] + 2 * lq[1])), k)] += a * b;
+        for (k, x) in basis.elements().enumerate() {
+            for (sn, a) in first.terms(x.indices()[0]) {
+                for (lq, b) in second.terms(x.indices()[1]) {
+                    u[(
+                        sn.indices()[1] + 4 * (lq.indices()[0] + 3 * (sn.indices()[0] + 2 * lq.indices()[1])),
+                        k,
+                    )] += a * b;
                 }
             }
         }
@@ -605,6 +619,30 @@ mod tests {
             (operator.transformed(&space, &transform)).assemble(&Arc::new(rotated_space).select_unblocked(|x| x[spaces.q]));
 
         assert_close(&actual, &(u.transpose() * matrix * &u));
+    }
+
+    /// Labels and indices are read at the positions that the factors have after a replacement.
+    #[test]
+    fn test_states_with_shifted_factors() {
+        let spaces = spaces();
+        let (space, d) = spaces.space.replaced(&spaces.eigenstates(2).basis, labels(2));
+        let (l, q) = (spaces.l, spaces.q);
+        assert_ne!(space.position(q), q.index());
+
+        let basis = Arc::new(space).select_unblocked(|_| true);
+        for (i, x) in basis.elements().enumerate() {
+            // `d` fastest, then `l`, `q`
+            let expected = [i % 2, (i / 2) % 3, i / 6];
+            assert_eq!(*x.indices(), expected);
+            assert_eq!([x.index_of(d), x.index_of(l), x.index_of(q)], expected);
+            assert_eq!(
+                (x[d], x[l], x[q]),
+                (Dressed(expected[0]), expected[1] as u32, expected[2] == 1)
+            );
+
+            let [d_index, l_index, q_index] = expected;
+            assert_eq!(x.swapped([(d.erase(), q.erase())]), [q_index, l_index, d_index]);
+        }
     }
 
     /// Handles are told apart by their factors, not by the positions they were created with.
@@ -643,7 +681,7 @@ mod tests {
         let (reversed_space, reversed) = space.transformed(&transform);
 
         let operator = spaces.on_n().tensor(&spaces.on_s());
-        let is_selected = |x: crate::factor_space::ProductLabels| x[spaces.l] == 0 && x[spaces.q];
+        let is_selected = |x: ProductState| x[spaces.l] == 0 && x[spaces.q];
         let expected = operator.assemble(&space.select_unblocked(is_selected));
         let actual = (operator.transformed(&space, &transform))
             .assemble(&Arc::new(reversed_space).select_unblocked(|x| is_selected(x) && x[reversed].0 < 3));

@@ -113,7 +113,7 @@ impl DressedRotor {
         let mut matrix = Mat::zeros(states.len(), states.len());
         for k in 0..states.len() {
             for (state, coef) in states.terms(k) {
-                matrix[(state[0], k)] = coef;
+                matrix[(state.index_of(n), k)] = coef;
             }
         }
         let transform = FactorTransform::new(n, matrix, labels.clone());

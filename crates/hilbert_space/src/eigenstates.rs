@@ -289,7 +289,7 @@ mod tests {
         let mut matrix = Mat::zeros(7, 7);
         for k in 0..7 {
             let terms: Vec<_> = eigenstates.basis.terms(k).collect();
-            terms.iter().for_each(|(x, c)| matrix[(x[0], k)] = *c);
+            terms.iter().for_each(|(x, c)| matrix[(x.index_of(level), k)] = *c);
 
             let largest = terms.iter().map(|x| x.1).max_by(|a, b| a.abs().total_cmp(&b.abs()));
             assert!(largest.unwrap() > 0.0, "k = {k}");
@@ -326,7 +326,7 @@ mod tests {
         let kept: Vec<usize> = [1, 3, 5].map(|block: usize| all.basis.blocks()[block].offset()).to_vec();
         for (k, &i) in kept.iter().enumerate() {
             assert_eq!(truncated.energies[k], all.energies[i]);
-            let terms = |basis: &Basis<_>, i| basis.terms(i).map(|(x, c)| (x.to_vec(), c)).collect::<Vec<_>>();
+            let terms = |basis: &Basis<_>, i| basis.terms(i).map(|(x, c)| (x.indices().to_vec(), c)).collect::<Vec<_>>();
             assert_eq!(terms(&truncated.basis, k), terms(&all.basis, i));
         }
         assert_eq!(hamiltonian.assemble(&truncated.basis).nrows(), 3);

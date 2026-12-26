@@ -67,34 +67,9 @@ impl SubspaceBasis {
     }
 }
 
-/// Calls `f` with the indices and the states of every product state of `subspaces`, in
-/// enumeration order (first subspace varying fastest).
-pub(crate) fn for_each_element(subspaces: &[SubspaceBasis], mut f: impl FnMut(BasisElementIndices, SpaceElement)) {
-    let mut states: Vec<&SubspaceElement> = subspaces.iter().map(|s| &s.basis[0]).collect();
-
-    for indices in BasisElementIter::new(subspaces) {
-        for ((state, &index), subspace) in states.iter_mut().zip(indices.iter()).zip(subspaces) {
-            *state = &subspace.basis[index];
-        }
-
-        f(indices, SpaceElement(&states));
-    }
-}
-
-/// The states of one product state during [`for_each_element`].
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct SpaceElement<'a>(&'a [&'a SubspaceElement]);
-
-impl<'a> SpaceElement<'a> {
-    /// Returns the state of the subspace at position `index`.
-    pub(crate) fn state(&self, index: usize) -> &'a SubspaceElement {
-        self.0[index]
-    }
-}
-
 /// The index of the state in every factor of one product state.
 #[derive(Clone, Debug)]
-pub struct BasisElementIndices(Vec<usize>);
+pub(crate) struct BasisElementIndices(Vec<usize>);
 
 impl BasisElementIndices {
     pub(crate) fn new(indices: Vec<usize>) -> Self {
@@ -112,7 +87,7 @@ impl Deref for BasisElementIndices {
 
 /// Mixed-radix enumeration of the product states of a list of subspaces, the first one varying
 /// fastest.
-struct BasisElementIter {
+pub(crate) struct BasisElementIter {
     basis_sizes: Vec<usize>,
     current_index: usize,
     current: BasisElementIndices,
@@ -120,7 +95,7 @@ struct BasisElementIter {
 }
 
 impl BasisElementIter {
-    fn new(subspaces: &[SubspaceBasis]) -> Self {
+    pub(crate) fn new(subspaces: &[SubspaceBasis]) -> Self {
         let basis_sizes: Vec<usize> = subspaces.iter().map(|x| x.size()).collect();
 
         Self {
@@ -169,18 +144,10 @@ mod tests {
     fn test_enumeration_order() {
         let subspaces = [SubspaceBasis::new(NUCLEAR.to_vec()), SubspaceBasis::new(VIBRATIONAL.to_vec())];
 
-        let mut k = 0;
-        for_each_element(&subspaces, |indices, element| {
-            // mixed radix with the first subspace varying fastest
-            let expected = [k % 2, k / 2];
-            assert_eq!(*indices, expected, "k = {k}");
-            assert_eq!(*cast_variant!(element.state(0), NuclearSpin), NUCLEAR[expected[0]]);
-            assert_eq!(*cast_variant!(element.state(1), Vibrational), VIBRATIONAL[expected[1]]);
-
-            k += 1;
-        });
-
-        assert_eq!(k, 6);
+        // mixed radix with the first subspace varying fastest
+        let states: Vec<Vec<usize>> = BasisElementIter::new(&subspaces).map(|x| x.to_vec()).collect();
+        let expected: Vec<Vec<usize>> = (0..6).map(|k| vec![k % 2, k / 2]).collect();
+        assert_eq!(states, expected);
     }
 
     #[test]

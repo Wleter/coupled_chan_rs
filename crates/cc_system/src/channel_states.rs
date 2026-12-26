@@ -229,8 +229,8 @@ mod tests {
         let blocks = (basis.blocks().iter())
             .map(|block| {
                 Matrix::from_fn(block.len(), pairs.len(), |i, j| {
-                    let i = block.offset() + i;
-                    states_a[pairs[j].0].1[basis[(i, a)] as usize] * states_b[pairs[j].1].1[basis[(i, b)] as usize]
+                    let state = basis.element(block.offset() + i);
+                    states_a[pairs[j].0].1[state[a] as usize] * states_b[pairs[j].1].1[state[b] as usize]
                 })
             })
             .collect();

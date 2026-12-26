@@ -16,7 +16,7 @@ use hilbert_space::factor_operator::FactorOperator;
 use hilbert_space::factor_space::{
     FactorId,
     FactorSpace,
-    ProductLabels,
+    ProductState,
 };
 use hilbert_space::{
     factor_diag_mel,
@@ -92,12 +92,12 @@ impl RotorAtom {
     }
 
     /// Returns the total projection, of the spins and `N`, in the product state `labels`.
-    pub fn projection(&self, labels: ProductLabels) -> HalfI32 {
+    pub fn projection(&self, labels: ProductState) -> HalfI32 {
         self.rotor.projection(labels) + self.atom.projection(labels) + labels[self.tram].m()
     }
 
     /// Returns the orbital angular momentum `l` in the product state `labels`.
-    pub fn l(&self, labels: ProductLabels) -> u32 {
+    pub fn l(&self, labels: ProductState) -> u32 {
         labels[self.tram].pair.1
     }
 
@@ -292,11 +292,14 @@ mod tests {
                 rotor_atom.rotor.i_a,
                 rotor_atom.rotor.i_b,
             ];
-            let spin_m = spins.into_iter().map(|s| basis[(i, s)].m).fold(hi32!(0), |sum, m| sum + m);
+            let spin_m = spins
+                .into_iter()
+                .map(|s| basis.element(i)[s].m)
+                .fold(hi32!(0), |sum, m| sum + m);
 
-            assert_eq!(spin_m + basis[(i, rotor_atom.tram)].m(), m);
+            assert_eq!(spin_m + basis.element(i)[rotor_atom.tram].m(), m);
         }
-        assert_eq!(basis[(0, rotor_atom.tram)], spin!((0, 0), 0, 0));
+        assert_eq!(basis.element(0)[rotor_atom.tram], spin!((0, 0), 0, 0));
     }
 
     /// `n² = n(n + 1)`: 0 for the 8 states of `n = 0`, 2 for the 24 of `n = 1`.

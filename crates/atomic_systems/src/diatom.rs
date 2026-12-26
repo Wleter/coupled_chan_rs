@@ -80,7 +80,7 @@ use hilbert_space::factor_space::{
     Basis,
     FactorId,
     FactorSpace,
-    ProductLabels,
+    ProductState,
 };
 use hilbert_space::faer::Mat;
 use hilbert_space::operator::Braket;
@@ -208,10 +208,10 @@ pub trait DiatomStructure {
         Self: Sized;
 
     /// Returns the total projection, of the spins and `l`, in the product state `labels`.
-    fn projection(&self, labels: ProductLabels) -> HalfI32;
+    fn projection(&self, labels: ProductState) -> HalfI32;
 
     /// Returns the orbital angular momentum `l` in the product state `labels`.
-    fn l(&self, labels: ProductLabels) -> u32;
+    fn l(&self, labels: ProductState) -> u32;
 
     /// Returns the hyperfine operator `s · i` of `atom`.
     fn hifi(&self, atom: Atom) -> FactorOperator;
@@ -256,11 +256,11 @@ impl<A: AtomStructure> DiatomStructure for AtomPair<A> {
         Self { atom_a, atom_b, l }
     }
 
-    fn projection(&self, labels: ProductLabels) -> HalfI32 {
+    fn projection(&self, labels: ProductState) -> HalfI32 {
         self.atom_a.projection(labels) + self.atom_b.projection(labels) + labels[self.l].m
     }
 
-    fn l(&self, labels: ProductLabels) -> u32 {
+    fn l(&self, labels: ProductState) -> u32 {
         labels[self.l].l_value()
     }
 
@@ -291,7 +291,7 @@ impl CoupledSIDiatom {
     /// # Panics
     ///
     /// Panics if the atoms have different spins.
-    pub fn allowed_for_identical_atoms(&self, labels: ProductLabels) -> bool {
+    pub fn allowed_for_identical_atoms(&self, labels: ProductState) -> bool {
         homo_nuclear_symmetry(
             labels[self.s_tot].as_spin_pair_mag(),
             labels[self.i_tot].as_spin_pair_mag(),
@@ -367,11 +367,10 @@ impl CoupledSIDiatom {
         let blocks = (basis.blocks().iter())
             .map(|block| {
                 let l = *block.key();
-                let elements = &basis.elements()[block.range()];
-                let states: Vec<_> = (elements.iter())
-                    .map(|x| {
-                        let spin_projection = space.label(x, self.s_tot).m() + space.label(x, self.i_tot).m();
-                        (space.label(x, self.l).m, spin_projection)
+                let states: Vec<_> = (block.range())
+                    .map(|i| {
+                        let x = basis.element(i);
+                        (x[self.l].m, x[self.s_tot].m() + x[self.i_tot].m())
                     })
                     .collect();
                 let projections: BTreeSet<_> = states.iter().copied().collect();
@@ -408,11 +407,11 @@ impl CoupledSIDiatom {
                     if states[row] != (m_l, spin_projection) {
                         return 0.0;
                     }
-                    let element = &elements[row];
+                    let state = basis.element(block.offset() + row);
 
                     norm * spin_overlap(
-                        &s_coefs[element[self.s_tot.index()]],
-                        &i_coefs[element[self.i_tot.index()]],
+                        &s_coefs[state.index_of(self.s_tot)],
+                        &i_coefs[state.index_of(self.i_tot)],
                         a,
                         b,
                     )
@@ -485,11 +484,11 @@ impl DiatomStructure for CoupledSIDiatom {
         }
     }
 
-    fn projection(&self, labels: ProductLabels) -> HalfI32 {
+    fn projection(&self, labels: ProductState) -> HalfI32 {
         labels[self.s_tot].m() + labels[self.i_tot].m() + labels[self.l].m
     }
 
-    fn l(&self, labels: ProductLabels) -> u32 {
+    fn l(&self, labels: ProductState) -> u32 {
         labels[self.l].l_value()
     }
 
@@ -537,7 +536,7 @@ impl CoupledFTotDiatom {
     /// # Panics
     ///
     /// Panics if the atoms have different spins.
-    pub fn allowed_for_identical_atoms(&self, labels: ProductLabels) -> bool {
+    pub fn allowed_for_identical_atoms(&self, labels: ProductState) -> bool {
         let f_tot = labels[self.f_tot];
 
         homo_nuclear_symmetry(f_tot.pair.0, f_tot.pair.1, labels[self.l].l_value())
@@ -556,11 +555,11 @@ impl DiatomStructure for CoupledFTotDiatom {
         }
     }
 
-    fn projection(&self, labels: ProductLabels) -> HalfI32 {
+    fn projection(&self, labels: ProductState) -> HalfI32 {
         labels[self.f_tot].m() + labels[self.l].m
     }
 
-    fn l(&self, labels: ProductLabels) -> u32 {
+    fn l(&self, labels: ProductState) -> u32 {
         labels[self.l].l_value()
     }
 
@@ -600,7 +599,7 @@ impl CoupledDiatom {
     /// # Panics
     ///
     /// Panics if the atoms have different spins.
-    pub fn allowed_for_identical_atoms(&self, labels: ProductLabels) -> bool {
+    pub fn allowed_for_identical_atoms(&self, labels: ProductState) -> bool {
         let fl_tot = labels[self.fl_tot];
 
         homo_nuclear_symmetry(fl_tot.pair.0.pair.0, fl_tot.pair.0.pair.1, fl_tot.pair.1)
@@ -619,11 +618,11 @@ impl DiatomStructure for CoupledDiatom {
         }
     }
 
-    fn projection(&self, labels: ProductLabels) -> HalfI32 {
+    fn projection(&self, labels: ProductState) -> HalfI32 {
         labels[self.fl_tot].m()
     }
 
-    fn l(&self, labels: ProductLabels) -> u32 {
+    fn l(&self, labels: ProductState) -> u32 {
         labels[self.fl_tot].pair.1
     }
 
@@ -751,7 +750,7 @@ mod tests {
     fn diatom_basis<D: DiatomStructure>(
         recipe: &DiatomRecipe,
         m: HalfI32,
-        filter: impl Fn(&D, ProductLabels) -> bool,
+        filter: impl Fn(&D, ProductState) -> bool,
     ) -> (D, Basis<u32>) {
         let mut space = FactorSpace::new();
         let diatom = D::push(&mut space, recipe);
@@ -796,9 +795,9 @@ mod tests {
 
         // s_tot varies fastest, then i_tot; the first state of total projection 3/2 with l = 0
         let half = hu32!(1 / 2);
-        assert_eq!(coupled_si[(0, si.s_tot)], spin!((half, half), hu32!(1), hi32!(1)));
-        assert_eq!(coupled_si[(0, si.i_tot)], spin!((hu32!(1), half), half, hi32!(1 / 2)));
-        assert_eq!(coupled_si[(0, si.l)], Angular::new(0, 0));
+        assert_eq!(coupled_si.element(0)[si.s_tot], spin!((half, half), hu32!(1), hi32!(1)));
+        assert_eq!(coupled_si.element(0)[si.i_tot], spin!((hu32!(1), half), half, hi32!(1 / 2)));
+        assert_eq!(coupled_si.element(0)[si.l], Angular::new(0, 0));
     }
 
     #[test]
@@ -881,7 +880,7 @@ mod tests {
 
                 let mut space = FactorSpace::new();
                 let diatom = CoupledSIDiatom::push(&mut space, &recipe);
-                let double_projection = |x: ProductLabels| diatom.projection(x).double_value();
+                let double_projection = |x: ProductState| diatom.projection(x).double_value();
                 let basis = Arc::new(space).select(
                     |x| {
                         // the total projection `m` or, for half-integer sums, `m + 1/2`
@@ -955,8 +954,8 @@ mod tests {
                     .map(|row| (block.offset() + row, u[(row, column)]))
                     .filter(|x| x.1 != 0.0)
                     .map(|(row, value)| {
-                        assert_eq!(basis[(row, diatom.l)].m, name.relative[1]);
-                        (basis[(row, diatom.s_tot)], basis[(row, diatom.i_tot)], value)
+                        assert_eq!(basis.element(row)[diatom.l].m, name.relative[1]);
+                        (basis.element(row)[diatom.s_tot], basis.element(row)[diatom.i_tot], value)
                     })
                     .collect();
 

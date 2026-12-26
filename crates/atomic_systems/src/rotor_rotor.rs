@@ -38,11 +38,10 @@ use hilbert_space::factor_space::{
     Basis,
     FactorId,
     FactorSpace,
-    ProductLabels,
+    ProductState,
 };
 use hilbert_space::factor_transform::FactorTransform;
 use hilbert_space::faer::Mat;
-use hilbert_space::space::BasisElementIndices;
 use serde::Deserialize;
 use spin_algebra::angular::Angular;
 use spin_algebra::half_integer::HalfI32;
@@ -122,12 +121,12 @@ impl RotorRotor {
     }
 
     /// Returns the total projection, of both rotors and `l`, in the product state `labels`.
-    pub fn projection(&self, labels: ProductLabels) -> HalfI32 {
+    pub fn projection(&self, labels: ProductState) -> HalfI32 {
         self.rotor_a.projection(labels) + self.rotor_b.projection(labels) + labels[self.l].m
     }
 
     /// Returns the partial wave `l` in the product state `labels`.
-    pub fn l(&self, labels: ProductLabels) -> u32 {
+    pub fn l(&self, labels: ProductState) -> u32 {
         labels[self.l].l_value()
     }
 
@@ -250,7 +249,7 @@ impl DressedRotorRotor {
     }
 
     /// Returns the total projection, of both rotors and `l`, in the product state `labels`.
-    pub fn projection(&self, labels: ProductLabels) -> HalfI32 {
+    pub fn projection(&self, labels: ProductState) -> HalfI32 {
         self.spins_a.projection(labels)
             + labels[self.n_a].m
             + self.spins_b.projection(labels)
@@ -259,7 +258,7 @@ impl DressedRotorRotor {
     }
 
     /// Returns the partial wave `l` in the product state `labels`.
-    pub fn l(&self, labels: ProductLabels) -> u32 {
+    pub fn l(&self, labels: ProductState) -> u32 {
         labels[self.l].l_value()
     }
 
@@ -335,18 +334,18 @@ impl DressedRotorRotor {
             .map(|block| {
                 let mut signs = Mat::zeros(block.len(), block.len());
                 for (i, state) in block.range().enumerate() {
-                    let products = basis.terms(state).map(|(element, coef)| {
+                    let products = basis.terms(state).map(|(product, coef)| {
                         let labels = rotors.each_ref().map(|(spins, n)| {
-                            let projections = spins.iter().map(|&spin| self.space.label(element, spin).m);
-                            rotor_labels(*self.space.label(element, *n), projections)
+                            let projections = spins.iter().map(|&spin| product[spin].m);
+                            rotor_labels(product[*n], projections)
                         });
 
-                        (labels, element, coef)
+                        (labels, product, coef)
                     });
                     // the terms differ by the exchange, so the first one has ordered labels
-                    let (labels, element, coef) = products.min_by(|x, y| x.0.cmp(&y.0)).expect("states have terms");
+                    let (labels, product, coef) = products.min_by(|x, y| x.0.cmp(&y.0)).expect("states have terms");
 
-                    let l = self.space.label(element, self.l);
+                    let l = product[self.l];
                     names.push(ChannelName {
                         relative: vec![QuantumNumber::from(l.l_value() as i32), l.m],
                         particles: labels.map(|x| states[&x].clone()),
@@ -410,25 +409,16 @@ impl DressedRotorRotor {
         }
     }
 
-    /// Returns the factor indices of the exchange partner of the product state with factor
-    /// indices `x`, and the phase `(−1)^l`.
-    fn exchange_partner(&self, x: &BasisElementIndices) -> (Vec<usize>, f64) {
-        let swapped = [
-            (self.spins_a.s.index(), self.spins_b.s.index()),
-            (self.spins_a.i_a.index(), self.spins_b.i_a.index()),
-            (self.spins_a.i_b.index(), self.spins_b.i_b.index()),
-            (self.n_a.index(), self.n_b.index()),
-        ];
-
-        let mut partner = x.to_vec();
-        for (a, b) in swapped {
-            partner.swap(a, b);
-        }
-        let phase = if self.space.label(x, self.l).l_value().is_multiple_of(2) {
-            1.0
-        } else {
-            -1.0
-        };
+    /// Returns the factor indices of the exchange partner of the product state `x`, and the phase
+    /// `(−1)^l`.
+    fn exchange_partner(&self, x: ProductState) -> (Vec<usize>, f64) {
+        let partner = x.swapped([
+            (self.spins_a.s.erase(), self.spins_b.s.erase()),
+            (self.spins_a.i_a.erase(), self.spins_b.i_a.erase()),
+            (self.spins_a.i_b.erase(), self.spins_b.i_b.erase()),
+            (self.n_a.erase(), self.n_b.erase()),
+        ]);
+        let phase = if self.l(x).is_multiple_of(2) { 1.0 } else { -1.0 };
 
         (partner, phase)
     }
@@ -528,7 +518,9 @@ mod tests {
         let expected = scalar(&axis_a, &axis_b) - 3.0 * scalar(&axis_a, &r_hat) * scalar(&axis_b, &r_hat);
         let dipole_dipole = pair.dipole_dipole().assemble(&basis);
 
-        let kept: Vec<usize> = (0..basis.len()).filter(|&i| basis[(i, pair.l)].l_value() <= 2).collect();
+        let kept: Vec<usize> = (0..basis.len())
+            .filter(|&i| basis.element(i)[pair.l].l_value() <= 2)
+            .collect();
         let mut max_difference: f64 = 0.0;
         for &i in &kept {
             for &j in &kept {
@@ -557,12 +549,11 @@ mod tests {
 
         let (u_a, u_b) = (dressed.transform_a.to_matrix(), dressed.transform_b.to_matrix());
         assert!((&u_a - &u_b).norm_max() > 0.1);
-        let (n_a, n_b, l) = (pair.rotor_a.rot.n.index(), pair.rotor_b.rot.n.index(), pair.l.index());
-        let undressed = undressed_basis.elements();
-        let transform = Mat::from_fn(undressed.len(), dressed_basis.len(), |i, k| {
-            let (x, y) = (&undressed[i], dressed_basis.element(k));
-            if x[l] == y[l] {
-                u_a[(x[n_a], y[n_a])] * u_b[(x[n_b], y[n_b])]
+        let (n_a, n_b) = (pair.rotor_a.rot.n, pair.rotor_b.rot.n);
+        let transform = Mat::from_fn(undressed_basis.len(), dressed_basis.len(), |i, k| {
+            let (x, y) = (undressed_basis.element(i), dressed_basis.element(k));
+            if x[pair.l] == y[dressed.l] {
+                u_a[(x.index_of(n_a), y.index_of(dressed.n_a))] * u_b[(x.index_of(n_b), y.index_of(dressed.n_b))]
             } else {
                 0.0
             }
@@ -640,9 +631,9 @@ mod tests {
                 let name = &names.names()[state];
                 let [a, b] = name.particles.each_ref().map(|x| &x.labels);
                 for (x, coef) in basis.terms(state) {
-                    let l = dressed.space().label(x, dressed.l);
+                    let l = x[dressed.l];
                     let labels = [dressed.n_a, dressed.n_b].map(|n| {
-                        let rotation = dressed.space().label(x, n);
+                        let rotation = x[n];
                         vec![(rotation.n_tilde as i32).into(), rotation.m]
                     });
                     let expected = if labels.each_ref() == [a, b] {
@@ -706,20 +697,20 @@ mod tests {
         let (space, pair) = push(spinless_rotor("a"), spinless_rotor("a"), 2, 2);
         let dressed = pair.dressed(&space, &stark_hamiltonian(&pair.rotor_a, 0.8), None, 1);
         let space = dressed.space();
-        let expected = |x| space.label(x, dressed.n_a).m + space.label(x, dressed.n_b).m + space.label(x, dressed.l).m;
+        let expected = |x: ProductState| x[dressed.n_a].m + x[dressed.n_b].m + x[dressed.l].m;
 
         let basis = space.select(|_| true, |x| dressed.projection(x));
         let keys: Vec<HalfI32> = basis.blocks().iter().map(|b| *b.key()).collect();
         assert_eq!(keys, (-4..=4).map(HalfI32::from).collect::<Vec<_>>());
         for block in basis.blocks() {
-            for x in &basis.elements()[block.range()] {
+            for x in block.range().map(|i| basis.element(i)) {
                 assert_eq!(expected(x), *block.key(), "{x:?}");
             }
         }
 
         let matrix = dressed.operator(&pair.dipole_dipole()).assemble(&basis);
-        for (i, x) in basis.elements().iter().enumerate() {
-            for (j, y) in basis.elements().iter().enumerate() {
+        for (i, x) in basis.elements().enumerate() {
+            for (j, y) in basis.elements().enumerate() {
                 if expected(x) != expected(y) {
                     assert!(matrix[(i, j)].abs() < 1e-14, "i = {i}, j = {j}");
                 }

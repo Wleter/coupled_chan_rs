@@ -1016,7 +1016,10 @@ mod tests {
     use faer::Mat;
 
     use super::*;
-    use crate::factor_space::FactorId;
+    use crate::factor_space::{
+        FactorId,
+        ProductState,
+    };
 
     #[derive(Clone, Copy, Debug, PartialEq)]
     struct ElectronSpin(u32, i32);
@@ -1043,9 +1046,11 @@ mod tests {
         (Arc::new(space), ids)
     }
 
-    /// The labels of the product state with the factor indices `indices`, read from the constants
+    /// The labels of the product state `state`, read from the constants
     /// directly (independent of `FactorSpace`).
-    fn labels(indices: &BasisElementIndices) -> (ElectronSpin, NuclearSpin, Vibrational) {
+    fn labels(state: ProductState) -> (ElectronSpin, NuclearSpin, Vibrational) {
+        let indices = state.indices();
+
         (ELECTRON[indices[0]], NUCLEAR[indices[1]], VIBRATIONAL[indices[2]])
     }
 
@@ -1065,8 +1070,8 @@ mod tests {
     /// The matrix of `coupling` (acting on the electron and vibrational factors) between the
     /// product states `bras` and `kets`, with the Kronecker delta on the nuclear spin written out.
     fn coupling_reference<'a>(
-        bras: impl IntoIterator<Item = &'a BasisElementIndices>,
-        kets: impl IntoIterator<Item = &'a BasisElementIndices>,
+        bras: impl IntoIterator<Item = ProductState<'a>>,
+        kets: impl IntoIterator<Item = ProductState<'a>>,
     ) -> Mat<f64> {
         let bras: Vec<_> = bras.into_iter().map(labels).collect();
         let kets: Vec<_> = kets.into_iter().map(labels).collect();
@@ -1122,7 +1127,10 @@ mod tests {
         for (matrix, block) in blocks.iter().zip(basis.blocks()) {
             assert_eq!(
                 *matrix,
-                coupling_reference(&basis.elements()[block.range()], &basis.elements()[block.range()]),
+                coupling_reference(
+                    block.range().map(|i| basis.element(i)),
+                    block.range().map(|i| basis.element(i))
+                ),
                 "key = {}",
                 block.key()
             );

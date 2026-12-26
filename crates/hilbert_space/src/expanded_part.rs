@@ -109,7 +109,7 @@ impl ExpandedPart {
                         .collect(),
                     Some(basis) => (products.iter())
                         .flat_map(|(indices, coef)| {
-                            (basis.terms(index)).map(move |(inner, c)| ([&indices[..], &inner[..]].concat(), coef * c))
+                            (basis.terms(index)).map(move |(inner, c)| ([&indices[..], inner.indices()].concat(), coef * c))
                         })
                         .collect(),
                 };

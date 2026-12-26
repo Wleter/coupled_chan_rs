@@ -6,6 +6,10 @@
 //! key (e.g. conserved quantum numbers). Its states are ordered by block key and, within a
 //! block, in enumeration order of the product space, with the first factor varying fastest.
 //!
+//! Labels are read in one way everywhere: a [`ProductState`] `x`, given to the closures of
+//! [`FactorSpace::select`] and by [`Basis::element`] or [`Basis::terms`], has the label `x[id]` of
+//! the factor `id`.
+//!
 //! A basis can also consist of combinations of product states ([`Basis::combined`],
 //! [`Basis::eigenstates`], [`Basis::symmetrised`]). A basis of product states can itself be a
 //! factor of another space ([`FactorSpace::push_basis`]), with [`InnerState`] labels that give the
@@ -27,11 +31,10 @@ use std::sync::atomic::{
 use crate::cast_variant;
 use crate::space::{
     BasisElementIndices,
+    BasisElementIter,
     DynSubspaceElement,
-    SpaceElement,
     SubspaceBasis,
     SubspaceElement,
-    for_each_element,
 };
 
 /// Identifies one factor (its labels) across the spaces that contain it: a factor keeps its key
@@ -66,7 +69,7 @@ impl<T> FactorId<T> {
     ///
     /// The position can be another one in a space derived by [`FactorSpace::subspace`] or
     /// [`FactorSpace::replaced`]; [`FactorSpace::position`] gives the one in a given space.
-    pub fn index(self) -> usize {
+    pub(crate) fn index(self) -> usize {
         self.index
     }
 
@@ -119,7 +122,7 @@ pub struct AnyFactorId {
 impl AnyFactorId {
     /// Returns the position of the factor in the space that created the handle, see
     /// [`FactorId::index`].
-    pub fn index(self) -> usize {
+    pub(crate) fn index(self) -> usize {
         self.index
     }
 
@@ -150,19 +153,96 @@ impl<T> fmt::Debug for FactorId<T> {
     }
 }
 
-/// The labels of one product state of a [`FactorSpace`], read with the space's [`FactorId`]s;
-/// given to the filter and key of [`FactorSpace::select`].
-#[derive(Clone, Copy, Debug)]
-pub struct ProductLabels<'a> {
+/// One product state of a [`FactorSpace`]; `x[id]` is the label of the factor `id` in the state
+/// `x`.
+///
+/// # Panics
+///
+/// Reading a label panics if `id` is not a factor of the space of the state.
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::Arc;
+///
+/// use hilbert_space::factor_space::FactorSpace;
+///
+/// let mut space = FactorSpace::new();
+/// let level = space.push_factor(vec!["ground", "excited"]);
+/// let spin = space.push_factor(vec![-1, 1]);
+/// let basis = Arc::new(space).select_unblocked(|x| x[spin] == 1);
+///
+/// let state = basis.element(1);
+/// assert_eq!((state[level], state[spin]), ("excited", 1));
+/// assert_eq!(state.index_of(level), 1);
+/// ```
+#[derive(Clone, Copy)]
+pub struct ProductState<'a> {
     space: &'a FactorSpace,
-    element: SpaceElement<'a>,
+    indices: &'a BasisElementIndices,
 }
 
-impl<T: DynSubspaceElement> Index<FactorId<T>> for ProductLabels<'_> {
+impl<'a> ProductState<'a> {
+    /// Returns the space of the state.
+    pub fn space(self) -> &'a FactorSpace {
+        self.space
+    }
+
+    fn label<T: DynSubspaceElement>(self, id: FactorId<T>) -> &'a T {
+        let position = self.space.position(id);
+
+        id.cast_ref(&self.space.factors[position].elements()[self.indices[position]])
+    }
+
+    /// Returns the index of the state of factor `id` among the states of this factor, i.e. of its
+    /// label in [`FactorSpace::factor_labels`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `id` is not a factor of the space of the state.
+    pub fn index_of<T>(self, id: FactorId<T>) -> usize {
+        self.indices[self.space.position(id)]
+    }
+
+    /// Returns the indices of the states of all factors, in the order of the factors in the space
+    /// ([`FactorSpace::position`]).
+    pub fn indices(self) -> &'a [usize] {
+        self.indices
+    }
+
+    /// Returns the indices ([`Self::indices`]) of the state with the states of the factors of every
+    /// pair exchanged, e.g. for [`Basis::symmetrised`].
+    ///
+    /// The factors of a pair should have the same labels in the same order.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a factor is not in the space of the state.
+    pub fn swapped(self, pairs: impl IntoIterator<Item = (AnyFactorId, AnyFactorId)>) -> Vec<usize> {
+        let mut indices = self.indices.to_vec();
+        for (a, b) in pairs {
+            indices.swap(self.space.position_of(a), self.space.position_of(b));
+        }
+
+        indices
+    }
+}
+
+impl<T: DynSubspaceElement> Index<FactorId<T>> for ProductState<'_> {
     type Output = T;
 
     fn index(&self, id: FactorId<T>) -> &Self::Output {
-        cast_variant!(self.element.state(self.space.position(id)), T)
+        self.label(id)
+    }
+}
+
+impl fmt::Debug for ProductState<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let labels = (self.space.factors.iter())
+            .zip(self.indices.iter())
+            .map(|(factor, &index)| &factor.elements()[index]);
+
+        f.debug_list().entries(labels).finish()
     }
 }
 
@@ -222,10 +302,9 @@ impl FactorSpace {
     pub fn push_basis<K>(&mut self, basis: &Basis<K>) -> FactorId<InnerState> {
         let labels = basis
             .elements()
-            .iter()
-            .map(|indices| InnerState {
+            .map(|state| InnerState {
                 space: Arc::clone(basis.space()),
-                indices: Arc::new(indices.clone()),
+                indices: Arc::new(state.indices.clone()),
             })
             .collect();
 
@@ -241,8 +320,8 @@ impl FactorSpace {
         &self.keys
     }
 
-    /// Returns the position of the factor `id` in this space, the index of its state in
-    /// [`BasisElementIndices`].
+    /// Returns the position of the factor `id` in this space, i.e. of its state in
+    /// [`ProductState::indices`].
     ///
     /// # Panics
     ///
@@ -325,17 +404,6 @@ impl FactorSpace {
         self.factors.iter().map(SubspaceBasis::size).product()
     }
 
-    /// Returns the label of factor `id` in the product state with factor indices `indices`.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `id` is not a factor of this space, or `indices` are not indices of its factors.
-    pub fn label<'a, T: DynSubspaceElement>(&'a self, indices: &BasisElementIndices, id: FactorId<T>) -> &'a T {
-        let position = self.position(id);
-
-        cast_variant!(self.factors[position].elements()[indices[position]], T)
-    }
-
     /// Returns the labels of factor `id`, in order.
     ///
     /// # Panics
@@ -356,16 +424,19 @@ impl FactorSpace {
     /// `key`.
     pub fn select<K: Ord>(
         self: &Arc<Self>,
-        mut filter: impl FnMut(ProductLabels) -> bool,
-        mut key: impl FnMut(ProductLabels) -> K,
+        mut filter: impl FnMut(ProductState) -> bool,
+        mut key: impl FnMut(ProductState) -> K,
     ) -> Basis<K> {
         let mut grouped: BTreeMap<K, Vec<BasisElementIndices>> = BTreeMap::new();
-        for_each_element(&self.factors, |indices, element| {
-            let labels = ProductLabels { space: self, element };
-            if filter(labels) {
-                grouped.entry(key(labels)).or_default().push(indices)
+        for indices in BasisElementIter::new(&self.factors) {
+            let state = ProductState {
+                space: self,
+                indices: &indices,
+            };
+            if filter(state) {
+                grouped.entry(key(state)).or_default().push(indices)
             }
-        });
+        }
 
         let (blocks, elements) = into_blocks(grouped);
         Basis {
@@ -378,7 +449,7 @@ impl FactorSpace {
 
     /// Returns the basis of the product states for which `filter` is true, as a single block
     /// (if any state is selected) with the key `()`.
-    pub fn select_unblocked(self: &Arc<Self>, filter: impl FnMut(ProductLabels) -> bool) -> Basis<()> {
+    pub fn select_unblocked(self: &Arc<Self>, filter: impl FnMut(ProductState) -> bool) -> Basis<()> {
         // a unit key is the point here: every state goes into the same block
         #[allow(clippy::unit_return_expecting_ord)]
         self.select(filter, |_| ())
@@ -442,8 +513,8 @@ pub(crate) fn into_blocks<K, T>(grouped: BTreeMap<K, Vec<T>>) -> (Vec<Block<K>>,
 /// product states, created from another basis by [`Basis::combined`], [`Basis::symmetrised`] or
 /// [`Basis::eigenstates`].
 /// Operators are assembled in both alike. [`Basis::terms`] gives the product states a state
-/// consists of; [`Basis::elements`], [`Basis::element`] and indexing by a [`FactorId`] read the
-/// product states themselves, so they panic for combinations.
+/// consists of; [`Basis::elements`] and [`Basis::element`] give the states themselves as product
+/// states, so they panic for combinations.
 ///
 /// States are indexed `0..len()` in block order, the states of a block are those of
 /// [`Block::range`].
@@ -514,38 +585,36 @@ impl<K> Basis<K> {
         self.len() == 0
     }
 
-    /// Returns the factor indices of every state, in basis order.
+    /// Returns the states, in basis order.
     ///
     /// # Panics
     ///
     /// Panics if the states are combinations of product states.
-    pub fn elements(&self) -> &[BasisElementIndices] {
-        assert!(
-            self.combinations.is_none(),
-            "factor indices of combinations of product states"
-        );
+    pub fn elements(&self) -> impl ExactSizeIterator<Item = ProductState<'_>> + Clone {
+        self.check_product_states();
 
-        &self.elements
+        self.elements.iter().map(|indices| self.product_state(indices))
     }
 
-    /// Returns the factor indices of state `index`.
+    /// Returns the state `index`.
     ///
     /// # Panics
     ///
     /// Panics if `index >= self.len()` or the states are combinations of product states.
-    pub fn element(&self, index: usize) -> &BasisElementIndices {
+    pub fn element(&self, index: usize) -> ProductState<'_> {
         self.check_index(index);
+        self.check_product_states();
 
-        &self.elements()[index]
+        self.product_state(&self.elements[index])
     }
 
-    /// Returns the terms of state `index`: the factor indices of its product states and their
-    /// coefficients. A product state has itself as the only term, with the coefficient `1`.
+    /// Returns the terms of state `index`: its product states and their coefficients. A product
+    /// state has itself as the only term, with the coefficient `1`.
     ///
     /// # Panics
     ///
     /// Panics if `index >= self.len()`.
-    pub fn terms(&self, index: usize) -> impl Iterator<Item = (&BasisElementIndices, f64)> {
+    pub fn terms(&self, index: usize) -> impl Iterator<Item = (ProductState<'_>, f64)> {
         self.check_index(index);
 
         let (product, combination) = match &self.combinations {
@@ -553,7 +622,9 @@ impl<K> Basis<K> {
             Some(combinations) => (None, &combinations[index][..]),
         };
 
-        (product.into_iter()).chain(combination.iter().map(|&(i, coef)| (&self.elements[i], coef)))
+        (product.into_iter())
+            .chain(combination.iter().map(|&(i, coef)| (&self.elements[i], coef)))
+            .map(|(indices, coef)| (self.product_state(indices), coef))
     }
 
     /// Returns the product states that the states are made of and, if the states are combinations,
@@ -617,16 +688,22 @@ impl<K> Basis<K> {
         });
     }
 
+    fn product_state<'a>(&'a self, indices: &'a BasisElementIndices) -> ProductState<'a> {
+        ProductState {
+            space: &self.space,
+            indices,
+        }
+    }
+
+    fn check_product_states(&self) {
+        assert!(
+            self.combinations.is_none(),
+            "combinations of product states read as product states"
+        );
+    }
+
     fn check_index(&self, index: usize) {
         assert!(index < self.len(), "state {index} out of a basis of {} states", self.len());
-    }
-}
-
-impl<K, T: DynSubspaceElement> Index<(usize, FactorId<T>)> for Basis<K> {
-    type Output = T;
-
-    fn index(&self, (index, id): (usize, FactorId<T>)) -> &Self::Output {
-        self.space.label(self.element(index), id)
     }
 }
 
@@ -648,8 +725,15 @@ impl InnerState {
         &self.space
     }
 
-    /// Returns the factor indices of the state in the inner space.
-    pub fn indices(&self) -> &BasisElementIndices {
+    /// Returns the state as a product state of the inner space.
+    pub fn product_state(&self) -> ProductState<'_> {
+        ProductState {
+            space: &self.space,
+            indices: &self.indices,
+        }
+    }
+
+    pub(crate) fn indices(&self) -> &BasisElementIndices {
         &self.indices
     }
 }
@@ -658,7 +742,7 @@ impl<T: DynSubspaceElement> Index<FactorId<T>> for InnerState {
     type Output = T;
 
     fn index(&self, id: FactorId<T>) -> &Self::Output {
-        self.space.label(&self.indices, id)
+        self.product_state().label(id)
     }
 }
 
@@ -670,11 +754,7 @@ impl PartialEq for InnerState {
 
 impl fmt::Debug for InnerState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let labels = (self.space.factors().iter())
-            .zip(self.indices.iter())
-            .map(|(factor, &index)| &factor.elements()[index]);
-
-        f.debug_list().entries(labels).finish()
+        self.product_state().fmt(f)
     }
 }
 
@@ -745,7 +825,7 @@ mod tests {
         for block in basis.blocks() {
             let block_expected: Vec<[usize; 3]> =
                 expected.iter().filter(|(key, _)| key == block.key()).map(|x| x.1).collect();
-            let block_indices: Vec<&[usize]> = basis.elements()[block.range()].iter().map(|x| &**x).collect();
+            let block_indices: Vec<&[usize]> = block.range().map(|i| basis.element(i).indices()).collect();
 
             assert_eq!(block_indices, block_expected, "key = {}", block.key());
             assert_eq!(block.len(), block_expected.len());
@@ -755,13 +835,13 @@ mod tests {
         assert_eq!(basis.blocks()[1].offset(), basis.blocks()[0].len());
 
         for (index, (_, [i, j, k])) in expected.iter().enumerate() {
-            assert_eq!(&**basis.element(index), [*i, *j, *k], "index = {index}");
-            assert_eq!(basis[(index, e)], ELECTRON[*i], "index = {index}");
-            assert_eq!(basis[(index, n)], NUCLEAR[*j], "index = {index}");
-            assert_eq!(basis[(index, vib)], VIBRATIONAL[*k], "index = {index}");
+            assert_eq!(*basis.element(index).indices(), [*i, *j, *k], "index = {index}");
+            assert_eq!(basis.element(index)[e], ELECTRON[*i], "index = {index}");
+            assert_eq!(basis.element(index)[n], NUCLEAR[*j], "index = {index}");
+            assert_eq!(basis.element(index)[vib], VIBRATIONAL[*k], "index = {index}");
         }
 
-        let all: Vec<&[usize]> = basis.elements().iter().map(|x| &**x).collect();
+        let all: Vec<&[usize]> = basis.elements().map(ProductState::indices).collect();
         let all_expected: Vec<[usize; 3]> = expected.iter().map(|x| x.1).collect();
         assert_eq!(all, all_expected);
     }
@@ -774,8 +854,8 @@ mod tests {
         assert_eq!(basis.blocks().len(), 1);
         assert_eq!(basis.len(), space.size());
         // enumeration order, first factor fastest
-        for (index, indices) in basis.elements().iter().enumerate() {
-            assert_eq!(&**indices, [index % 4, (index / 4) % 2, index / 8], "index = {index}");
+        for (index, state) in basis.elements().enumerate() {
+            assert_eq!(*state.indices(), [index % 4, (index / 4) % 2, index / 8], "index = {index}");
         }
     }
 
@@ -809,7 +889,7 @@ mod tests {
         let (space, _) = space();
         let (_, n, _) = other_space_ids();
 
-        let _ = space.select_unblocked(|_| true)[(0, n)];
+        let _ = space.select_unblocked(|_| true).element(0)[n];
     }
 
     #[test]
@@ -877,7 +957,7 @@ mod tests {
             pair,
             vib,
         } = nested();
-        assert_eq!(outer.factors()[pair.index()].size(), spins.len());
+        assert_eq!(outer.factor_labels(pair).len(), spins.len());
 
         // the inner labels are readable in selections of the outer space
         let basis = outer.select_unblocked(|s| s[pair][e].1 + s[pair][n].1 == 1 && s[vib].0 < 2);
@@ -886,27 +966,33 @@ mod tests {
         let mut expected = vec![];
         for v in &VIBRATIONAL[..2] {
             for index in 0..spins.len() {
-                if spins[(index, e)].1 + spins[(index, n)].1 == 1 {
-                    expected.push((spins[(index, e)], spins[(index, n)], *v));
+                if spins.element(index)[e].1 + spins.element(index)[n].1 == 1 {
+                    expected.push((spins.element(index)[e], spins.element(index)[n], *v));
                 }
             }
         }
 
         let actual: Vec<(ElectronSpin, NuclearSpin, Vibrational)> = (0..basis.len())
-            .map(|index| (basis[(index, pair)][e], basis[(index, pair)][n], basis[(index, vib)]))
+            .map(|index| {
+                (
+                    basis.element(index)[pair][e],
+                    basis.element(index)[pair][n],
+                    basis.element(index)[vib],
+                )
+            })
             .collect();
         assert_eq!(actual, expected);
 
         // equal if the same state of the same inner space
-        let label = |index| basis[(index, pair)].clone();
+        let label = |index| basis.element(index)[pair].clone();
         assert_eq!(label(0), label(0));
         assert_ne!(label(0), label(1));
         let other = nested();
         let first =
-            |outer: &Arc<FactorSpace>, pair: FactorId<InnerState>| outer.select_unblocked(|_| true)[(0, pair)].clone();
+            |outer: &Arc<FactorSpace>, pair: FactorId<InnerState>| outer.select_unblocked(|_| true).element(0)[pair].clone();
         assert_eq!(
-            first(&outer, pair).indices()[..],
-            first(&other.outer, other.pair).indices()[..]
+            first(&outer, pair).product_state().indices(),
+            first(&other.outer, other.pair).product_state().indices()
         );
         assert_ne!(first(&outer, pair), first(&other.outer, other.pair));
 
@@ -922,6 +1008,6 @@ mod tests {
         let Nested { outer, pair, .. } = nested();
         let Nested { n, .. } = nested();
 
-        let _ = outer.select_unblocked(|_| true)[(0, pair)][n];
+        let _ = outer.select_unblocked(|_| true).element(0)[pair][n];
     }
 }
