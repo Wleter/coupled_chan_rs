@@ -1,6 +1,6 @@
 # RM-6: named channels with fixed phases, differential cross sections
 
-Status: in progress on branch `experimental`; subtasks 1a, 1b, 2, 3, 4 done.
+Status: in progress on branch `experimental`; subtasks 1a, 1b, 2, 3, 4, 5a, 5b done.
 
 ## Goal
 
@@ -128,8 +128,12 @@ Each compiles and is reviewed on its own.
    A change of `l`, `m_l` alone is elastic. Files with different columns in one directory stay rejected, the error names the columns.
 5a. [x] cc_problems: optional spin–spin term (`spin_spin`), `common::spin_spin_term` returns whether the term is included;
    cc_analysis: `m_degeneracy` overrides the saved `degeneracy`.
-5b. [ ] atomic_systems: atom eigenstates (labels, levels, vectors). Test: `A < 0`, zero field, against the diagonalised atom.
+5b. [x] atomic_systems: `atom::atom_eigenstates` (labels `f`, `m_f`, levels, energies, amplitudes in `|m_s⟩|m_i⟩`). Tested
+   against Breit–Rabi, the uncoupled Hamiltonian and Clebsch–Gordan coefficients, `A` of both signs.
 5c. [ ] atomic_systems, cc_problems: `CoupledSIDiatom` overlaps; diatom names and `degeneracy`. Test: thresholds equal to the
    diagonalised ones, `UᵀU = 1`, homo- and heteronuclear, `m_l ≠ 0`.
+   The propagation basis stays `|S M_S⟩|I M_I⟩|l m_l⟩` (author's decision, `|f_a m⟩|f_b m⟩` considered): in a field the channels are products of
+   atomic eigenstates in either basis, so `f` saves only two CG coefficients, and the projectors on `S` would be dense.
+   Identical atoms: the overlaps of the product with the allowed states, times `√2` if the atomic states differ.
 6. [ ] rotor eigenstates and `RotorAtom` overlaps; rotor + atom names, complete and truncated.
 7. [ ] `cc_analysis`: differential cross sections. Test: their integral gives `σ`.

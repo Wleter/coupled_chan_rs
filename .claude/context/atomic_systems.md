@@ -36,12 +36,14 @@ definitions), `cc_calculations` (`potential_scalings.rs` uses the PEC/PES scalin
 - `ParticleEigenstate { energy, projection, labels }`; `numbered_states(all eigenstates) -> Vec<cc_system::ParticleState>` —
   levels from 0 by energy (`coupled_chan::asymptotic::level_numbers`), ties by projection, then labels.
 
-### `src/atom.rs` — atoms on `FactorSpace` (no `cc_system` use)
+### `src/atom.rs` — atoms on `FactorSpace`, their eigenstates
 - `AtomRecipe { name, s, i }` — equal recipes mean identical atoms
   (`DiatomRecipe::is_homonuclear`); `TwiceSpin` = `SpinPair<HalfU32, HalfU32>`.
 - `AtomStructure` (trait) — `push(space, recipe)`, `projection(ProductLabels)`, coefficient-free
   `FactorOperator`s `hifi` (`s·i`), `zeeman_e` (`−s_z`), `zeeman_n` (`−i_z`).
 - `UncoupledAtom { s, i }`, `CoupledAtom { f }` implement it.
+- `atom_eigenstates(recipe, AtomFactors { hifi, zeeman_e, zeeman_n }) -> Vec<AtomEigenstate { state: ParticleState, energy,
+  amplitudes: (m_s, m_i, c) }>` in level order; labels `[f, m_f]`, `f` by rank within `m_f` (reversed for `a_hifi < 0`).
 
 ### `src/diatom.rs` — diatoms on `FactorSpace`
 - `DiatomRecipe { atom_a, atom_b, l: OrbitalRecipe }`, `is_homonuclear`; aliases `SpinSTot`, `SpinITot`, `SpinFTot`; `homo_nuclear_symmetry(S, I, l)`.
