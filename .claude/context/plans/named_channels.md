@@ -1,6 +1,6 @@
 # RM-6: named channels with fixed phases, differential cross sections
 
-Status: in progress on branch `experimental`; subtasks 1a, 1b, 2, 3 done.
+Status: in progress on branch `experimental`; subtasks 1a, 1b, 2, 3, 4 done.
 
 ## Goal
 
@@ -121,10 +121,11 @@ Each compiles and is reviewed on its own.
 2. [x] cc_calculations: `Entrance`, `Result` of `collision_w_matrix`, output columns (also `exchange_factor`, per point) and levels.
 3. [x] molecule shielding: names. Test: same `|S|²` as before; one name across the 21.55 kV/cm crossing. Simplify the
    CaF example (no `entrance` grid).
-4. [ ] cc_analysis: `channels`, `find`; `state` in `rates` (its docs say that states of equal threshold are one entrance state;
-   with names `±m` are different states, so their transitions are inelastic). Files from before and after subtask 2 in one directory are rejected
-   (different columns): decide whether to accept missing columns. Failed bare numbers of `entrance` (0.3) get the generic `oneOf` message.
+4. [x] cc_analysis: `SMatrix.channels`, `find` (exact order of identical particles: the files do not say whether they are identical),
+   `state_name`; `cross_sections` weights by `degeneracy` and takes `g` from `exchange_factor`, without names `g` is required and
+   `m_degeneracy` works as before (author's decision: remove it after subtask 6); `sum_over` compares the names of the entrance states.
+   A change of `l`, `m_l` alone is elastic. Files with different columns in one directory stay rejected, the error names the columns.
 5. [ ] atomic_systems: atom eigenstates and `CoupledSIDiatom` overlaps; diatom names. Test: thresholds equal to the
    diagonalised ones, `UᵀU = 1`, homo- and heteronuclear, `A < 0`, `m_l ≠ 0`.
-6. [ ] rotor eigenstates and `RotorAtom` overlaps; rotor + atom names, complete and truncated.
+6. [ ] rotor eigenstates and `RotorAtom` overlaps; rotor + atom names, complete and truncated. Then remove `m_degeneracy` of `cc_analysis`.
 7. [ ] `cc_analysis`: differential cross sections. Test: their integral gives `σ`.

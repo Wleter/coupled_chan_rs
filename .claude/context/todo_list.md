@@ -56,6 +56,7 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - CALC-19 **cc_calculations** — `regular_solutions` duplicates `TwoSegmentPropagator::propagate_to`
 - CALC-20 **cc_calculations** — reactive scattering small style issues (wrapper, fmt, dead code)
 - CALC-24 **cc_calculations** — `Calc` cannot be usefully implemented outside the crate: `TypedProblemInput` has no public access
+- CALC-25 **cc_calculations** — `entrance` given as a non-integer number gets only the generic `oneOf` message
 - PRB-3 **cc_problems** — reusable graph-problem helpers live in the application crate `cc_problems::common`
 
 ## Test coverage
