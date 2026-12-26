@@ -229,6 +229,39 @@ mod tests {
                 .truncated(|_, rank, _| rank < count)
         }
 
+        /// An operator on `n` and `l` that is not a product of operators on them.
+        fn on_n_l(&self) -> FactorOperator {
+            factor_mel!([self.n, self.l], |[n, l]| {
+                1.0 / (1 + n.bra + 2 * n.ket + 3 * (l.bra * l.ket) as i32) as f64 + (n.bra * l.ket as i32) as f64
+            })
+        }
+
+        /// Operators with parts that act inside and outside of the pair `n`, `s`.
+        fn operators_across(&self) -> Vec<FactorOperator> {
+            let on_s_q = factor_mel!([self.q, self.s], |[q, s]| {
+                if q.bra == q.ket {
+                    s.bra as f64 + 0.5
+                } else {
+                    0.3 * s.ket as f64
+                }
+            });
+            let on_three = factor_mel!([self.l, self.s, self.n], |[l, s, n]| {
+                (n.bra + 2 * l.ket as i32) as f64 / (3 + s.bra * s.ket + l.bra as i8 + n.ket as i8) as f64
+            });
+            let diagonal = factor_diag_mel!([self.n, self.q], |[n, q]| if q { n as f64 } else { 1.5 });
+
+            vec![
+                self.on_n_l(),
+                diagonal,
+                self.on_n_l().tensor(&self.on_q()),
+                // linked by the pair: one inside of it, both across
+                self.on_n_l().tensor(&self.on_s()),
+                self.on_n_l().tensor(&on_s_q),
+                on_three.clone(),
+                2.0 * on_three + self.on_l() * 0.5 + self.on_n(),
+            ]
+        }
+
         /// Operators inside `n`, `s`, on the other factors, and products of them.
         fn operators(&self) -> Vec<FactorOperator> {
             let inside = factor_mel!([self.s, self.n], |[s, n]| (s.bra as i32 * n.ket + 2 * n.bra) as f64 + 0.5);
@@ -322,7 +355,7 @@ mod tests {
             let other = space.select_unblocked(|x| x[l] > 0);
             let (u, v) = (dense_states(&dressed.basis, &basis), dense_states(&dressed.basis, &other));
 
-            for operator in spaces.operators() {
+            for operator in [spaces.operators(), spaces.operators_across()].concat() {
                 let matrix = operator.assemble(&full);
 
                 assert_close(&operator.assemble(&basis), &(u.transpose() * &matrix * &u));
@@ -406,6 +439,8 @@ mod tests {
 
             for operator in [
                 spaces.on_n(),
+                spaces.on_n_l(),
+                spaces.on_n_l().tensor(&spaces.on_q()),
                 spaces.on_n().tensor(&spaces.on_l()),
                 spaces.on_s().tensor(&spaces.on_q()),
                 spaces.on_n().tensor(&spaces.on_q()) + spaces.on_l() * 0.5,
@@ -477,6 +512,7 @@ mod tests {
             spaces.on_l().tensor(&spaces.on_n()),
             on_d.tensor(&spaces.on_l()),
             spaces.hamiltonian().tensor(&spaces.on_l()),
+            spaces.on_n_l(),
             mixing,
         ] {
             assert_close(&operator.assemble(&basis), &reference(&operator));
@@ -485,6 +521,14 @@ mod tests {
                 &(reference(&operator) * 2.0),
             );
         }
+
+        // across the outer nested factor, on `n` two levels inside of it and on `q`
+        let across = factor_mel!([spaces.q, spaces.n], |[q, n]| {
+            let on_q = if q.bra && q.ket { 2.0 } else { 7.0 };
+
+            on_q * (n.bra * n.bra - 2 * n.ket + 1) as f64
+        });
+        assert_close(&across.assemble(&basis), &(reference(&spaces.on_n()) * 2.0));
     }
 
     /// The space with `n`, `s` and `l`, `q` replaced by two nested factors, and their bases.
@@ -514,14 +558,53 @@ mod tests {
         assert_close(&on_first.tensor(&on_second).assemble(&basis), &expected);
     }
 
+    /// Parts that act inside both nested factors: `Uᵀ O U` with `U` the product of both bases.
     #[test]
-    #[should_panic(expected = "operator part acting on factors inside and outside of a nested factor")]
-    fn test_part_across_two_nested_factors() {
+    fn test_across_two_nested_factors() {
         let spaces = spaces();
-        let (space, ..) = two_nested_factors(&spaces);
-        let operator = factor_mel!([spaces.n, spaces.l], |[n, l]| (n.bra + l.ket as i32) as f64);
+        let (space, first, second) = two_nested_factors(&spaces);
+        let basis = Arc::new(space).select_unblocked(|_| true);
+        let full = Arc::new(
+            spaces
+                .space
+                .subspace([spaces.n.erase(), spaces.l.erase(), spaces.s.erase(), spaces.q.erase()]),
+        )
+        .select_unblocked(|_| true);
 
-        operator.assemble(&Arc::new(space).select_unblocked(|_| true));
+        let mut u = Mat::<f64>::zeros(full.len(), basis.len());
+        for (k, x) in basis.elements().iter().enumerate() {
+            for (sn, a) in first.terms(x[0]) {
+                for (lq, b) in second.terms(x[1]) {
+                    u[(sn[1] + 4 * (lq[0] + 3 * (sn[0] + 2 * lq[1])), k)] += a * b;
+                }
+            }
+        }
+
+        for operator in spaces.operators_across() {
+            assert_close(&operator.assemble(&basis), &(u.transpose() * operator.assemble(&full) * &u));
+        }
+    }
+
+    /// The transform of a nested factor applied to a part that acts inside of it and on
+    /// another factor.
+    #[test]
+    fn test_transform_of_part_across() {
+        let spaces = spaces();
+        let (space, d) = spaces.space.replaced(&spaces.eigenstates(3).basis, labels(3));
+        let space = Arc::new(space);
+        let (sin, cos) = 0.7_f64.sin_cos();
+        let rotation = faer::mat![[cos, -sin, 0.0], [sin, cos, 0.0], [0.0, 0.0, 1.0]];
+        let transform = FactorTransform::new(d, rotation.clone(), labels(3));
+        let (rotated_space, _) = space.transformed(&transform);
+
+        let operator = spaces.on_n_l();
+        let matrix = operator.assemble(&space.select_unblocked(|x| x[spaces.q]));
+        // `d` is the first factor, so the rotation acts on groups of three states
+        let u = Mat::from_fn(9, 9, |i, j| if i / 3 == j / 3 { rotation[(i % 3, j % 3)] } else { 0.0 });
+        let actual =
+            (operator.transformed(&space, &transform)).assemble(&Arc::new(rotated_space).select_unblocked(|x| x[spaces.q]));
+
+        assert_close(&actual, &(u.transpose() * matrix * &u));
     }
 
     /// Handles are told apart by their factors, not by the positions they were created with.
@@ -656,21 +739,21 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "operator part acting on factors inside and outside of a nested factor")]
-    fn test_part_across_nested_factor() {
+    #[should_panic(expected = "operator term acting on a nested factor and on a factor inside it")]
+    fn test_term_on_nested_and_inner_factor() {
         let spaces = spaces();
-        let (space, _) = spaces.space.replaced(&spaces.eigenstates(3).basis, labels(3));
-        let operator = factor_mel!([spaces.n, spaces.l], |[n, l]| (n.bra + l.ket as i32) as f64);
+        let (space, d) = spaces.space.replaced(&spaces.eigenstates(3).basis, labels(3));
+        let operator = factor_diag_mel!([d], |[d]| d.0 as f64).tensor(&spaces.on_n());
 
         operator.assemble(&Arc::new(space).select_unblocked(|_| true));
     }
 
     #[test]
     #[should_panic(expected = "operator term acting on a nested factor and on a factor inside it")]
-    fn test_term_on_nested_and_inner_factor() {
+    fn test_part_on_nested_and_inner_factor() {
         let spaces = spaces();
         let (space, d) = spaces.space.replaced(&spaces.eigenstates(3).basis, labels(3));
-        let operator = factor_diag_mel!([d], |[d]| d.0 as f64).tensor(&spaces.on_n());
+        let operator = factor_mel!([d, spaces.n], |[d, n]| (d.bra.0 as i32 + n.ket) as f64);
 
         operator.assemble(&Arc::new(space).select_unblocked(|_| true));
     }

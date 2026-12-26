@@ -275,11 +275,21 @@ impl FactorSpace {
         position_of(*outer).map(FactorPlace::Inside)
     }
 
+    /// Appends the factors of `other` at `positions`, with their keys.
+    pub(crate) fn append(&mut self, other: &FactorSpace, positions: Range<usize>) {
+        for (&key, factor) in other.keys[positions.clone()].iter().zip(&other.factors[positions]) {
+            self.keys.push(key);
+            self.factors.push(factor.clone());
+            self.nested
+                .extend((other.nested.iter()).filter(|(nested, _)| *nested == key).cloned());
+        }
+    }
+
     /// Returns the basis that the factor at `position` is made of, if it is a nested one.
-    pub(crate) fn nested_basis(&self, position: usize) -> Option<&Basis<()>> {
+    pub(crate) fn nested_basis(&self, position: usize) -> Option<&Arc<Basis<()>>> {
         (self.nested.iter())
             .find(|(key, _)| *key == self.keys[position])
-            .map(|(_, basis)| &**basis)
+            .map(|(_, basis)| basis)
     }
 
     /// Returns a copy of the space with factor `index` replaced by `labels` under the key `key`,

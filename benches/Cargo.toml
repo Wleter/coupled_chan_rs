@@ -11,6 +11,10 @@ faer.workspace = true
 diol = "0.13.1"
 
 [[bench]]
+name = "nested_factor"
+harness = false
+
+[[bench]]
 name = "operator_creation"
 harness = false
 

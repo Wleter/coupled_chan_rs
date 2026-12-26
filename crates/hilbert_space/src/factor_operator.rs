@@ -21,7 +21,7 @@
 //! [`factor_diag_mel!`]: crate::factor_diag_mel
 
 use std::collections::{
-    BTreeMap,
+    BTreeSet,
     HashMap,
 };
 use std::fmt;
@@ -38,6 +38,10 @@ use faer::{
     MatRef,
 };
 
+use crate::expanded_part::{
+    ExpandedMatrix,
+    ExpandedPart,
+};
 use crate::factor_space::{
     AnyFactorId,
     Basis,
@@ -69,6 +73,8 @@ enum PartMel {
     /// Matrix on the product states of the acting factors; state `Σ_k i_k strides[k]` has state
     /// `i_k` of factor `acting[k]` (first acting factor fastest).
     Dense { matrix: Arc<Mat<f64>>, strides: Vec<usize> },
+    /// Operator inside nested factors and on others, evaluated only between the states in use.
+    Expanded(Arc<ExpandedPart>),
 }
 
 #[derive(Clone)]
@@ -108,6 +114,7 @@ impl fmt::Debug for FactorOperator {
                 .map(|part| {
                     let kind = match (&part.mel, part.diagonal) {
                         (PartMel::Dense { .. }, _) => "dense",
+                        (PartMel::Expanded(_), _) => "expanded",
                         (PartMel::Symbolic(_), true) => "diag",
                         (PartMel::Symbolic(_), false) => "",
                     };
@@ -277,7 +284,7 @@ impl FactorOperator {
 
     /// Returns the operator with the positions of its factors in `space`, and with parts inside a
     /// nested factor replaced by their matrices on that factor ([`Term::placed`]).
-    fn placed(&self, space: &FactorSpace) -> Self {
+    pub(crate) fn placed(&self, space: &FactorSpace) -> Self {
         Self {
             terms: self.terms.iter().map(|term| term.placed(space)).collect(),
         }
@@ -325,7 +332,7 @@ impl FactorOperator {
     ///
     /// Panics if a term acts on a factor that is not in the basis's space.
     pub fn assemble<K>(&self, basis: &Basis<K>) -> Mat<f64> {
-        let states = States::of(basis, 0..basis.len());
+        let states = States::all(basis);
 
         self.placed(basis.space()).matrix_between(basis.space(), states, states)
     }
@@ -365,7 +372,7 @@ impl FactorOperator {
         );
 
         self.placed(bra.space())
-            .matrix_between(bra.space(), States::of(bra, 0..bra.len()), States::of(ket, 0..ket.len()))
+            .matrix_between(bra.space(), States::all(bra), States::all(ket))
     }
 
     /// Returns the matrix of the operator, [`placed`](Self::placed) in `space`, between the states
@@ -374,7 +381,7 @@ impl FactorOperator {
     /// The operator is assembled between the product states in use. Combinations `U`, `V` of them
     /// are then applied in two steps, `O V` and `Uᵀ (O V)`, linear in the number of their terms;
     /// product states need no such step.
-    fn matrix_between(&self, space: &FactorSpace, rows: States, cols: States) -> Mat<f64> {
+    pub(crate) fn matrix_between(&self, space: &FactorSpace, rows: States, cols: States) -> Mat<f64> {
         let (rows, cols) = (rows.used(), cols.used());
 
         let mut matrix = Mat::zeros(rows.elements.len(), cols.elements.len());
@@ -456,6 +463,9 @@ impl FactorOperator {
                 col_groups.entry(key).or_default().push(j);
             }
 
+            let expanded: Vec<Option<ExpandedMatrix>> =
+                (term.parts.iter()).map(|part| part.expanded_matrix(rows, cols)).collect();
+
             let mut brakets = Vec::new();
             for (i, key) in row_keys.iter().enumerate() {
                 let Some(group) = col_groups.get(key) else {
@@ -464,8 +474,11 @@ impl FactorOperator {
 
                 for &j in group {
                     let mut value = term.coef;
-                    for part in &term.parts {
-                        value *= part.element(factors, rows[i], cols[j], &mut brakets);
+                    for (part, expanded) in term.parts.iter().zip(&expanded) {
+                        value *= match expanded {
+                            Some(matrix) => matrix.element(i, j),
+                            None => part.element(factors, rows[i], cols[j], &mut brakets),
+                        };
                         if value == 0.0 {
                             break;
                         }
@@ -481,61 +494,112 @@ impl FactorOperator {
 impl Term {
     /// Returns the term with the positions of its factors in `space`.
     ///
-    /// The parts acting inside a nested factor are replaced by one part on that factor: the
-    /// matrix of their product in the basis the factor is made of. They have to be multiplied
-    /// before the matrix is calculated, because the basis can lack states that the product passes
-    /// through, and the product of the matrices of the parts would lose them.
+    /// The parts acting inside nested factors are replaced by parts on the nested factors. Parts
+    /// inside the same nested factor are multiplied before they are expressed in the basis the
+    /// factor is made of, because the basis can lack states that the product passes through, and
+    /// the product of the matrices of the parts would lose them. The product of such parts acts
+    ///
+    /// - inside a single nested factor: it becomes its matrix on that factor;
+    /// - on more factors, e.g. inside a nested factor and on an ordinary one: it becomes an
+    ///   [`ExpandedPart`], since a matrix on all their product states could be very large.
     ///
     /// # Panics
     ///
-    /// Panics if a factor is not in `space`, the term acts on a nested factor and also on a factor
-    /// inside it, or a part acts on a factor inside a nested factor and on one outside of it.
+    /// Panics if a factor is not in `space`, or the term acts on a nested factor and also on a
+    /// factor inside it.
     fn placed(&self, space: &FactorSpace) -> Self {
-        let mut parts = vec![];
-        // parts inside each nested factor, by its position
-        let mut inner: BTreeMap<usize, Vec<Part>> = BTreeMap::new();
+        let mut parts: Vec<Part> = vec![];
+        let mut products: Vec<InnerProduct> = vec![];
         for part in &self.parts {
             let places: Vec<FactorPlace> = (part.acting.iter().zip(&part.keys))
                 .map(|(&index, &key)| space.place(index, key).unwrap_or_else(|| panic!("{UNKNOWN_FACTOR}")))
                 .collect();
-            let positions: Option<Vec<usize>> = (places.iter())
-                .map(|place| match place {
-                    FactorPlace::At(position) => Some(*position),
-                    FactorPlace::Inside(_) => None,
-                })
-                .collect();
+            let (mut at, mut inside) = (vec![], BTreeSet::new());
+            for place in places {
+                match place {
+                    FactorPlace::At(position) => at.push(position),
+                    FactorPlace::Inside(outer) => {
+                        inside.insert(outer);
+                    }
+                }
+            }
 
-            if let Some(acting) = positions {
-                let part = Part { acting, ..part.clone() };
+            if inside.is_empty() {
+                let part = Part {
+                    acting: at,
+                    ..part.clone()
+                };
                 part.check_size(space);
                 parts.push(part);
-            } else if let [FactorPlace::Inside(outer), rest @ ..] = &places[..]
-                && rest.iter().all(|place| place == &places[0])
-            {
-                inner.entry(*outer).or_default().push(part.clone());
-            } else {
-                panic!("operator part acting on factors inside and outside of a nested factor is not supported");
+                continue;
             }
+
+            // the part joins the products that act inside one of its nested factors
+            let (joined, others) = products.into_iter().partition(|x| !x.inside.is_disjoint(&inside));
+            products = others;
+            let mut product = InnerProduct {
+                at,
+                inside,
+                parts: vec![],
+            };
+            for x in Vec::<InnerProduct>::into_iter(joined) {
+                product.at.extend(x.at);
+                product.inside.extend(x.inside);
+                product.parts.extend(x.parts);
+            }
+            product.parts.push(part.clone());
+            products.push(product);
         }
 
-        for (outer, inner_parts) in inner {
-            assert!(
-                parts.iter().all(|part| !part.acting.contains(&outer)),
-                "operator term acting on a nested factor and on a factor inside it"
-            );
-            let product = FactorOperator {
-                terms: vec![Term {
-                    coef: 1.0,
-                    parts: inner_parts,
-                }],
-            };
-            let basis = space
-                .nested_basis(outer)
-                .expect("the place of an inner factor is a nested factor");
-            parts.push(Part::on_factor(outer, space.keys()[outer], product.assemble(basis)));
-        }
+        let is_inside = |position: &usize| products.iter().any(|x| x.inside.contains(position));
+        assert!(
+            !(parts.iter().flat_map(|x| &x.acting))
+                .chain(products.iter().flat_map(|x| &x.at))
+                .any(is_inside),
+            "operator term acting on a nested factor and on a factor inside it"
+        );
+        products.sort_by_key(|x| x.inside.first().copied());
+        parts.extend(products.into_iter().map(|product| product.into_part(space)));
 
         Self { coef: self.coef, parts }
+    }
+}
+
+/// A product of parts of a term that act inside common nested factors.
+struct InnerProduct {
+    /// Positions of the factors that the parts act on themselves.
+    at: Vec<usize>,
+    /// Positions of the nested factors that the parts act inside of.
+    inside: BTreeSet<usize>,
+    parts: Vec<Part>,
+}
+
+impl InnerProduct {
+    /// Returns the product as one part on the factors of `space`.
+    fn into_part(self, space: &FactorSpace) -> Part {
+        let operator = FactorOperator {
+            terms: vec![Term {
+                coef: 1.0,
+                parts: self.parts,
+            }],
+        };
+
+        let mut acting: Vec<(usize, bool)> = (self.at.into_iter().map(|x| (x, false)))
+            .chain(self.inside.into_iter().map(|x| (x, true)))
+            .collect();
+        acting.sort_unstable();
+        if let [(position, true)] = acting[..] {
+            let basis = space.nested_basis(position).expect("only nested factors have inner factors");
+
+            return Part::on_factor(position, space.keys()[position], operator.assemble(basis));
+        }
+
+        Part {
+            acting: acting.iter().map(|x| x.0).collect(),
+            keys: acting.iter().map(|x| space.keys()[x.0]).collect(),
+            diagonal: false,
+            mel: PartMel::Expanded(Arc::new(ExpandedPart::new(space, &acting, &operator))),
+        }
     }
 }
 
@@ -560,6 +624,17 @@ impl Part {
             let size: usize = self.acting.iter().map(|&f| space.factors()[f].size()).product();
             assert_eq!(matrix.nrows(), size, "dense part of another size than its factors");
         }
+    }
+
+    /// Returns the matrix of an expanded part between the states `rows` (bra) and `cols` (ket),
+    /// `None` for other parts, whose elements are given by [`Self::element`].
+    fn expanded_matrix(&self, rows: &[&BasisElementIndices], cols: &[&BasisElementIndices]) -> Option<ExpandedMatrix> {
+        let PartMel::Expanded(part) = &self.mel else {
+            return None;
+        };
+        let acting = |x: &&BasisElementIndices| self.acting.iter().map(|&f| x[f]).collect();
+
+        Some(part.matrix(rows.iter().map(acting), cols.iter().map(acting)))
     }
 
     /// Returns the element of the part between the states `bra` and `ket`; `brakets` is a buffer
@@ -587,7 +662,13 @@ impl Part {
 
                 matrix[(index(bra), index(ket))]
             }
+            PartMel::Expanded(_) => unreachable!("elements of expanded parts are read from their matrix"),
         }
+    }
+
+    /// Returns the numbers of states of the acting factors.
+    fn sizes(&self, factors: &[SubspaceBasis]) -> Vec<usize> {
+        self.acting.iter().map(|&f| factors[f].size()).collect()
     }
 
     /// Returns the matrix of the part on the product states of its acting factors (see
@@ -595,20 +676,23 @@ impl Part {
     fn dense_matrix(&self, factors: &[SubspaceBasis]) -> Mat<f64> {
         match &self.mel {
             PartMel::Dense { matrix, .. } => matrix.as_ref().clone(),
+            PartMel::Expanded(part) => {
+                let sizes = self.sizes(factors);
+                let size = sizes.iter().product();
+                let states = (0..size).map(|state| product_indices(&sizes, state));
+                let matrix = part.matrix(states.clone(), states);
+
+                Mat::from_fn(size, size, |a, b| matrix.element(a, b))
+            }
             PartMel::Symbolic(mel) => {
-                let sizes: Vec<usize> = self.acting.iter().map(|&f| factors[f].size()).collect();
+                let sizes = self.sizes(factors);
                 let size = sizes.iter().product();
 
                 // labels of the acting factors in every product state
                 let states: Vec<Vec<&SubspaceElement>> = (0..size)
-                    .map(|mut state| {
-                        (self.acting.iter().zip(&sizes))
-                            .map(|(&f, &factor_size)| {
-                                let label = &factors[f].elements()[state % factor_size];
-                                state /= factor_size;
-
-                                label
-                            })
+                    .map(|state| {
+                        (self.acting.iter().zip(product_indices(&sizes, state)))
+                            .map(|(&f, index)| &factors[f].elements()[index])
                             .collect()
                     })
                     .collect();
@@ -633,7 +717,7 @@ impl Part {
     /// Returns the part with its factor at `position` in `acting` transformed by `transform`.
     fn transformed<L>(&self, factors: &[SubspaceBasis], position: usize, transform: &FactorTransform<L>) -> Self {
         let u = transform.matrix();
-        let mut sizes: Vec<usize> = self.acting.iter().map(|&f| factors[f].size()).collect();
+        let mut sizes = self.sizes(factors);
         let old_size: usize = sizes.iter().product();
         let new_size = old_size / u.nrows() * u.ncols();
 
@@ -689,6 +773,19 @@ fn transform_rows(m: MatRef<f64>, stride: usize, u: &TransformMatrix) -> Mat<f64
     })
 }
 
+/// Returns the indices of the states of factors with the sizes `sizes` in their product state
+/// `state` (first factor fastest).
+fn product_indices(sizes: &[usize], mut state: usize) -> Vec<usize> {
+    (sizes.iter())
+        .map(|size| {
+            let index = state % size;
+            state /= size;
+
+            index
+        })
+        .collect()
+}
+
 /// Returns, for each product state in `elements`, the mixed-radix index of its states in the
 /// subspaces not listed in `action_indices`.
 ///
@@ -712,7 +809,7 @@ fn spectator_keys<'e>(
 
 /// Some consecutive states of a [`Basis`].
 #[derive(Clone, Copy)]
-enum States<'a> {
+pub(crate) enum States<'a> {
     Product(&'a [BasisElementIndices]),
     /// Combinations of the product states `elements`, given by their terms.
     Combined {
@@ -730,6 +827,10 @@ struct UsedElements<'a> {
 }
 
 impl<'a> States<'a> {
+    pub(crate) fn all<K>(basis: &'a Basis<K>) -> Self {
+        Self::of(basis, 0..basis.len())
+    }
+
     /// Returns the states of `basis` with the indices `range`.
     fn of<K>(basis: &'a Basis<K>, range: Range<usize>) -> Self {
         match basis.parts() {
