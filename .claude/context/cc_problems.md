@@ -31,7 +31,8 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
   `(Arc<FactorSpace>, S)`, `operator_term(builder, name, factor, (structure, basis), op)` (blocks
   node + asymptotic term), `register_atom(builder, nodes, prefix, (AtomParamsInputs, b_field),
   (hifi, zeeman_e, zeeman_n))`, `spin_spin_term(builder, nodes, (spin_spin, spin_orbit), op)` (optional radial term
-  `spin_rot_coupling`; returns the node of whether it is included).
+  `spin_rot_coupling`; returns the node of whether it is included),
+  `atom_eigenstates_node(graph, recipe, params, b_field)`.
 
 ### `src/problems/diatom_in_b_field.rs` — `"diatom in B field"`
 - `DiatomInBFieldBasis` (flattened `DiatomRecipe`, `projection`, `l_parity`),
@@ -39,7 +40,8 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
   `spin_spin: bool` (default false: no `−α²/r³`), `spin_orbit`) — both `Parameters`.
 - `ScanProblem` impl: basis `l`; params `magnetic_field`, `pec_scaling`, `red_mass`; search
   all three; levels `magnetic_field`.
-- `validate` — a curve for every total electronic spin (error, not a panic).
+- `validate` — a curve for every total electronic spin, equal `AtomParams` of identical atoms (errors, not panics).
+- Channels are named (`CoupledSIDiatom::channel_states`); `degeneracy` `2l + 1` without `spin_spin`, `spin_orbit` and with `m_l = 0` only.
 - `build` — nodes: `CoupledSIDiatom` space (from the recipe), basis (identical-atom symmetry if
   homonuclear, projection, `l` parity; blocked by `l`), channels, reduced mass; asymptotic terms
   `atom_{a,b}.{hifi,zeeman_e,zeeman_n}`; radial terms per `S` named `"{S}"` (projector maskings

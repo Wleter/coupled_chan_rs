@@ -46,14 +46,14 @@ definitions), `cc_calculations` (`potential_scalings.rs` uses the PEC/PES scalin
   amplitudes: (m_s, m_i, c) }>` in level order; labels `[f, m_f]`, `f` by rank within `m_f` (reversed for `a_hifi < 0`).
 
 ### `src/diatom.rs` — diatoms on `FactorSpace`
-- `DiatomRecipe { atom_a, atom_b, l: OrbitalRecipe }`, `is_homonuclear`; aliases `SpinSTot`, `SpinITot`, `SpinFTot`; `homo_nuclear_symmetry(S, I, l)`.
+- `DiatomRecipe { atom_a, atom_b, l: OrbitalRecipe }`, `is_homonuclear`, `exchange_symmetry`; aliases `SpinSTot`, `SpinITot`, `SpinFTot`; `homo_nuclear_symmetry(S, I, l)`.
 - `Atom { A, B }` with private reduced elements of one atom's spin in a coupled pair / in `F`
   (`red_spin_in_pair`, `red_s_in_f`, `red_i_in_f`), shared by all coupled representations.
 - `DiatomStructure` (trait) — `push`, `projection`, `l` (block key), `hifi(Atom)`,
   `zeeman_e(Atom)`, `zeeman_n(Atom)`.
 - `AtomPair<A: AtomStructure> { atom_a, atom_b, l }` (delegates; `atom(Atom)`), aliases
   `UncoupledDiatom`, `CoupledFDiatom`; `CoupledSIDiatom { s_tot, i_tot, l }` (+
-  `spin_projector(S)`, `second_order_so()`), `CoupledFTotDiatom { f_tot, l }`, `CoupledDiatom
+  `spin_projector(S)`, `second_order_so()`, `channel_states(basis, [&states_a, &states_b], exchange, degeneracy(l)) -> ChannelStates`), `CoupledFTotDiatom { f_tot, l }`, `CoupledDiatom
   { fl_tot }` (all `m_l` always); the last three have `allowed_for_identical_atoms(labels)`.
 - `spin_spin_curve(dipole: bool, second_order_so: Option<&Interactions>) -> Option<_>` — `−α²/r³` if `dipole`, plus the optional curve
   (radial part of `second_order_so`).
