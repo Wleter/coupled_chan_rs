@@ -36,7 +36,7 @@ where a helper lives and what its visibility is.
 | cc_propagator | crates/cc_propagator | Propagator traits (`Propagator`, `Repr`: `Ratio`/`LogDeriv`, `Boundary`, `Solution`), step strategies, node counting, watchers; single- and multi-channel (faer, allocation-free) Numerov, log-derivative and Airy propagators. |
 | single_chan | crates/single_chan | Single-channel interactions (dispersion, function-based, interpolated, Morse/long-range, scaled), S-matrix and the bound-state search shared with `coupled_chan`; re-exports single-channel propagators. |
 | coupled_chan | crates/coupled_chan | Multi-channel couplings (composite, diagonal, masked, pair), S-matrix, basis transforms; re-exports `cc_propagator` and `single_chan` interactions. |
-| cc_system | crates/cc_system | `System` on an `incremental_graph` graph: parameters as inputs (`Parameters` derive), asymptotic terms (angular blocks) and radial terms (masked curves) as derived nodes, built with `SystemBuilder`. |
+| cc_system | crates/cc_system | `System` on an `incremental_graph` graph: parameters as inputs (`Parameters` derive), asymptotic terms (angular blocks) and radial terms (masked curves) as derived nodes, built with `HamiltonianBuilder` from operators, or `SystemBuilder` from matrices. |
 | atomic_systems | crates/atomic_systems | Atom, diatom, rotor–atom and TRAM structures on `FactorSpace`, their coefficient-free operators, orbital recipes, PEC/PES interactions. |
 | cc_calculations | crates/cc_calculations | `Problem`/`DynProblem` traits with schema-validated input, and calculations: scattering, bound states, levels, adiabats, resonances, parameter dependence grids, Hamiltonian terms, potential scalings. |
 | cc_problems | crates/cc_problems | Concrete problems (diatom in B field, rotor–atom in B field, molecule shielding, single channel) and the `AvailableProblems` registry; re-exports the core crates. |
@@ -64,7 +64,8 @@ Bottom-up; internal dependencies only (dev-deps in parentheses).
    `single_chan` ← `cc_propagator[single_channel]`, `cc_math_utils`.
 4. `coupled_chan` ← `cc_propagator[multi_channel]`, `single_chan`, `cc_matrix_utils[faer]`,
    `cc_math_utils`.
-5. `cc_system` ← `coupled_chan`, `hilbert_space`, `spin_algebra`, `incremental_graph`, `cc_derive`.
+5. `cc_system` ← `coupled_chan`, `hilbert_space`, `spin_algebra`, `incremental_graph`, `cc_derive`, `unit_systems`
+   (dev: `cc_math_utils`).
 6. `atomic_systems` ← `cc_system`, `coupled_chan`, `hilbert_space`, `spin_algebra`,
    `unit_systems` (dev: `cc_math_utils`).
 7. `cc_calculations` ← `atomic_systems`, `cc_system`, `coupled_chan`, `hilbert_space`,

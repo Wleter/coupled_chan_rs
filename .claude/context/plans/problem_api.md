@@ -1,0 +1,57 @@
+# RM-14: defining a problem with less code
+
+Status: in progress (survey at `7c334f7`, code branch `simplifying`). Takes up P1–P6 and C3 of `usability.md`.
+
+## Goal
+
+A problem is its physics: a structure, a selection of states, and lists of `factor × operator` and `curve × operator`.
+First for the author's problems in this workspace, later for external users.
+
+## Why (state at `7c334f7`)
+
+The three multi-channel problems have 343–430 lines without tests, 104–129 of them in `build`:
+
+| ID | Now | Where |
+|----|-----|-------|
+| D1 | Graph wiring by hand: structure → basis → channels → reduced mass, choice of `no_eq` | all three |
+| D2 | A family of radial terms is four nodes: keys, maskings, curves, terms | PECs of diatom, PES of rotor + atom |
+| D3 | Local term helpers, `operator_term` duplicated (PRB-5) | rotor + atom, shielding |
+| D4 | Every scannable parameter registered by hand; four methods of `ScanProblem` generic over `C`, `params_mods` = `bound_search_mods` everywhere | all three |
+| D5 | Struct, `Default`, `new`, `calculations` getter only to store a map | all four |
+
+## Decisions
+
+- The graph stays: a plain `fn(basis, params) -> Hamiltonian` would assemble all operators at every grid point.
+- `HamiltonianBuilder` is in `cc_system`, which depends on `unit_systems` for factors given as `Scalar` inputs (agreed by
+  the author).
+- It takes nodes of the structure and the basis instead of a trait of structures: the basis can have a filter of its own
+  (identical atoms) or be a basis of another space (dressed molecules).
+- Input files do not change.
+
+## Constraints
+
+- A derive of modifiers cannot use a trait of `cc_calculations`: `AtomParams` is in `atomic_systems`, on which
+  `cc_calculations` depends. So `modifier.rs` moves to `cc_system`, `GridValue for OrbitalRecipe` and
+  `potential_scalings.rs` to `atomic_systems`.
+- Scans are opt-in: `Problem::validate` runs once, before the grid, so scanning e.g. `atom_a.a_hifi` of identical atoms
+  would break its checks silently. Either such parameters are left out or `validate` runs at every point (open).
+- The derives find `cc_system` and `cc_calculations` only as direct dependencies (`cc_derive::crate_path`): a facade
+  needs a fallback to its own path.
+- An external project does not inherit `opt-level = 3` of the dev profile and `target-cpu=native`; the template has to
+  set them (unoptimised multi-channel propagation is 30–70× slower).
+
+## Subtasks
+
+1. Less ceremony (S) — todo. `Problem::calculations()` associated, `ScanProblem` merged into `Problem` with the standard
+   calculations as default, problems as unit structs (D4 partly, D5). Independent of the others.
+2. `HamiltonianBuilder` (D1–D3):
+   - 2a. builder, `ScalarSource`, `structure_node`; rotor + atom ported — done (matrices, factors, curves
+     bitwise equal to `7c334f7`; 421 → 353 lines without tests, `build` 112 → 85).
+   - 2b. `projection` and `l_parity` as one flattened struct in `atomic_systems`, used by the three problems; compare the
+     schemas before and after — todo.
+   - 2c. diatom and molecule shielding ported; remove `operator_term`, `register_atom`, `au_node`, `zeeman_node` from
+     `common` where unused (PRB-5, part of PRB-3) and let `spin_spin_term` take the `HamiltonianBuilder` — todo.
+3. Modifiers from the derive (M) — todo. The moves above, then `#[parameter(scan)]` with an optional name and a flag for
+   bound-state searches (D4).
+4. Use from outside (M) — todo. Facade crate with a prelude, `AvailableProblems` out of `cc_problems`, a small tested
+   example crate with its own basis.

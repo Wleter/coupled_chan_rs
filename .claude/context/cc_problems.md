@@ -1,4 +1,4 @@
-<!-- synced: f841437 -->
+<!-- synced: 1e56aba -->
 # cc_problems
 
 Concrete problem definitions run by the CLI: each implements `cc_calculations::Problem`
@@ -28,7 +28,7 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
   `DependenceCalc`s.
 - Public helpers (for problems outside the workspace too; final home: PRB-3): `au`,
   `au_node(graph, input)`, `zeeman_node(graph, b, g)`, `Structure<S>` =
-  `(Arc<FactorSpace>, S)`, `operator_term(builder, name, factor, (structure, basis), op)` (blocks
+  `(Arc<FactorSpace>, S)` (re-export of `cc_system`), `operator_term(builder, name, factor, (structure, basis), op)` (blocks
   node + asymptotic term), `register_atom(builder, nodes, prefix, (AtomParamsInputs, b_field),
   (hifi, zeeman_e, zeeman_n))`, `spin_spin_term(builder, nodes, (spin_spin, spin_orbit), op)` (optional radial term
   `spin_rot_coupling`; returns the node of whether it is included),
@@ -56,10 +56,10 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
   levels `magnetic_field`.
 - `validate` — a surface for every total electronic spin of rotor and atom.
 - `build` — `RotorAtom` space, basis (projection, `l` parity; blocked by `l`); 15 asymptotic
-  terms (`atom.*`, `rotor_energy`, `rotor_energy_distortion`, `rotor.hifi_a/b`,
+  terms of a `HamiltonianBuilder` (`atom.*`, `rotor_energy`, `rotor_energy_distortion`, `rotor.hifi_a/b`,
   `rotor.zeeman_e`, `rotor.zeeman_n_a/b`, `rotor.aniso_hifi_a/b`, `rotor.e_rot`,
-  `rotor.n_a/b_rot`; private `constant_term`/`zeeman_term`); radial `pes_s_{S}_lambda_{λ}`
-  (`(S, λ)` list node, λ ascending; maskings and scaled components zipped) and
+  `rotor.n_a/b_rot`); radial `pes_s_{S}_lambda_{λ}`
+  (`radial_family` over the `(S, λ)` list node, λ ascending) and
   optional `spin_rot_coupling`.
 
 ### `src/problems/molecule_shielding.rs` — `"molecule shielding"`

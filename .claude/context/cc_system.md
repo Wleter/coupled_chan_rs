@@ -1,16 +1,16 @@
-<!-- synced: f841437 -->
+<!-- synced: 1e56aba -->
 # cc_system
 
 Coupled-channel problem systems on an `incremental_graph` graph: parameters become graph inputs,
 the asymptotic Hamiltonian (`AngularBlocks`, one block per `l`) and the radial coupling (masked
 potentials) are derived nodes, so changing an input recomputes only what depends on it. Entry
-points: `#[derive(Parameters)]`, `SystemBuilder`, `System`.
+points: `#[derive(Parameters)]`, `HamiltonianBuilder`, `SystemBuilder`, `System`.
 
 **Depends on (internal):** `coupled_chan` (`AngularBlocks`, `Masked`, `Composite`, `DynInteraction`,
 `Matrix`), `hilbert_space` (`Basis`; `FactorSpace`/`FactorOperator` in tests),
 `spin_algebra` (`HalfI32`),
 `cc_derive` (re-exported `Parameters` derive), `incremental_graph` (re-exported `Graph`,
-`GraphBuilder`, `Input`, `Node`, `derived!`) ·
+`GraphBuilder`, `Input`, `Node`, `derived!`), `unit_systems` (`Scalar` factors); dev: `cc_math_utils` ·
 **Used by:** `atomic_systems`, `cc_calculations`, `cc_problems`.
 
 External: none.
@@ -32,6 +32,11 @@ External: none.
 ### `src/channel_states.rs` (RM-6)
 - `ChannelStates { blocks, names }` — named channels given by a problem: per layout block the channels as columns.
 - `AsymptoticStates { eigenstates: Eigenstates, names: Option<ChannelNames> }` — output of the system, ascending thresholds in each block, ties by labels. Private constructors: `unnamed(H)` (diagonalises), `named(H, channels)` (thresholds `diag(UᵀHU)`; panics unless orthonormal eigenstates within 1e-10; `states` = distinct pairs of particle labels, ordered by threshold, then labels).
+
+### `src/hamiltonian.rs` (RM-14)
+- `Structure<S>` = `(Arc<FactorSpace>, S)`; `structure_node(graph, recipe, push)`.
+- `ScalarSource` (trait, `au_node(self, graph) -> Node<f64>`) — `Node<f64>`, `Input<f64>`, `Input<Scalar<Q>>` (converted), pairs (product).
+- `HamiltonianBuilder<I, S>` — wraps `SystemBuilder`; `new(graph, inputs, structure, basis: Node<Basis<u32>>, red_mass)` (block key = `l`), `asymptotic_term(name, factor, |s| operator)`, `radial_term(name, curve, |s| operator)`, `radial_family(keys, |k| name, curves, |s, k| operator)` (curves in the order of keys), `graph()`, `system()` (for terms of another form, channel states), `build()`.
 
 ### `src/system.rs`
 - `Channels` (`PartialEq`) — channel layout: `l` and size per block; `of_basis(basis, l_of_key)`, `l()`, `sizes()`, `size()`, `angular_blocks(Vec<Matrix>)` (attaches `l`, checks shapes), `zero_blocks()`.

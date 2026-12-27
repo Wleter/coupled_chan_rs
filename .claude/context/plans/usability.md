@@ -10,6 +10,8 @@ its own.
 
 ## Problem creation
 
+Taken up by RM-14 (`problem_api.md`), with C3.
+
 | ID | Pitfall | Improvement | Size |
 |----|---------|-------------|------|
 | P1 | Helpers every problem needs (`operator_term`, `au_node`, `ScanProblem`, `scan_calculations`) are in the application crate `cc_problems` (PRB-3) | Move them to `cc_system`, `cc_calculations` and `atomic_systems` | S |
