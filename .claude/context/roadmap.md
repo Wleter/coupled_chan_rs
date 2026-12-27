@@ -46,7 +46,7 @@ whole; read a plan file only when working on it.
   combinations, transforms as bases nested in a space instead of transformed operators — done (branch
   `simplifying`), follow-ups in the plan — plans/basis_api.md
 - RM-13 **coupled_chan_py, cc_calculations, cc_derive** — saving and reading results with less code: one `read` with
-  units and plots, columns that describe themselves, `derive(Record)` — designing — plans/results_api.md
+  units and plots, columns that describe themselves, `derive(Record)` — done (branch `simplifying`) — plans/results_api.md
 
 Obstacles to creating problems and calculations and to reading results, not yet plans:
 `plans/usability.md`.

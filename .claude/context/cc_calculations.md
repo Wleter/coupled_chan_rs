@@ -1,4 +1,4 @@
-<!-- synced: 0b162f6 -->
+<!-- synced: 7c334f7 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -70,7 +70,11 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   first error; `Parallelism` (`Rayon(n)`, `Seq`), `Indicator`, `default_progress_style`.
 
 ### `src/record.rs`
-- `Record` (trait: `columns() -> Vec<Field>`, `row()`) — a result as one row.
+- `Record` (trait: `columns() -> Vec<Field>`, `row()`) — a result as one row; the derive (from `cc_derive`) lists the
+  fields, with `#[record(quantity = Energy)]` and `#[record(flatten)]` (field is a `Record`). Impls: `Option<T: Record>`
+  (nulls), `WaveFunction<f64>` and `WaveFunction<Vec<f64>>` (`distances`, `wave_function`). By hand: `TermsData`,
+  `ThresholdsData`, `ScatteringData`, whose columns are calculated.
+- `pub use cc_dataset` — the derived code refers to it (as to the crate by `extern crate self as cc_calculations`).
 - `ColumnValue` (trait: `data_type`, `array(values)`; provided `field(name)`, `to_row()`) — types that can be a
   column: `f64`, `u32`, `u64`, `String`, `Box<str>`, `c64` (struct `re`, `im`), `Option<T>`, `Vec<T>` (list),
   `Tensor<T, N>` (struct `data`, `shape`; `new(values, shape)`, `From<MatRef>`; shape saved per row).
@@ -90,11 +94,11 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 - `GridModifier` (trait) — `as_number() -> Result<Number>`, `set_number(Number) -> Result`.
 - `ModifierLookup` (trait) — `Modifier: GridModifier + ?Sized`, `create(name, value) -> Result<Box<_>>`.
 - `Modify<I, C>` (trait: `GridModifier` + `apply(&mut SystemInputs<I>, &mut C)`);
-  `GridValue` (trait: `to_number`, `set_number`; impls `Scalar<Q>` (au, keeps unit, zero keeps
+  `GridValue` (trait: `to_number`, `set_number`, `quantity()` (name, only for `Scalar<Q>`; saved with the grid columns); impls `Scalar<Q>` (au, keeps unit, zero keeps
   unit, nonzero with unresolvable unit → error), `f64`, `u32`/`u64`/`usize`/`i32`/`i64`,
   `OrbitalRecipe` (l, keeps variant)); private `Modifier<V, I, C>` (value + `Arc` apply fn);
   `ModifierRecipe<I, C>` — `new(apply)`, `set_input(select)`, `update_input(select, update)`,
-  `set_calc(set)`; `ModifierRegistry<I, C>` (`BTreeMap`) — `new`, `with` (panics on duplicate),
+  `set_calc(set)`; `ModifierRegistry<I, C>` (`BTreeMap`) — `new`, `with` (panics on duplicate), `quantity(name)`,
   `extend`; `ModifierLookup` impl (invalid value → "invalid value of {name}").
 
 ### `src/potential_scalings.rs`
@@ -119,7 +123,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   `label`, `levels` null without names) and `channel_fields` (`channels_type`/`channels_row`, `label_fields`).
 
 ### `src/calculations/levels.rs`, `adiabats.rs`, `hamiltonian_terms.rs`
-- `EnergyLevelsData(Vec<f64>)` (column `energies`; adiabats, potential values); `EnergyLevelsCalc` (input `()`) → `ThresholdsData(Arc<AsymptoticStates>)` (`energies`, `channels`, `channel_fields`).
+- `EnergyLevelsData { energies }` (derived `Record`; adiabats, potential values); `EnergyLevelsCalc` (input `()`) → `ThresholdsData(Arc<AsymptoticStates>)` (`energies`, `channels`, `channel_fields`).
 - `AdiabatsInput { distance, entrance }`, `AdiabatsCalc` (entrance `None` → measured from
   zero), `adiabats_mods` (`distance`).
 - `HamiltonianTermsInput { term_name, distance }`, `OperatorData { matrix, coupling }`,

@@ -29,7 +29,7 @@ where a helper lives and what its visibility is.
 | cc_matrix_utils | crates/cc_matrix_utils | Allocation-free faer routines (LDLᵀ/LBLᵀ/LU inverse with node counting, symmetric EVD, scratch buffers) plus minimal backend traits (`MatrixLike`, `MatrixCreation`) with faer/nalgebra/ndarray impls. |
 | incremental_graph | crates/incremental_graph | Generic incremental computation: graph of input and derived nodes, recomputes only what changed. |
 | cc_dataset | crates/cc_dataset | Datasets written by many processes: one Arrow IPC stream file with a header per writer. |
-| cc_derive | crates/cc_derive | Proc-macro `#[derive(Parameters)]`: `<Name>Inputs` graph handles + `cc_system::Parameters` impl. |
+| cc_derive | crates/cc_derive | Proc-macro `#[derive(Parameters)]`: `<Name>Inputs` graph handles + `cc_system::Parameters` impl; `#[derive(Record)]`: `cc_calculations::Record` impl. |
 | unit_systems | crates/unit_systems | Dimensioned physical quantities and unit-system conversion tables; atomic units behind `au`. |
 | hilbert_space | crates/hilbert_space | Factor spaces with typed labels (`FactorSpace`, `FactorId<T>`), blocked bases selected from them, basis-independent operators from matrix elements on acting factors (`FactorOperator`, `factor_mel!`), new states as bases that can become factors (`FactorSpace::replaced`); faer-only. |
 | spin_algebra | crates/spin_algebra | Spin/angular-momentum state types, coupled-basis builders, spin operators, Wigner–Eckart and 6j/9j recoupling factors; re-exports `clebsch-gordan`. |
@@ -68,7 +68,7 @@ Bottom-up; internal dependencies only (dev-deps in parentheses).
 6. `atomic_systems` ← `cc_system`, `coupled_chan`, `hilbert_space`, `spin_algebra`,
    `unit_systems` (dev: `cc_math_utils`).
 7. `cc_calculations` ← `atomic_systems`, `cc_system`, `coupled_chan`, `hilbert_space`,
-   `unit_systems`, `cc_math_utils` (tests only), `cc_dataset`.
+   `unit_systems`, `cc_math_utils` (tests only), `cc_dataset`, `cc_derive`.
 8. **Applications**: `cc_problems` ← everything above; `coupled_chan_cli` ← `cc_problems`,
    `cc_calculations`, `coupled_chan`.
 

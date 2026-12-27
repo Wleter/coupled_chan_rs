@@ -1,7 +1,6 @@
 # RM-13: saving and reading results with less code
 
-Status: designing (survey at `a468462`, code branch `simplifying`). Takes up C4 and R1–R4
-of `usability.md`.
+Status: done (survey at `a468462`, code branch `simplifying`).
 
 ## Goal
 
@@ -73,8 +72,9 @@ code around it is:
    }
    ```
 
-   The derive (in `cc_derive`) only lists fields. Records whose rows are computed (`ScatteringData`, `ThresholdsData`) can
-   keep the hand-written `impl` or convert to a derived row struct.
+   The derive (in `cc_derive`) only lists fields; `#[record(flatten)]` adds the columns of a field that is a record, e.g.
+   a wave function. Records whose rows are computed (`ScatteringData`, `ThresholdsData`, `TermsData`) keep the
+   hand-written `impl`.
 9. **Quantities of grid parameters** from the modifier: `GridValue` of `Scalar<Q>` knows `Q`. The quantity of a searched
    `parameter` (`parameter_res`, `width` of resonances) depends on the input, while `Record::columns()` is static, so it stays with A3.
 
@@ -93,7 +93,7 @@ Each is useful without the next ones.
 | 2 | Units and names from the input, `plot` (A2–A4); port `li2.py` as the test of the API | M | done |
 | 3 | Scattering quantities (A5) | S | done |
 | 4 | `ColumnValue`, metadata, generic decoder (B7, B8 without the derive); port the existing files | M | done |
-| 5 | `derive(Record)`, port the records; quantities of grid parameters (B9) | M | open |
+| 5 | `derive(Record)`, port the records; quantities of grid parameters (B9) | M | done |
 
 ## Decisions
 
