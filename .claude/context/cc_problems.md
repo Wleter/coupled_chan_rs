@@ -1,4 +1,4 @@
-<!-- synced: 4daa4e9 -->
+<!-- synced: 384bac4 -->
 # cc_problems
 
 Concrete problem definitions run by the CLI: each implements `cc_calculations::Problem`
@@ -21,11 +21,6 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
   `problems`, `scheme_for`.
 
 ### `src/problems/common.rs` — shared by the graph problems
-- `ScanProblem: Problem` (trait) — `basis_mods<C>`, `params_mods<C>`, `bound_search_mods<C>`
-  (parameters with monotonic phase integrals; bound states and resonances search over them plus
-  `energy`), `levels_mods<C>`; `scan_calculations::<P>()` — the calculations (terms, levels,
-  adiabats, scattering, reactive scattering, bound states, resonances) from them, all
-  `DependenceCalc`s.
 - Public helpers (for problems outside the workspace too; final home: PRB-3):
   `spin_spin_term(&mut HamiltonianBuilder, (spin_spin, spin_orbit), |s| op)` (optional radial term `spin_rot_coupling`;
   returns the node of whether it is included), `atom_eigenstates_node(graph, recipe, params, b_field)`.
@@ -34,7 +29,7 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
 - `DiatomInBFieldBasis` (flattened `DiatomRecipe` and `StateSelection`),
   `DiatomInBFieldParams` (`b_field`, nested `AtomParams` ×2, `red_mass`, `pecs`, `scalings`,
   `spin_spin: bool` (default false: no `−α²/r³`), `spin_orbit`) — both `Parameters`.
-- `ScanProblem` impl: basis `l`; params `magnetic_field`, `pec_scaling`, `red_mass`; search
+- Modifiers: basis `l`; params `magnetic_field`, `pec_scaling`, `red_mass`; search
   all three; levels `magnetic_field`.
 - `validate` — a curve for every total electronic spin, equal `AtomParams` of identical atoms (errors, not panics).
 - Channels are named (`CoupledSIDiatom::channel_states`); `degeneracy` `2l + 1` without `spin_spin`, `spin_orbit` and with `m_l = 0` only.
@@ -47,7 +42,7 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
 - `RotorAtomInBFieldBasis` (flattened `RotorAtomRecipe` and `StateSelection`);
   `RotorSpinParams`, `RotorParams` (nested, `Parameters`), `RotorAtomInBFieldParams`
   (`b_field`, `red_mass`, `rotor_spins`, `atom`, `rotor`, `pes`, `scalings`, `spin_spin`, `spin_orbit`).
-- `ScanProblem` impl: basis `n_max`, `l_max`, `n_tot` (keeps the `TotalRotationRecipe` kind);
+- Modifiers: basis `n_max`, `l_max`, `n_tot` (keeps the `TotalRotationRecipe` kind);
   params `magnetic_field`, `pes_scaling`, `red_mass`; search all three;
   levels `magnetic_field`.
 - `validate` — a surface for every total electronic spin of rotor and atom.
@@ -64,7 +59,7 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
   dressing, `n_tilde_max_p: Option<u32>` (absent: all `ñ ≤ n_max`), `n_tilde_max_q: Option<u32>` (Van Vleck `Q`, absent: no term), `l: OrbitalRecipe`, flattened `StateSelection`);
   `MoleculeShieldingParams` (`electric_field`, `red_mass`, `rot_const`, `dipole`,
   `long_range: Option<Interactions>`).
-- `ScanProblem` impl: basis `l`, `n_max`, `n_tilde_max_p`, `n_tilde_max_q` (both set `Some`); params `electric_field`, `red_mass`;
+- Modifiers: basis `l`, `n_max`, `n_tilde_max_p`, `n_tilde_max_q` (both set `Some`); params `electric_field`, `red_mass`;
   search both; levels `electric_field`.
 - `build` — undressed `RotorRotor` → `DressedRotorRotor` (dressed up to `max(ñ_max_p, ñ_max_q)`) →
   symmetrised `Basis<u32>` blocked by `l` → `Channels::of_basis`.
@@ -82,11 +77,11 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
   (masking `[[1]]`, `pec.scaled_interactions(pec_scaling)`).
 - Calculations from `cc_calculations::calculations::single_channel`: `pec scan` (`distance`),
   `scattering scan`, `bound states scan` (grid: basis + params + calc mods; search: params +
-  `energy`). Private `basis_mods` (`l`), `params_mods` (`mass`, `pec_scaling` as
+  `energy`). `basis_mods` (`l`), `params_mods` (`mass`, `pec_scaling` as
   `PecScalingChange` via `update_input`).
 
 ## Conventions and invariants
 
 - Calculation and modifier names are the user-facing strings in input JSON; `schema()`
   advertises them.
-- All problems are graph `Problem`s, the multi-channel ones built with `cc_system::HamiltonianBuilder`: they build once; changes go through inputs.
+- All problems are graph `Problem`s implemented for unit structs, the multi-channel ones built with `cc_system::HamiltonianBuilder`: they build once; changes go through inputs.

@@ -72,9 +72,11 @@ Decisions and limits:
 
 - Label by rank follows a state only if levels of one projection do not cross. More conserved quantities (parity of `n`)
   go into the block, not into the rank; for `j`, `F1` of the rotor the findings in `named_channels.md` hold.
-- Degenerate levels within a block have arbitrary mixtures, so they get no names: an `entrance` given by name is an error that
-  says why, the index still works. No tie-breaking operator. For an atom this needs `a_hifi = 0`, `g_n = 0` and `i ≠ 0`; with
-  `a_hifi ≠ 0` the levels of one `m_f` are never degenerate, also for `g_n = 0`. Now such atoms do get names (`A = 0` as `A > 0`).
+- Degenerate levels within a block have arbitrary mixtures. They are named if the problem gives a consistent order: an operator that
+  is diagonalised within equal levels, i.e. the limit of it as a weak coupling. For atoms it is `s · i`, so `A = 0` is as `A > 0`,
+  which `atom_eigenstates` already does (`test_eigenstates_without_hifi`). Without such an operator there are no names: an
+  `entrance` given by name is an error that says why, the index still works. Only labels follow that limit; levels that are
+  equal for different projections are numbered by the projection.
 - The projection on the basis has to give complete channels; in truncated coupled bases (`N`) it does not, there `N`, `M_N`
   are the relative motion (RM-10) and no names if terms couple it to the spins.
 - `DressedRotorRotor` has dressed states as factors: its Hamiltonian is diagonal there. Whether the common code replaces its
@@ -82,6 +84,7 @@ Decisions and limits:
 - Signs of channels may differ from the present ones if differential cross sections can still be calculated: every particle
   state has one sign for all `l`, `m_l`, and the order of identical particles depends on the labels only, not on energies. A
   sign common to all partial waves of a pair of states cancels in them. To be tested in 5a and 5b.
+  Such a sign can already change between fields: the largest coefficient of an atomic state is made positive, and two can be equal.
 - Without a rule an entrance is given by its index, or by `l`, `m_l` and the projection and rank of each particle.
 
 ## Subtasks
@@ -89,8 +92,10 @@ Decisions and limits:
 Order: 1, 5, 3, 4: channels before use from outside, as they are part of its API.
 
 
-1. Less ceremony (S) — todo. `Problem::calculations()` associated, `ScanProblem` merged into `Problem` with the standard
-   calculations as default, problems as unit structs (D4 partly, D5). Independent of the others.
+1. Less ceremony (S) — done: `Problem::calculations()` is associated, `ScanProblem` merged into `Problem`
+   with defaults of the modifiers (parameters → bound-state searches → levels → none) and `standard_calculations`, problems are
+   unit structs (D4 partly, D5). Schemas of all four problems identical to `4daa4e9`. Lines without tests: diatom 265,
+   shielding 350, rotor + atom 306, single channel 160.
 2. `HamiltonianBuilder` (D1–D3):
    - 2a. builder, `ScalarSource`, `structure_node`; rotor + atom ported — done (matrices, factors, curves
      bitwise equal to `7c334f7`; 421 → 353 lines without tests, `build` 112 → 85).

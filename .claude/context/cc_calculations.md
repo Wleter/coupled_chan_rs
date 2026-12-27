@@ -1,4 +1,4 @@
-<!-- synced: 7c334f7 -->
+<!-- synced: 384bac4 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -30,6 +30,10 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   `Calc`, `Calculations`, `DynCalc`, `DynProblem`, `Inputs`, `Problem`, `ProblemInput`,
   `ProblemInputs`.
 
+### `src/calculations/standard.rs`
+- `standard_calculations::<P>()` — terms, levels, adiabats, scattering, reactive scattering, bound states, resonances as
+  `DependenceCalc`s over the modifiers of `P` (searches: `bound_search_mods` plus `energy`).
+
 ### `src/problem.rs`
 - `ProblemInput` — raw JSON input (`problem_name`, `basis_recipe`, `parameters`, `calculation`,
   `calculation_parameters`, `worker`, `workers`, `replace`); `TypedProblemInput<B, P, I>` — deserialized,
@@ -38,8 +42,9 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 - `Problem` (trait) — `BasisRecipe`/`Params: InputData + Parameters`, `NAME`, `DESCRIPTION`,
   provided `validate(basis, params) -> Result` (called by `run` before the calculation,
   "invalid problem input"), `build(GraphBuilder, ProblemInputs) -> System`,
-  `calculations() -> &Calculations<Self>` (`BTreeMap` name → `Box<dyn DynCalc>`), provided
-  `system(basis, params)`.
+  provided modifiers `basis_mods<C>`, `params_mods<C>` (default: `bound_search_mods`), `bound_search_mods<C>` (parameters with
+  monotonic phase integrals, default: `levels_mods`), `levels_mods<C>` (default: none), provided `calculations() -> Calculations<Self>`
+  (`BTreeMap` name → `Box<dyn DynCalc>`, default `standard_calculations`), provided `system(basis, params)`.
 - `DynProblem` (trait) — `name`, `schema()`, `run(ProblemInput)`; blanket impl for every
   `P: Problem`.
 - `Calc<P>` (trait: `Input`, `subschema`, `schema`, `validate_input`, `run(TypedProblemInput)`),
