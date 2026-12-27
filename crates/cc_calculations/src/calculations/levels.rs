@@ -23,18 +23,11 @@ use crate::record::{
     with_quantity,
 };
 
-/// Energies in atomic units, as a [`Record`] the list `energies`.
-#[derive(Clone, Debug)]
-pub struct EnergyLevelsData(pub Vec<f64>);
-
-impl Record for EnergyLevelsData {
-    fn columns() -> Vec<Field> {
-        vec![with_quantity(Vec::<f64>::field("energies"), Energy)]
-    }
-
-    fn row(&self) -> Vec<ArrayRef> {
-        vec![self.0.to_row()]
-    }
+/// Energies in atomic units.
+#[derive(Clone, Debug, Record)]
+pub struct EnergyLevelsData {
+    #[record(quantity = Energy)]
+    pub energies: Vec<f64>,
 }
 
 /// The channels at infinite distance, as a [`Record`] with the columns:

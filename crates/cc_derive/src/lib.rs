@@ -8,11 +8,13 @@ use quote::{
     quote,
     quote_spanned,
 };
+use syn::ext::IdentExt;
 use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::{
     Data,
     DeriveInput,
+    Expr,
     Fields,
     Token,
     parse_macro_input,
@@ -35,7 +37,7 @@ pub fn derive_parameters(input: TokenStream) -> TokenStream {
 }
 
 fn expand_parameters(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
-    let cc_path = cc_system_path(input)?;
+    let cc_path = crate_path("cc_system", input)?;
     let name = &input.ident;
     let vis = &input.vis;
     let inputs_name = format_ident!("{name}Inputs");
@@ -95,6 +97,110 @@ fn expand_parameters(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStrea
     })
 }
 
+/// Derives `cc_calculations::Record`.
+///
+/// Every field of a struct with named fields is a column with the name of the field, whose type has
+/// to implement `ColumnValue`. A field can be marked with
+///
+/// - `#[record(quantity = Energy)]`: the column is marked as values of this quantity (an expression
+///   of a `PhysQuantity`) by `with_quantity`;
+/// - `#[record(flatten)]`: the field is a `Record` and its columns are added in place of one.
+#[proc_macro_derive(Record, attributes(record))]
+pub fn derive_record(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+
+    match expand_record(&input) {
+        Ok(tokens) => tokens.into(),
+        Err(error) => error.into_compile_error().into(),
+    }
+}
+
+fn expand_record(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
+    let record = crate_path("cc_calculations", input)?;
+    let record = quote!(#record::record);
+    let name = &input.ident;
+    let (impl_generics, type_generics, where_clause) = input.generics.split_for_impl();
+
+    let mut columns = Vec::new();
+    let mut values = Vec::new();
+
+    for field in named_fields(input, "Record")? {
+        let ident = field.ident.as_ref().unwrap();
+        let ty = &field.ty;
+        let column = ident.unraw().to_string();
+
+        // spanned at the field type, so an unsatisfied `ColumnValue` or `Record` points at the
+        // field
+        match record_column(field)? {
+            RecordColumn::Flattened => {
+                columns.push(quote_spanned! {ty.span()=> columns.extend(<#ty as #record::Record>::columns()); });
+                values.push(quote_spanned! {ty.span()=> row.extend(<#ty as #record::Record>::row(&self.#ident)); });
+            }
+            RecordColumn::Value { quantity } => {
+                let mut field = quote_spanned! {ty.span()=> <#ty as #record::ColumnValue>::field(#column) };
+                if let Some(quantity) = quantity {
+                    field = quote!(#record::with_quantity(#field, #quantity));
+                }
+                columns.push(quote!(columns.push(#field);));
+                values.push(quote_spanned! {ty.span()=> row.push(<#ty as #record::ColumnValue>::to_row(&self.#ident)); });
+            }
+        }
+    }
+
+    Ok(quote! {
+        impl #impl_generics #record::Record for #name #type_generics #where_clause {
+            fn columns() -> ::std::vec::Vec<#record::cc_dataset::arrow_schema::Field> {
+                let mut columns = ::std::vec::Vec::new();
+                #(#columns)*
+
+                columns
+            }
+
+            fn row(&self) -> ::std::vec::Vec<#record::cc_dataset::arrow_array::ArrayRef> {
+                let mut row = ::std::vec::Vec::new();
+                #(#values)*
+
+                row
+            }
+        }
+    })
+}
+
+/// How a field of a record is saved.
+enum RecordColumn {
+    /// As the columns of the record in the field.
+    Flattened,
+    /// As a column with the value of the field.
+    Value { quantity: Option<Expr> },
+}
+
+/// Returns how a field is saved according to its `record` attributes; unknown keys and a quantity
+/// of a flattened record are errors.
+fn record_column(field: &syn::Field) -> syn::Result<RecordColumn> {
+    let mut flatten = false;
+    let mut quantity: Option<Expr> = None;
+
+    for attr in field.attrs.iter().filter(|attr| attr.path().is_ident("record")) {
+        attr.parse_nested_meta(|meta| {
+            if meta.path.is_ident("flatten") {
+                flatten = true;
+                Ok(())
+            } else if meta.path.is_ident("quantity") {
+                quantity = Some(meta.value()?.parse()?);
+                Ok(())
+            } else {
+                Err(meta.error("unknown record attribute, expected `quantity` or `flatten`"))
+            }
+        })?;
+    }
+
+    match quantity {
+        Some(quantity) if flatten => Err(syn::Error::new_spanned(quantity, "a flattened record has no quantity")),
+        _ if flatten => Ok(RecordColumn::Flattened),
+        quantity => Ok(RecordColumn::Value { quantity }),
+    }
+}
+
 /// Returns the named fields of a struct, or an error naming the derive `derive_name` otherwise.
 fn named_fields<'a>(input: &'a DeriveInput, derive_name: &str) -> syn::Result<&'a Punctuated<syn::Field, Token![,]>> {
     match &input.data {
@@ -131,21 +237,23 @@ fn is_nested(field: &syn::Field) -> syn::Result<bool> {
     Ok(nested)
 }
 
-/// Returns the path of the `cc_system` crate at the derive site, or an error spanning `input` if
-/// the deriving crate does not depend on it.
-fn cc_system_path(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
-    match crate_name("cc_system") {
-        // `Itself` is reported both inside `cc_system` and in its doctests, which are separate
-        // crates, so `crate` would be wrong in the latter. `cc_system` declares
-        // `extern crate self as cc_system`, which makes `::cc_system` valid in both.
-        Ok(FoundCrate::Itself) => Ok(quote!(::cc_system)),
-        Ok(FoundCrate::Name(name)) => {
-            let ident = syn::Ident::new(&name, proc_macro2::Span::call_site());
-            Ok(quote!(::#ident))
-        }
+/// Returns the path of the crate `name` at the derive site, or an error spanning `input` if the
+/// deriving crate does not depend on it.
+fn crate_path(name: &str, input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
+    let path = |name: &str| {
+        let ident = syn::Ident::new(name, proc_macro2::Span::call_site());
+        quote!(::#ident)
+    };
+
+    match crate_name(name) {
+        // `Itself` is reported both inside the crate and in its doctests, which are separate
+        // crates, so `crate` would be wrong in the latter. The crate declares
+        // `extern crate self as <name>`, which makes `::<name>` valid in both.
+        Ok(FoundCrate::Itself) => Ok(path(name)),
+        Ok(FoundCrate::Name(name)) => Ok(path(&name)),
         Err(error) => Err(syn::Error::new_spanned(
             &input.ident,
-            format!("could not find the `cc_system` crate: {error}"),
+            format!("could not find the `{name}` crate: {error}"),
         )),
     }
 }

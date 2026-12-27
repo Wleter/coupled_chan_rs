@@ -20,7 +20,6 @@ use anyhow::{
 use cc_dataset::arrow_array::{
     ArrayRef,
     RecordBatch,
-    new_null_array,
 };
 use cc_dataset::arrow_schema::{
     Field,
@@ -57,6 +56,7 @@ use crate::problem::{
 use crate::record::{
     ColumnValue,
     Record,
+    with_quantity_name,
 };
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
@@ -115,8 +115,8 @@ pub trait SingleCalc<I>: Send + Sync {
 /// Every run writes one part with a row per result, as soon as it is calculated, and one row for a
 /// point without results. The columns are:
 ///
-/// - the parameters of the grid by name, in atomic units (null at points of a [`GridParams::Sum`]
-///   whose component does not set the parameter);
+/// - the parameters of the grid by name, in atomic units, marked with their quantity (null at
+///   points of a [`GridParams::Sum`] whose component does not set the parameter);
 /// - the columns of the [`Record`], null if the calculation failed or found nothing;
 /// - `error`, the message of a failed calculation.
 ///
@@ -272,7 +272,16 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
         System<I>: Send,
     {
         let parameters = grid.map_or(Ok(vec![]), GridParams::names)?;
-        let mut columns: Vec<Field> = (parameters.iter()).map(|&name| Option::<f64>::field(name)).collect();
+        let mut columns: Vec<Field> = (parameters.iter())
+            .map(|&name| {
+                let field = Option::<f64>::field(name);
+
+                match self.registry.quantity(name) {
+                    Some(quantity) => with_quantity_name(field, quantity.into()),
+                    None => field,
+                }
+            })
+            .collect();
         columns.extend(result_columns::<S::Data>());
         let part = Mutex::new(create(columns.clone())?);
         let schema = Arc::new(Schema::new(columns));
@@ -284,8 +293,8 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
             };
             let mut row: Vec<ArrayRef> = (parameters.iter()).map(|name| parameter(name).to_row()).collect();
             match &result {
-                Ok(Some(data)) => row.extend(data.row()),
-                Ok(None) | Err(_) => row.extend(S::Data::columns().iter().map(|x| new_null_array(x.data_type(), 1))),
+                Ok(data) => row.extend(data.row()),
+                Err(_) => row.extend(None::<S::Data>.row()),
             }
             let error = result.err().map(|error| format!("{error:#}"));
             row.push(error.to_row());
@@ -473,6 +482,8 @@ mod tests {
     use cc_dataset::arrow_array::cast::AsArray;
     use cc_dataset::arrow_array::types::Float64Type;
     use serde_json::json;
+    use unit_systems::quantities::Scalar;
+    use unit_systems::quantities::phys_quantities::Length;
 
     use super::*;
     use crate::grid::NamedValue;
@@ -480,6 +491,7 @@ mod tests {
         ModifierLookup,
         ModifierRecipe,
     };
+    use crate::record::QUANTITY_KEY;
     use crate::toy::{
         Params,
         ParamsInputs,
@@ -658,16 +670,9 @@ mod tests {
         scale: f64,
     }
 
-    struct Root(f64);
-
-    impl Record for Root {
-        fn columns() -> Vec<Field> {
-            vec![f64::field("root")]
-        }
-
-        fn row(&self) -> Vec<ArrayRef> {
-            vec![self.0.to_row()]
-        }
+    #[derive(Record)]
+    struct Root {
+        root: f64,
     }
 
     /// Returns `scale √x`, nothing for `x = 0` and an error for negative `x`.
@@ -683,7 +688,7 @@ mod tests {
             (x != 0.0).then(|| {
                 anyhow::ensure!(x > 0.0, "negative x");
 
-                Ok(Root(scale * x.sqrt()))
+                Ok(Root { root: scale * x.sqrt() })
             })
         }
     }
@@ -772,6 +777,34 @@ mod tests {
             rows(serde_json::Value::Null, 0, 1),
             (vec![([None, None, Some(3.0)], None)], 0)
         );
+    }
+
+    /// The columns of parameters with a unit have their quantity.
+    #[test]
+    fn test_parameter_quantities() {
+        let distance = ModifierRecipe::set_calc(|c: &mut RootInput, r: &Scalar<Length>| c.scale = r.is_zero().into());
+        let calc = DependenceCalc::new(RootCalc, root_registry().with("distance", distance));
+        let grid = json!({
+            "type": "line",
+            "components": [points("x", &[4.0]), { "type": "points", "name": "distance", "values": [[1.0, "nm"]] }]
+        });
+        let grid: GridParams = serde_json::from_value(grid).unwrap();
+        let execution = Execution {
+            parallelism: Parallelism::Seq,
+            worker: 0,
+            workers: 1,
+        };
+
+        let input = RootInput { x: 0.0, scale: 1.0 };
+        let create = |columns| Ok(PartWriter::new(Vec::new(), columns, HashMap::new())?);
+        let (part, _) = calc
+            .write_part(default_toy().system, &input, Some(&grid), execution, create)
+            .unwrap();
+
+        let schema = StreamReader::try_new(part.as_slice(), None).unwrap().schema();
+        let quantity = |name| schema.field_with_name(name).unwrap().metadata().get(QUANTITY_KEY).cloned();
+        assert_eq!(quantity("distance"), Some("Length".into()));
+        assert_eq!(quantity("x"), None);
     }
 
     #[test]

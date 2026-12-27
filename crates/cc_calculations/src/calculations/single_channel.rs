@@ -9,8 +9,6 @@ use anyhow::{
     Result,
     ensure,
 };
-use cc_dataset::arrow_array::ArrayRef;
-use cc_dataset::arrow_schema::Field;
 use cc_system::System;
 use coupled_chan::cc_propagator::{
     Boundary as PropagationBoundary,
@@ -63,12 +61,7 @@ use crate::modifier::{
     ModifierRegistry,
     Modify,
 };
-use crate::record::{
-    ColumnValue,
-    Record,
-    Tensor,
-    with_quantity,
-};
+use crate::record::Record;
 
 /// The potential of a single-channel system: the radial terms' curves scaled by their masking
 /// elements.
@@ -156,8 +149,9 @@ impl<I> SingleCalc<I> for PotentialValuesCalc {
 
     fn calculate(&self, system: &mut System<I>, input: &mut PotentialInput) -> impl IntoIterator<Item = Result<Self::Data>> {
         let r = atomic_units::units_converter().scalar_value(&input.distance);
-        let value = collision_w_function(system, 0.0)
-            .map(|w_function| EnergyLevelsData(vec![w_function.value(r) / (-2.0 * system.red_mass())]));
+        let value = collision_w_function(system, 0.0).map(|w_function| EnergyLevelsData {
+            energies: vec![w_function.value(r) / (-2.0 * system.red_mass())],
+        });
 
         [value]
     }
@@ -186,32 +180,13 @@ pub struct SingleChanScatteringInput {
 }
 
 /// The S-matrix element of a single-channel collision and the quantities derived from it.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Record)]
 pub struct SValueData {
     pub s_value: Complex64,
     pub momentum: f64,
+    #[record(quantity = Length)]
     pub s_length: f64,
     pub cross_section: f64,
-}
-
-impl Record for SValueData {
-    fn columns() -> Vec<Field> {
-        vec![
-            Complex64::field("s_value"),
-            f64::field("momentum"),
-            with_quantity(f64::field("s_length"), Length),
-            f64::field("cross_section"),
-        ]
-    }
-
-    fn row(&self) -> Vec<ArrayRef> {
-        vec![
-            self.s_value.to_row(),
-            self.momentum.to_row(),
-            self.s_length.to_row(),
-            self.cross_section.to_row(),
-        ]
-    }
 }
 
 /// The S-matrix element of the channel, propagated outwards from `r_min` to `r_max`.
@@ -314,38 +289,15 @@ impl SingleChanBoundInput {
 
 /// A located single-channel bound state.
 ///
-/// As a [`Record`], `distances` and `wave_function` are the wave function, its values with the
-/// indices of the distance and the channel (only 0) as for several channels, null if not asked for.
-#[derive(Clone, Debug)]
+/// The wave function is null if not asked for.
+#[derive(Clone, Debug, Record)]
 pub struct SingleChanBoundData {
     pub nodes: u64,
     /// The value of the dependant parameter in atomic units.
     pub parameter: f64,
 
+    #[record(flatten)]
     pub wave_function: Option<WaveFunction<f64>>,
-}
-
-impl Record for SingleChanBoundData {
-    fn columns() -> Vec<Field> {
-        vec![
-            u64::field("nodes"),
-            f64::field("parameter"),
-            with_quantity(Option::<Vec<f64>>::field("distances"), Length),
-            Option::<Tensor<f64, 2>>::field("wave_function"),
-        ]
-    }
-
-    fn row(&self) -> Vec<ArrayRef> {
-        let distances = self.wave_function.as_ref().map(|x| x.distances.clone());
-        let wave_function = (self.wave_function.as_ref()).map(|x| Tensor::new(x.values.clone(), [x.values.len(), 1]));
-
-        vec![
-            self.nodes.to_row(),
-            self.parameter.to_row(),
-            distances.to_row(),
-            wave_function.to_row(),
-        ]
-    }
 }
 
 /// The bound states of the channel: the values of the dependant parameter (a system or
@@ -547,7 +499,7 @@ mod tests {
             .collect::<Result<_>>()
             .unwrap();
         assert_eq!(values.len(), 1);
-        assert_approx_eq!(iter => values[0].0, [Params::default().depth], 1e-15);
+        assert_approx_eq!(iter => values[0].energies, [Params::default().depth], 1e-15);
     }
 
     /// A hard sphere of radius `R_MIN` (`ψ(R_MIN) = 0`) in the constant potential `depth` has the

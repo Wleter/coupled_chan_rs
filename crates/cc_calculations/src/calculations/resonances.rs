@@ -1,8 +1,6 @@
 use std::mem::swap;
 
 use anyhow::Result;
-use cc_dataset::arrow_array::ArrayRef;
-use cc_dataset::arrow_schema::Field;
 use cc_system::System;
 use hilbert_space::faer::complex::Complex64;
 use serde::Deserialize;
@@ -20,15 +18,12 @@ use crate::calculations::scattering::{
     ScatteringCalcInput,
 };
 use crate::dependence::SingleCalc;
-use crate::record::{
-    ColumnValue,
-    Record,
-    with_quantity,
-};
+use crate::record::Record;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Record)]
 pub struct ResonancesData {
     parameter_res: f64,
+    #[record(quantity = Length)]
     a_bg: Option<f64>,
     width: Option<f64>,
     decay_width: Option<f64>,
@@ -42,26 +37,6 @@ impl ResonancesData {
             width: None,
             decay_width: None,
         }
-    }
-}
-
-impl Record for ResonancesData {
-    fn columns() -> Vec<Field> {
-        vec![
-            f64::field("parameter_res"),
-            with_quantity(Option::<f64>::field("a_bg"), Length),
-            Option::<f64>::field("width"),
-            Option::<f64>::field("decay_width"),
-        ]
-    }
-
-    fn row(&self) -> Vec<ArrayRef> {
-        vec![
-            self.parameter_res.to_row(),
-            self.a_bg.to_row(),
-            self.width.to_row(),
-            self.decay_width.to_row(),
-        ]
     }
 }
 

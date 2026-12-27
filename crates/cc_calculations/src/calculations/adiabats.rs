@@ -53,7 +53,7 @@ impl<I> SingleCalc<I> for AdiabatsCalc {
                 .map_err(|err| anyhow::anyhow!("could not diagonalize adiabats: {err:?}"))
         });
 
-        [adiabats.map(EnergyLevelsData)]
+        [adiabats.map(|energies| EnergyLevelsData { energies })]
     }
 }
 
@@ -93,12 +93,12 @@ mod tests {
             entrance: None,
         };
         let adiabats = single(AdiabatsCalc.calculate(&mut toy.system, &mut input)).unwrap();
-        assert_approx_eq!(iter => adiabats.0, expected, 1e-12);
+        assert_approx_eq!(iter => adiabats.energies, expected, 1e-12);
 
         input.entrance = Some(0.into());
         let adiabats = single(AdiabatsCalc.calculate(&mut toy.system, &mut input)).unwrap();
         let shifted: Vec<f64> = expected.iter().map(|e| e - THRESHOLD).collect();
-        assert_approx_eq!(iter => adiabats.0, shifted, 1e-12);
+        assert_approx_eq!(iter => adiabats.energies, shifted, 1e-12);
     }
 
     #[test]

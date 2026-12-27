@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 unit_systems = {workspace = true}
 cc_dataset = { path = "../cc_dataset" }
+cc_derive = { path = "../cc_derive" }
 
 coupled_chan = {path = "../coupled_chan"}
 hilbert_space = {path = "../hilbert_space"}

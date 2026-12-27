@@ -3,6 +3,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+// the derived code refers to it
+pub use cc_dataset;
 use cc_dataset::arrow_array::{
     ArrayRef,
     FixedSizeListArray,
@@ -12,6 +14,7 @@ use cc_dataset::arrow_array::{
     StructArray,
     UInt32Array,
     UInt64Array,
+    new_null_array,
 };
 use cc_dataset::arrow_schema::{
     DataType,
@@ -22,44 +25,51 @@ use cc_dataset::{
     list_rows,
     list_type,
 };
+pub use cc_derive::Record;
+use coupled_chan::bound::WaveFunction;
 use hilbert_space::faer::{
     MatRef,
     c64,
 };
 use unit_systems::quantities::PhysQuantity;
+use unit_systems::quantities::phys_quantities::Length;
 
 /// A result that is one row of a dataset.
+///
+/// It can be derived for a struct with named fields: every field is a column. The implementation
+/// can also be written by hand, e.g. if the columns are calculated from the fields. `None` of an
+/// `Option<T>` with a record `T` is a row of nulls.
+///
+/// # Derive
+///
+/// The types of the fields have to implement [`ColumnValue`]. A field marked with
+/// `#[record(quantity = Energy)]` is saved with its quantity ([`with_quantity`]); a field marked
+/// with `#[record(flatten)]` is itself a record, whose columns are added.
 ///
 /// # Examples
 ///
 /// ```
 /// use cc_calculations::Record;
-/// use cc_calculations::record::{
-///     ColumnValue,
-///     Tensor,
-///     with_quantity,
-/// };
-/// use cc_dataset::arrow_array::ArrayRef;
-/// use cc_dataset::arrow_schema::Field;
+/// use cc_calculations::record::Tensor;
 /// use unit_systems::quantities::phys_quantities::Energy;
 ///
+/// #[derive(Record)]
 /// struct Overlaps {
+///     #[record(quantity = Energy)]
 ///     energy: Option<f64>,
 ///     overlaps: Tensor<f64, 2>,
 /// }
 ///
-/// impl Record for Overlaps {
-///     fn columns() -> Vec<Field> {
-///         vec![
-///             with_quantity(Option::<f64>::field("energy"), Energy),
-///             Tensor::<f64, 2>::field("overlaps"),
-///         ]
-///     }
-///
-///     fn row(&self) -> Vec<ArrayRef> {
-///         vec![self.energy.to_row(), self.overlaps.to_row()]
-///     }
+/// #[derive(Record)]
+/// struct State {
+///     nodes: u64,
+///     #[record(flatten)]
+///     overlaps: Option<Overlaps>,
 /// }
+///
+/// let columns = State::columns();
+/// let names: Vec<_> = columns.iter().map(|x| x.name().as_str()).collect();
+/// assert_eq!(names, ["nodes", "energy", "overlaps"]);
 /// ```
 pub trait Record {
     /// Returns the columns with their names and types, all of them nullable.
@@ -67,6 +77,50 @@ pub trait Record {
 
     /// Returns the values of the [`columns`](Self::columns), each an array of length 1.
     fn row(&self) -> Vec<ArrayRef>;
+}
+
+impl<T: Record> Record for Option<T> {
+    fn columns() -> Vec<Field> {
+        T::columns()
+    }
+
+    fn row(&self) -> Vec<ArrayRef> {
+        match self {
+            Some(record) => record.row(),
+            None => (T::columns().iter()).map(|x| new_null_array(x.data_type(), 1)).collect(),
+        }
+    }
+}
+
+/// The distances (`distances`) and the values (`wave_function`) with the indices of the distance
+/// and the channel.
+impl Record for WaveFunction<Vec<f64>> {
+    fn columns() -> Vec<Field> {
+        vec![
+            with_quantity(Vec::<f64>::field("distances"), Length),
+            Tensor::<f64, 2>::field("wave_function"),
+        ]
+    }
+
+    fn row(&self) -> Vec<ArrayRef> {
+        let channels = self.values.first().map_or(0, Vec::len);
+        let values = Tensor::new(self.values.concat(), [self.values.len(), channels]);
+
+        vec![self.distances.to_row(), values.to_row()]
+    }
+}
+
+/// The columns of a wave function in many channels, with the only channel 0.
+impl Record for WaveFunction<f64> {
+    fn columns() -> Vec<Field> {
+        WaveFunction::<Vec<f64>>::columns()
+    }
+
+    fn row(&self) -> Vec<ArrayRef> {
+        let values = Tensor::new(self.values.clone(), [self.values.len(), 1]);
+
+        vec![self.distances.to_row(), values.to_row()]
+    }
 }
 
 /// The key of the metadata of a column with the name of its quantity, see [`with_quantity`].
@@ -77,7 +131,12 @@ pub const QUANTITY_KEY: &str = "quantity";
 /// The mark is the name of the type `Q` in the metadata of the column. Readers use it to convert
 /// the values and to name their unit.
 pub fn with_quantity<Q: PhysQuantity>(field: Field, quantity: Q) -> Field {
-    field.with_metadata(HashMap::from([(QUANTITY_KEY.to_string(), format!("{quantity:?}"))]))
+    with_quantity_name(field, format!("{quantity:?}"))
+}
+
+/// Returns the column `field` marked with the name of a quantity, see [`with_quantity`].
+pub(crate) fn with_quantity_name(field: Field, quantity: String) -> Field {
+    field.with_metadata(HashMap::from([(QUANTITY_KEY.to_string(), quantity)]))
 }
 
 /// A type whose values can be stored in a column of a dataset.
@@ -338,7 +397,6 @@ mod tests {
     use cc_dataset::arrow_array::{
         Array,
         RecordBatch,
-        new_null_array,
     };
     use cc_dataset::arrow_schema::Schema;
     use hilbert_space::faer::Mat;
@@ -346,9 +404,52 @@ mod tests {
 
     use super::test_utils::{
         complex_tensor,
+        list,
+        record_batch,
         tensor,
     };
     use super::*;
+
+    #[derive(Record)]
+    struct Inner<T: ColumnValue> {
+        #[record(quantity = Energy)]
+        energies: Vec<T>,
+        r#type: u32,
+    }
+
+    #[derive(Record)]
+    struct Outer {
+        size: u64,
+        #[record(flatten)]
+        inner: Option<Inner<f64>>,
+        name: Option<String>,
+    }
+
+    /// A flattened generic record: names, order, quantities, values and nulls.
+    #[test]
+    fn test_derive() {
+        let mut outer = Outer {
+            size: 2,
+            inner: Some(Inner {
+                energies: vec![1.0, 2.0],
+                r#type: 3,
+            }),
+            name: None,
+        };
+        let columns = Outer::columns();
+        let names: Vec<_> = columns.iter().map(|x| x.name().as_str()).collect();
+        assert_eq!(names, ["size", "energies", "type", "name"]);
+        assert_eq!(columns[1].metadata()[QUANTITY_KEY], "Energy");
+        assert!(columns[2].metadata().is_empty());
+
+        let row = record_batch(&outer);
+        assert_eq!(list(&row, "energies"), [1.0, 2.0]);
+        let nulls = |row: &RecordBatch| row.columns().iter().map(|x| x.is_null(0)).collect::<Vec<_>>();
+        assert_eq!(nulls(&row), [false, false, false, true]);
+
+        outer.inner = None;
+        assert_eq!(nulls(&record_batch(&outer)), [false, true, true, true]);
+    }
 
     /// Writes one row for each of `rows` to a part and reads them back.
     fn round_trip(field: Field, rows: Vec<ArrayRef>) -> Vec<RecordBatch> {

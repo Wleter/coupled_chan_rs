@@ -57,6 +57,12 @@ pub trait Modify<I, C>: GridModifier + Send + Sync {
 
 /// A value that grids and searches represent by a number.
 pub trait GridValue {
+    /// Returns the name of the quantity of which the number is a value in atomic units, `None` for
+    /// other numbers.
+    fn quantity() -> Option<String> {
+        None
+    }
+
     /// Returns the number of the value.
     fn to_number(&self) -> Result<Number>;
 
@@ -67,6 +73,10 @@ pub trait GridValue {
 
 /// The number is the value in atomic units; setting it keeps the scalar's unit.
 impl<Q: PhysQuantity> GridValue for Scalar<Q> {
+    fn quantity() -> Option<String> {
+        Some(format!("{:?}", Q::default()))
+    }
+
     fn to_number(&self) -> Result<Number> {
         let value = atomic_units::units_converter().try_scalar_value(self)?;
 
@@ -170,7 +180,11 @@ impl<V: GridValue + Send + Sync, I, C> Modify<I, C> for Modifier<V, I, C> {
 type Create<I, C> = dyn Fn(Value) -> Result<Box<dyn Modify<I, C>>> + Send + Sync;
 
 /// Creates modifiers of one kind from input values.
-pub struct ModifierRecipe<I, C>(Box<Create<I, C>>);
+pub struct ModifierRecipe<I, C> {
+    create: Box<Create<I, C>>,
+    /// The [`GridValue::quantity`] of the values.
+    quantity: Option<String>,
+}
 
 impl<I: 'static, C: 'static> ModifierRecipe<I, C> {
     /// Creates a recipe of modifiers that deserialize their value as `V` and apply it with
@@ -181,7 +195,7 @@ impl<I: 'static, C: 'static> ModifierRecipe<I, C> {
     {
         let apply: Arc<Apply<V, I, C>> = Arc::new(apply);
 
-        Self(Box::new(move |value| {
+        let create = move |value| {
             let value: V = serde_json::from_value(value)?;
             let modifier: Box<dyn Modify<I, C>> = Box::new(Modifier {
                 value,
@@ -189,7 +203,12 @@ impl<I: 'static, C: 'static> ModifierRecipe<I, C> {
             });
 
             Ok(modifier)
-        }))
+        };
+
+        Self {
+            create: Box::new(create),
+            quantity: V::quantity(),
+        }
     }
 
     /// Creates a recipe of modifiers that set the system input selected by `select` to their
@@ -264,6 +283,12 @@ impl<I, C> ModifierRegistry<I, C> {
         self.0.contains_key(name)
     }
 
+    /// Returns the [`GridValue::quantity`] of the values of the recipe named `name`, `None` also if
+    /// there is no such recipe.
+    pub fn quantity(&self, name: &str) -> Option<&str> {
+        self.0.get(name)?.quantity.as_deref()
+    }
+
     /// Adds the recipes of `other`.
     ///
     /// # Panics
@@ -287,7 +312,7 @@ impl<I, C> ModifierLookup for ModifierRegistry<I, C> {
             format!("unknown dependence type {name}, available {names:?}")
         })?;
 
-        (recipe.0)(value).with_context(|| format!("invalid value of {name}"))
+        (recipe.create)(value).with_context(|| format!("invalid value of {name}"))
     }
 }
 
@@ -313,6 +338,16 @@ mod tests {
 
         distance.set_number(finite_number(0.0).unwrap()).unwrap();
         assert_eq!(distance, Scalar::new(0.0, Length, "Angstrom"));
+    }
+
+    #[test]
+    fn test_quantity() {
+        let registry = ModifierRegistry::<(), CalcInput>::new()
+            .with("distance", ModifierRecipe::set_calc(|_, _: &Scalar<Length>| ()))
+            .with("energy", ModifierRecipe::set_calc(|c: &mut CalcInput, e: &f64| c.energy = *e));
+
+        assert_eq!(registry.quantity("distance"), Some("Length"));
+        assert_eq!(registry.quantity("energy"), None);
     }
 
     #[test]

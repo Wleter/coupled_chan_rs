@@ -5,8 +5,6 @@ use anyhow::{
     Context,
     Result,
 };
-use cc_dataset::arrow_array::ArrayRef;
-use cc_dataset::arrow_schema::Field;
 use cc_system::{
     Coupling,
     System,
@@ -47,12 +45,7 @@ use crate::modifier::{
     ModifierRegistry,
     Modify,
 };
-use crate::record::{
-    ColumnValue,
-    Record,
-    Tensor,
-    with_quantity,
-};
+use crate::record::Record;
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
@@ -222,45 +215,16 @@ impl From<NodeRangeTarget> for NodeRange {
 
 /// A located bound state.
 ///
-/// As a [`Record`], `distances` and `wave_function` are the wave function, its values with the
-/// indices of the distance and the channel. Outputs not asked for are null.
-#[derive(Clone, Debug)]
+/// Outputs not asked for are null.
+#[derive(Clone, Debug, Record)]
 pub struct BoundStateData {
     pub nodes: u64,
     /// The value of the dependant parameter in atomic units.
     pub parameter: f64,
 
     pub occupations: Option<Vec<f64>>,
+    #[record(flatten)]
     pub wave_function: Option<WaveFunction<Vec<f64>>>,
-}
-
-impl Record for BoundStateData {
-    fn columns() -> Vec<Field> {
-        vec![
-            u64::field("nodes"),
-            f64::field("parameter"),
-            Option::<Vec<f64>>::field("occupations"),
-            with_quantity(Option::<Vec<f64>>::field("distances"), Length),
-            Option::<Tensor<f64, 2>>::field("wave_function"),
-        ]
-    }
-
-    fn row(&self) -> Vec<ArrayRef> {
-        let distances = self.wave_function.as_ref().map(|x| x.distances.clone());
-        let wave_function = (self.wave_function.as_ref()).map(|x| {
-            let channels = x.values.first().map_or(0, Vec::len);
-
-            Tensor::new(x.values.concat(), [x.values.len(), channels])
-        });
-
-        vec![
-            self.nodes.to_row(),
-            self.parameter.to_row(),
-            self.occupations.to_row(),
-            distances.to_row(),
-            wave_function.to_row(),
-        ]
-    }
 }
 
 /// The outputs of a located state that a bound-state input asks for besides its parameter.

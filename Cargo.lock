@@ -346,6 +346,7 @@ dependencies = [
  "arrow-ipc",
  "atomic_systems",
  "cc_dataset",
+ "cc_derive",
  "cc_math_utils",
  "cc_system",
  "coupled_chan",

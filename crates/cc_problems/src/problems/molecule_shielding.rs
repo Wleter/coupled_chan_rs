@@ -673,7 +673,7 @@ mod tests {
             entrance: None,
         };
         let adiabats = AdiabatsCalc.calculate(system, &mut input).into_iter().next().unwrap();
-        let mut adiabats = adiabats.unwrap().0;
+        let mut adiabats = adiabats.unwrap().energies;
         adiabats.sort_by(f64::total_cmp);
         adiabats.truncate(count);
 
