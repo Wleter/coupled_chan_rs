@@ -433,10 +433,12 @@ name = "cc_system"
 version = "0.1.0"
 dependencies = [
  "cc_derive",
+ "cc_math_utils",
  "coupled_chan",
  "hilbert_space",
  "incremental_graph",
  "spin_algebra",
+ "unit_systems",
 ]
 
 [[package]]

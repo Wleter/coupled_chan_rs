@@ -36,6 +36,7 @@ use cc_calculations::{
     hamiltonian_terms_mods,
     scattering_mods,
 };
+pub use cc_system::Structure;
 use cc_system::{
     GraphBuilder,
     Input,
@@ -45,10 +46,7 @@ use cc_system::{
     derived,
 };
 use hilbert_space::factor_operator::FactorOperator;
-use hilbert_space::factor_space::{
-    Basis,
-    FactorSpace,
-};
+use hilbert_space::factor_space::Basis;
 use unit_systems::atomic_units;
 use unit_systems::quantities::phys_quantities::{
     MagneticDipole,
@@ -153,9 +151,6 @@ pub fn zeeman_node(
 ) -> Node<f64> {
     derived!(graph, |b_field, g| au(&b_field) * au(&g))
 }
-
-/// A space and the handles `S` of its factors.
-pub type Structure<S> = (Arc<FactorSpace>, S);
 
 /// Registers the asymptotic term `name`: the factor `factor` times the angular blocks of
 /// `operator` of the structure in `basis`.

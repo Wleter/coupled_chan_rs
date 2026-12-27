@@ -5,8 +5,6 @@
 //! The states are `|s_r m⟩|s m⟩|i m⟩|i_ra m⟩|i_rb m⟩|(n l) N M_N⟩` ([`RotorAtom`]), optionally of
 //! a fixed total projection and parity of `l`; blocked by `l`.
 
-use std::sync::Arc;
-
 use anyhow::{
     Result,
     ensure,
@@ -38,20 +36,12 @@ use cc_calculations::{
     pes_scaling_recipe,
 };
 use cc_system::{
-    Channels,
     GraphBuilder,
-    Input,
-    Node,
+    HamiltonianBuilder,
     Parameters,
-    RadialTerm,
     System,
-    SystemBuilder,
     derived,
-};
-use hilbert_space::factor_operator::FactorOperator;
-use hilbert_space::factor_space::{
-    Basis,
-    FactorSpace,
+    structure_node,
 };
 use serde::{
     Deserialize,
@@ -75,13 +65,8 @@ use unit_systems::quantities::phys_quantities::{
 
 use crate::problems::common::{
     ScanProblem,
-    Structure,
-    au_node,
-    operator_term,
-    register_atom,
     scan_calculations,
     spin_spin_term,
-    zeeman_node,
 };
 
 /// The basis recipe: the rotor, the atom, their rotation and the selected states.
@@ -255,32 +240,6 @@ fn total_spins(recipe: &RotorAtomRecipe) -> Vec<HalfU32> {
         .collect()
 }
 
-type Nodes = (Node<Structure<RotorAtom>>, Node<Basis<u32>>);
-
-/// Registers the term `name` of the coupling constant `constant` and the operator `operator`.
-fn constant_term(
-    builder: &mut SystemBuilder<RotorAtomInputs>,
-    nodes: Nodes,
-    name: &str,
-    constant: Input<Scalar<Energy>>,
-    operator: impl Fn(&RotorAtom) -> FactorOperator + Send + Sync + 'static,
-) {
-    let factor = au_node(builder.graph(), constant);
-    operator_term(builder, name, factor, nodes, operator);
-}
-
-/// Registers the Zeeman term `name` of the g-factor `g` and the operator `operator`.
-fn zeeman_term(
-    builder: &mut SystemBuilder<RotorAtomInputs>,
-    nodes: Nodes,
-    name: &str,
-    (b_field, g): (Input<Scalar<MagneticField>>, Input<Scalar<MagneticDipole>>),
-    operator: impl Fn(&RotorAtom) -> FactorOperator + Send + Sync + 'static,
-) {
-    let factor = zeeman_node(builder.graph(), b_field, g);
-    operator_term(builder, name, factor, nodes, operator);
-}
-
 impl Problem for RotorAtomInBFieldProblem {
     type BasisRecipe = RotorAtomInBFieldBasis;
     type Params = RotorAtomInBFieldParams;
@@ -324,12 +283,7 @@ impl Problem for RotorAtomInBFieldProblem {
                 },
         } = inputs;
 
-        let structure: Node<Structure<RotorAtom>> = derived!(graph, no_eq, |recipe| {
-            let mut space = FactorSpace::new();
-            let rotor_atom = RotorAtom::push(&mut space, &recipe);
-
-            (Arc::new(space), rotor_atom)
-        });
+        let structure = structure_node(&mut graph, recipe, RotorAtom::push);
         let basis = derived!(graph, no_eq, |structure, projection, l_parity| {
             let (space, rotor_atom) = &*structure;
 
@@ -338,10 +292,8 @@ impl Problem for RotorAtomInBFieldProblem {
                 |x| rotor_atom.l(x),
             )
         });
-        let channels = derived!(graph, |basis| Channels::of_basis(&basis, |&l| l));
-        let red_mass = au_node(&mut graph, red_mass);
 
-        // Legendre components λ of the surfaces of every total spin S, with their angular parts
+        // Legendre components λ of the surfaces of every total spin S
         let components = derived!(graph, |recipe, pes| {
             (total_spins(&recipe).into_iter())
                 .flat_map(|s_tot| {
@@ -349,12 +301,6 @@ impl Problem for RotorAtomInBFieldProblem {
                         (pes.components(s_tot)).expect("the surfaces of all total spins are checked by Problem::validate");
                     lambdas.into_iter().map(move |lambda| (s_tot, lambda))
                 })
-                .collect::<Vec<_>>()
-        });
-        let maskings = derived!(graph, no_eq, |structure, basis, components| {
-            let (_, rotor_atom) = &*structure;
-            (components.iter())
-                .map(|&(s_tot, lambda)| Arc::new(rotor_atom.pes_legendre_component(lambda, s_tot).assemble(&basis)))
                 .collect::<Vec<_>>()
         });
         let curves = derived!(graph, no_eq, |components, pes, scalings| {
@@ -365,53 +311,39 @@ impl Problem for RotorAtomInBFieldProblem {
                 })
                 .collect::<Vec<_>>()
         });
-        let pes_terms = derived!(graph, no_eq, |components, maskings, curves| {
-            (components.iter().zip(maskings.iter()).zip(curves.iter()))
-                .map(|(((s_tot, lambda), masking), curve)| RadialTerm {
-                    name: format!("pes_s_{s_tot}_lambda_{lambda}").into(),
-                    masking: Arc::clone(masking),
-                    curve: curve.clone(),
-                })
-                .collect::<Vec<_>>()
-        });
 
-        let mut builder = SystemBuilder::new(graph, inputs, channels, red_mass);
-        let nodes = (structure, basis);
-        let atom_operators = (
-            |ra: &RotorAtom| ra.atom.hifi(),
-            |ra: &RotorAtom| ra.atom.zeeman_e(),
-            |ra: &RotorAtom| ra.atom.zeeman_n(),
+        let mut b = HamiltonianBuilder::new(graph, inputs, structure, basis, red_mass);
+        b.asymptotic_term("atom.hifi", atom.a_hifi, |ra| ra.atom.hifi());
+        b.asymptotic_term("atom.zeeman_e", (b_field, atom.g_e), |ra| ra.atom.zeeman_e());
+        b.asymptotic_term("atom.zeeman_n", (b_field, atom.g_n), |ra| ra.atom.zeeman_n());
+
+        b.asymptotic_term("rotor_energy", r.rot_const, RotorAtom::rot_energy);
+        b.asymptotic_term("rotor_energy_distortion", r.rot_distortion, RotorAtom::rot_energy_distortion);
+        b.asymptotic_term("rotor.hifi_a", s.a_hifi_a, |ra| ra.rotor.hifi(Atom::A));
+        b.asymptotic_term("rotor.hifi_b", s.a_hifi_b, |ra| ra.rotor.hifi(Atom::B));
+        b.asymptotic_term("rotor.zeeman_e", (b_field, s.g_e), |ra| ra.rotor.zeeman_e());
+        b.asymptotic_term("rotor.zeeman_n_a", (b_field, s.g_n_a), |ra| ra.rotor.zeeman_n(Atom::A));
+        b.asymptotic_term("rotor.zeeman_n_b", (b_field, s.g_n_b), |ra| ra.rotor.zeeman_n(Atom::B));
+        b.asymptotic_term("rotor.aniso_hifi_a", s.c_hifi_a, |ra| ra.aniso_hifi(Atom::A));
+        b.asymptotic_term("rotor.aniso_hifi_b", s.c_hifi_b, |ra| ra.aniso_hifi(Atom::B));
+        b.asymptotic_term("rotor.e_rot", r.spin_e_rot, RotorAtom::spin_e_rot);
+        b.asymptotic_term("rotor.n_a_rot", r.spin_n_a_rot, |ra| ra.spin_n_rot(Atom::A));
+        b.asymptotic_term("rotor.n_b_rot", r.spin_n_b_rot, |ra| ra.spin_n_rot(Atom::B));
+
+        b.radial_family(
+            components,
+            |(s_tot, lambda)| format!("pes_s_{s_tot}_lambda_{lambda}"),
+            curves,
+            |ra, &(s_tot, lambda)| ra.pes_legendre_component(lambda, s_tot),
         );
-        register_atom(&mut builder, nodes, "atom", (atom, b_field), atom_operators);
-
-        let b = &mut builder;
-        constant_term(b, nodes, "rotor_energy", r.rot_const, RotorAtom::rot_energy);
-        constant_term(
-            b,
-            nodes,
-            "rotor_energy_distortion",
-            r.rot_distortion,
-            RotorAtom::rot_energy_distortion,
+        spin_spin_term(
+            b.system(),
+            (structure, basis),
+            (spin_spin, spin_orbit),
+            RotorAtom::second_order_so,
         );
-        constant_term(b, nodes, "rotor.hifi_a", s.a_hifi_a, |ra| ra.rotor.hifi(Atom::A));
-        constant_term(b, nodes, "rotor.hifi_b", s.a_hifi_b, |ra| ra.rotor.hifi(Atom::B));
-        zeeman_term(b, nodes, "rotor.zeeman_e", (b_field, s.g_e), |ra| ra.rotor.zeeman_e());
-        zeeman_term(b, nodes, "rotor.zeeman_n_a", (b_field, s.g_n_a), |ra| {
-            ra.rotor.zeeman_n(Atom::A)
-        });
-        zeeman_term(b, nodes, "rotor.zeeman_n_b", (b_field, s.g_n_b), |ra| {
-            ra.rotor.zeeman_n(Atom::B)
-        });
-        constant_term(b, nodes, "rotor.aniso_hifi_a", s.c_hifi_a, |ra| ra.aniso_hifi(Atom::A));
-        constant_term(b, nodes, "rotor.aniso_hifi_b", s.c_hifi_b, |ra| ra.aniso_hifi(Atom::B));
-        constant_term(b, nodes, "rotor.e_rot", r.spin_e_rot, RotorAtom::spin_e_rot);
-        constant_term(b, nodes, "rotor.n_a_rot", r.spin_n_a_rot, |ra| ra.spin_n_rot(Atom::A));
-        constant_term(b, nodes, "rotor.n_b_rot", r.spin_n_b_rot, |ra| ra.spin_n_rot(Atom::B));
 
-        builder.radial_terms(pes_terms);
-        spin_spin_term(&mut builder, nodes, (spin_spin, spin_orbit), RotorAtom::second_order_so);
-
-        builder.build()
+        b.build()
     }
 
     fn calculations(&self) -> &Calculations<Self> {

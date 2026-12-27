@@ -8,5 +8,9 @@ coupled_chan = {path = "../coupled_chan"}
 hilbert_space = {path = "../hilbert_space"}
 incremental_graph = {path = "../incremental_graph"}
 spin_algebra = {path = "../spin_algebra"}
+unit_systems = {workspace = true}
 
 cc_derive = { path = "../cc_derive" }
+
+[dev-dependencies]
+cc_math_utils = { path = "../cc_math_utils" }
