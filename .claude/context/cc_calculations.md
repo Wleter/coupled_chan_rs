@@ -1,4 +1,4 @@
-<!-- synced: 5b4ccb8 -->
+<!-- synced: 0b162f6 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -70,8 +70,13 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   first error; `Parallelism` (`Rayon(n)`, `Seq`), `Indicator`, `default_progress_style`.
 
 ### `src/record.rs`
-- `Record` (trait: `columns()`, `row()`) — a result as one row; `float_row`, `float_list_row` (null for
-  `None`) build its values; `test_utils` (`cfg(test)`: `record_batch`, `list`).
+- `Record` (trait: `columns() -> Vec<Field>`, `row()`) — a result as one row.
+- `ColumnValue` (trait: `data_type`, `array(values)`; provided `field(name)`, `to_row()`) — types that can be a
+  column: `f64`, `u32`, `u64`, `String`, `Box<str>`, `c64` (struct `re`, `im`), `Option<T>`, `Vec<T>` (list),
+  `Tensor<T, N>` (struct `data`, `shape`; `new(values, shape)`, `From<MatRef>`; shape saved per row).
+- `with_quantity(field, Q)` — name of the `PhysQuantity` in the column metadata (`QUANTITY_KEY`), used by the
+  Python reader for units.
+- `test_utils` (`cfg(test)`: `record_batch`, `list`, `tensor`, `complex_tensor`, `complex`).
 
 ### `src/grid.rs`
 - `GridParams` (serde, tag `type`) — `Cartesian`, `Line`, `Linear`, `Log`, `Points`, `Sum`;
@@ -111,7 +116,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 - `Entrance` (untagged: `Index(usize)`, `Name(EntranceName)`), `EntranceName` (tag `type`: `Labels`, `Levels`, maps field → number);
   `index(&AsymptoticStates) -> Result<usize>`. The grid modifier `entrance` is index-only.
 - Private `channel_record`: columns `channels` (struct list from `ChannelRow`s; `momentum` only for scattering; `degeneracy`,
-  `label`, `levels` null without names) and `channel_fields` (`channels_type`/`channels_row`, `fields_type`/`fields_row`).
+  `label`, `levels` null without names) and `channel_fields` (`channels_type`/`channels_row`, `label_fields`).
 
 ### `src/calculations/levels.rs`, `adiabats.rs`, `hamiltonian_terms.rs`
 - `EnergyLevelsData(Vec<f64>)` (column `energies`; adiabats, potential values); `EnergyLevelsCalc` (input `()`) → `ThresholdsData(Arc<AsymptoticStates>)` (`energies`, `channels`, `channel_fields`).

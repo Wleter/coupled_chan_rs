@@ -1,4 +1,4 @@
-<!-- synced: 5b4ccb8 -->
+<!-- synced: 0b162f6 -->
 # cc_dataset
 
 Datasets of calculation results written by many processes at once: a directory of part files,
@@ -16,13 +16,14 @@ External: `arrow-array`, `arrow-schema` (both re-exported), `arrow-buffer`, `arr
 - `list_parts(dir) -> io::Result<Vec<PathBuf>>` — paths of the `.arrows` files, none if `dir` does not exist.
 - `PartWriter<W: Write>` — `new` (writes schema and header, adds `format_version`),
   `write(&RecordBatch)` (checks columns, flushes every call), `finish() -> W` (end mark).
-- `DatasetError` (`Create { path, source }`, `Write(ArrowError)`), `FORMAT_VERSION`,
+- `DatasetError` (`Create { path, source }`, `Write(ArrowError)`), `FORMAT_VERSION` (2, the reader accepts
+  only the current one),
   `PART_EXTENSION`.
 
 ### `src/synced_file.rs`, `src/list.rs`
 - `SyncedFile` — `Write` for `File` whose `flush` forces data to disk (`sync_data`) at most every
   `SYNC_INTERVAL` (5 s); `sync()` forces it now (call after `finish`).
-- `list_type(item)`, `list_row(values)`, `list_rows(values, lengths)` — type, one row and several rows of a list column without null items.
+- `list_type(item)`, `list_row(values)`, `list_rows(values, lengths)` — type, one row and several rows (null for the length `None`) of a list column without null items.
 
 ## Conventions and invariants
 

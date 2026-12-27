@@ -54,10 +54,12 @@ code around it is:
 
 ### B. Rust: columns that describe themselves
 
-7. **Metadata of Arrow fields** (W6, R1, R2): `shape` (e.g. `distances,-1`), `complex`, `quantity` (e.g. `Energy`). One
-   generic decoder replaces the branches of `_row` and the matrix code of `_s_matrix`. Results then have units too, and
-   grid parameters no longer need A2's reading of the input. `FORMAT_VERSION` becomes 2, so that old files give a clear error; files
-   without metadata are ported once by a script (D3), the reader does not support them.
+7. **Columns describe themselves** (W6, R1, R2) by their Arrow types: a complex number is a struct `re`, `im`, a matrix
+   (`Tensor<T, N>`) a struct of `data` and `shape`. The shape is saved in every row instead of the metadata of the column,
+   because the number of channels differs between rows and `[term, i, j]` cannot be given by the lengths of other
+   columns. Only the `quantity` (e.g. `Energy`) is metadata. One generic decoder in Python. `FORMAT_VERSION` is 2, the
+   reader does not support files of version 1 (D3).
+   Cost: files of a few channels per point are up to 1.9 times larger (about 1 kB per point), others the same.
 8. **A type per column value** (W7, C4): a trait `ColumnValue` (`field(name)`, `array(&self)`) for `f64`, integers, `c64`,
    strings, `Option<T>`, `Vec<T>` and matrices. Then a record is
 
@@ -90,13 +92,12 @@ Each is useful without the next ones.
 | 1 | `read`, `Dataset`, stacked arrays, integers (A1, A6) | S | done |
 | 2 | Units and names from the input, `plot` (A2–A4); port `li2.py` as the test of the API | M | done |
 | 3 | Scattering quantities (A5) | S | done |
-| 4 | `ColumnValue`, metadata, generic decoder (B7, B8 without the derive); port the existing files | M | open |
+| 4 | `ColumnValue`, metadata, generic decoder (B7, B8 without the derive); port the existing files | M | done |
 | 5 | `derive(Record)`, port the records; quantities of grid parameters (B9) | M | open |
 
 ## Decisions
 
 - D1: `read` replaces `read_dataset` and `read_scattering`; scripts are ported.
 - D2: everything is in atomic units, only plots convert. No `ds.to(…)`.
-- D3: existing datasets are ported to the new format with a script that adds the metadata (and the missing
-  `channel_fields` columns of the oldest files); no support of old files in the reader. The script writes new files next to
-  the old ones, which are removed only by the author.
+- D3: no support of old files in the reader. The outputs of `example_analysis` were ported once by a script that was not
+  kept, because the shielding takes over 2 h to calculate; other datasets are calculated again.
