@@ -21,7 +21,7 @@
 
 # %%
 import numpy as np
-from cc_analysis.dataset import SMatrix, read_dataset, read_scattering
+from cc_analysis.dataset import read
 from cc_analysis.utility import Config, plot, plot_many
 from numpy.typing import NDArray
 from units.atomic_units import Gauss, GHz
@@ -35,11 +35,9 @@ REACTIVE_COLOR = "#eb6834"
 # %%
 def scattering_lengths(name: str) -> tuple[NDArray[np.float64], NDArray[np.complex128]]:
     """Returns the magnetic fields in gauss and the scattering lengths in bohr of a dataset."""
-    data = read_scattering(CFG.DATA_PATH / name).dropna(subset=["s_matrix"])
-    field = np.asarray(data["magnetic_field"], dtype=np.float64) * Gauss
-    lengths = [s.scattering_length() for s in data["s_matrix"] if isinstance(s, SMatrix)]
+    data = read(CFG.DATA_PATH / name).skip_failed()
 
-    return field, np.array(lengths, dtype=np.complex128)
+    return data["magnetic_field"] * Gauss, np.array([s.scattering_length() for s in data["s_matrix"]])
 
 
 def with_poles(
@@ -96,7 +94,7 @@ ax.legend();
 # without a reaction. `Δ` and `a_bg` are missing for a resonance that is too narrow to be fitted.
 
 # %%
-resonances = read_dataset(CFG.DATA_PATH / "resonances").dropna(subset=["parameter_res"])
+resonances = read(CFG.DATA_PATH / "resonances").data.dropna(subset=["parameter_res"])
 resonances = resonances.assign(
     b_res=resonances["parameter_res"] * Gauss,
     width=resonances["width"] * Gauss,
@@ -138,11 +136,11 @@ axes[0].legend(loc="lower left");
 # Energies of the separated atoms, the thresholds of the channels. The lowest one is the entrance channel.
 
 # %%
-levels = read_dataset(CFG.DATA_PATH / "levels")
+levels = read(CFG.DATA_PATH / "levels")
 
 fig, ax = plot(figsize=(8, 5), layout="constrained")
 
-ax.plot(levels["magnetic_field"] * Gauss, np.array(list(levels["energies"])) * GHz, lw=2, color=NON_REACTIVE_COLOR)
+ax.plot(levels["magnetic_field"] * Gauss, levels["energies"] * GHz, lw=2, color=NON_REACTIVE_COLOR)
 ax.set_xlabel("Magnetic field [G]")
 ax.set_ylabel("Energy [GHz]")
 ax.set_xlim(0, 1200);
@@ -158,9 +156,9 @@ ax.set_xlim(0, 1200);
 # %%
 STATE_COLORS = ["#1baf7a", "#4a3aa7"]
 
-bounds = read_dataset(CFG.DATA_PATH / "bounds").dropna(subset=["parameter"])
+bounds = read(CFG.DATA_PATH / "bounds").data.dropna(subset=["parameter"])
 bounds = bounds.assign(b=bounds["magnetic_field"] * Gauss, e=bounds["parameter"] * GHz)
-fields = read_dataset(CFG.DATA_PATH / "fields").dropna(subset=["parameter"])
+fields = read(CFG.DATA_PATH / "fields").data.dropna(subset=["parameter"])
 fields = fields.assign(b=fields["parameter"] * Gauss, e=fields["energy"] * GHz)
 
 fig, axes = plot_many(1, 2, figsize=(13, 5), layout="constrained")
@@ -168,7 +166,7 @@ fig, axes = plot_many(1, 2, figsize=(13, 5), layout="constrained")
 for ax in axes:
     for nodes, color in zip(sorted(bounds["nodes"].unique()), STATE_COLORS, strict=True):
         state = bounds[bounds["nodes"] == nodes]
-        ax.plot(state["b"], state["e"], lw=2, color=color, label=f"{nodes:.0f} nodes")
+        ax.plot(state["b"], state["e"], lw=2, color=color, label=f"{nodes} nodes")
         if ax is axes[1]:
             state = fields[fields["nodes"] == nodes]
             ax.plot(state["b"], state["e"], "o", ms=8, color=color, markeredgecolor="white")

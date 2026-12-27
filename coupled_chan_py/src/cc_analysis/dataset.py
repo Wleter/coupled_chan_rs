@@ -1,4 +1,4 @@
-"""Readers of the datasets written by the calculations of `cc_calculations`.
+"""Reader of the datasets written by the calculations of `cc_calculations`.
 
 A dataset is a directory of Arrow streams (`*.arrows`), one per process that calculated a part of
 the points. All numbers are in atomic units, except the inputs in `input.*` columns.
@@ -10,7 +10,7 @@ import json
 import math
 import warnings
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 from pathlib import Path
 from typing import Any
@@ -27,7 +27,7 @@ _END_MARK = b"\xff\xff\xff\xff\x00\x00\x00\x00"
 #: Inputs that do not change the result of a point.
 _IGNORED_INPUTS = ("worker", "workers", *(f"calculation_parameters.{x}" for x in ("save_filepath", "grid", "parallelism")))
 
-#: Columns of `read_scattering` that are not parameters.
+#: Columns of a scattering dataset in `Dataset.data` that are not parameters.
 SCATTERING_RESULTS = ["total_energy", "reduced_mass", "flux_defect", "s_matrix", "error"]
 
 #: Columns of a scattering dataset that describe the S matrix and its channels.
@@ -185,11 +185,113 @@ class SMatrix:
         return float(np.sum(np.abs(self.s_0[:, self.entrance_channels()]) ** 2 * self._weights(m_degeneracy)))
 
 
-def read_dataset(path: str | Path) -> pd.DataFrame:
-    """Reads the dataset in the directory `path` of any calculation except scattering, for which
-    there is `read_scattering`. Every result, e.g. a bound state, is a row.
+@dataclass(frozen=True, eq=False, repr=False)
+class Dataset:
+    """Results of a calculation at all points, returned by `read`. All numbers are in atomic units.
 
-    The columns are:
+    `dataset[name]` is a column as an array and `dataset.data` has the columns as a table. The
+    representation lists the columns with their types and shapes.
+    """
+
+    #: Rows of the results, see `read`.
+    data: pd.DataFrame
+    #: Names of the columns that identify a point: parameters of the grid and `input.*`.
+    parameters: list[str]
+    #: Names of the other columns.
+    results: list[str]
+    #: Problem input of the newest file. Inputs that differ between the files are in `data`.
+    input: dict[str, Any]
+
+    def __getitem__(self, name: str) -> np.ndarray:
+        """Returns the column `name` as an array, with the rows of `data` as the first dimension.
+
+        Results that are arrays are stacked, e.g. `energies` to `[row, level]`. If they have different
+        sizes, the shorter ones are filled at the end. Missing numbers are NaN, which makes integers
+        floating-point numbers, and other missing values are `None`.
+        """
+        column = self.data[name]
+        if pd.api.types.is_integer_dtype(column.dtype):
+            return column.to_numpy(dtype=float, na_value=np.nan) if column.hasnans else column.to_numpy(dtype=np.int64)
+        if isinstance(column.dtype, pd.StringDtype):
+            return column.to_numpy(dtype=object, na_value=None)
+        if (shape := _item_shape(column)) is None:
+            return column.to_numpy()
+
+        items = [(i, x) for i, x in enumerate(column) if x is not None]
+        dtype = np.result_type(*{x.dtype for _, x in items})
+        complete = len(items) == len(column) and all(x.shape == shape for _, x in items)
+        if complete:
+            return np.stack([x for _, x in items])
+        if dtype.kind in "iu":
+            dtype = np.dtype(float)
+
+        stacked = np.full((len(column), *shape), None if dtype.kind == "O" else np.nan, dtype=dtype)
+        for i, x in items:
+            stacked[(i, *map(slice, x.shape))] = x
+
+        return stacked
+
+    def skip_failed(self) -> Dataset:
+        """Returns the dataset without the rows of failed calculations.
+
+        Points where nothing was found, e.g. no bound state, are not failed and stay, with missing
+        results.
+        """
+        return replace(self, data=self.data[self.data["error"].isna()].reset_index(drop=True))
+
+    def print_errors(self) -> None:
+        """Prints the parameters, in atomic units, and the error of each failed calculation."""
+        failed = self.data[self.data["error"].notna()]
+        print(f"{len(failed)} of {len(self)} rows with errors")
+
+        for _, row in failed.iterrows():
+            point = ", ".join(f"{name} = {row[name]}" for name in self.parameters)
+            print(f"{point}: {row['error']}" if point else row["error"])
+
+    def __len__(self) -> int:
+        return len(self.data)
+
+    def __repr__(self) -> str:
+        failed = self.data["error"].notna().sum()
+        lines = [f"Dataset with {len(self)} rows" + (f", {failed} with errors" if failed else "")]
+
+        width = max(len(name) for name in self.data)
+        for title, names in (("parameters", self.parameters), ("results", self.results)):
+            if names:
+                lines.append(f"{title}:")
+                lines.extend(f"  {name:<{width}}  {_description(self.data[name])}" for name in names)
+
+        return "\n".join(lines)
+
+
+def _item_shape(column: pd.Series) -> tuple[int, ...] | None:
+    """Returns the largest size of the arrays in `column` along each dimension, `None` if its values
+    are not arrays."""
+    shapes = [x.shape for x in column if isinstance(x, np.ndarray)] if column.dtype == object else []
+
+    return tuple(map(max, zip(*shapes))) if shapes else None
+
+
+def _description(column: pd.Series) -> str:
+    """Returns the type and shape of `Dataset[name]` for the `column` as text."""
+    values = column.dropna()
+    if values.empty:
+        return "missing"
+
+    first = values.iloc[0]
+    if (shape := _item_shape(column)) is not None:
+        kind = str(first.dtype)
+    else:
+        shape, kind = (), str(column.dtype).lower() if column.dtype != object else type(first).__name__
+    missing = len(column) - len(values)
+
+    return f"{kind} {[len(column), *shape]}" + (f", {missing} missing" if missing else "")
+
+
+def read(path: str | Path) -> Dataset:
+    """Reads the dataset in the directory `path` of any calculation.
+
+    Every result, e.g. a bound state, is a row. The columns are:
 
     - the grid parameters by name, in atomic units;
     - `input.<path>` for each input that differs between the files, as written in the input files;
@@ -201,7 +303,8 @@ def read_dataset(path: str | Path) -> pd.DataFrame:
 
     - `wave_function` to `[distance, channel]`, also for a single channel;
     - `matrices` of the Hamiltonian terms to `[term, i, j]`;
-    - `s_value` to a complex number.
+    - `s_value` to a complex number;
+    - the S matrix with its channels to an `SMatrix` in the column `s_matrix`.
 
     Rows are sorted by the parameters, results of one point are in the order of their calculation.
     Of points calculated several times, all rows of one file are kept: the newest one without errors,
@@ -210,40 +313,20 @@ def read_dataset(path: str | Path) -> pd.DataFrame:
     points can lack some of the results.
     """
     parts = _read_parts(path)
+    if "s_matrix" in parts[0].results:
+        return _join(parts, _scattering_row, SCATTERING_RESULTS, compared=["s_matrix"], single_row=True)
+
     results = parts[0].results
-    if "s_matrix" in results:
-        raise ValueError(f"{path} is a scattering dataset, use read_scattering")
+    compared = [x for x in results if x not in ("error", "channels")]
 
-    return _join(parts, _row, results, compared=[x for x in results if x not in ("error", "channels")], single_row=False)
-
-
-def read_scattering(path: str | Path) -> pd.DataFrame:
-    """Reads the scattering dataset in the directory `path`, one row per point.
-
-    The columns are:
-
-    - the grid parameters by name, in atomic units;
-    - `input.<path>` for each input that differs between the files, as written in the input files;
-    - `total_energy`, `reduced_mass`, `flux_defect`;
-    - `s_matrix`, the `SMatrix`, `None` if the calculation failed;
-    - `error`, the message of a failed calculation, missing for a successful one.
-
-    Rows are sorted by the parameters. Of points calculated several times the newest successful one
-    is kept, with a warning if the S matrices differ. Files whose writer was stopped (or is still
-    running) are read up to their last complete point, also with a warning.
-    """
-    parts = _read_parts(path)
-    if "s_matrix" not in parts[0].results:
-        raise ValueError(f"{path} is not a scattering dataset, use read_dataset")
-
-    return _join(parts, _scattering_row, SCATTERING_RESULTS, compared=["s_matrix"], single_row=True)
+    return _join(parts, _row, results, compared, single_row=False)
 
 
 @dataclass(frozen=True, eq=False)
 class _Part:
     """Content of one file."""
 
-    #: Flattened problem input.
+    #: Problem input.
     input: dict[str, Any]
     #: Names of the parameters of the grid.
     grid: list[str]
@@ -308,7 +391,7 @@ def _read_part(path: Path) -> _Part | None:
     grid = _grid_names(problem_input["calculation_parameters"].get("grid"))
     results = [name for name in reader.schema.names if name not in grid]
 
-    return _Part(dict(_flatten(problem_input)), grid, results, rows, finished)
+    return _Part(problem_input, grid, results, rows, finished)
 
 
 def _grid_names(grid: dict[str, Any] | None) -> list[str]:
@@ -328,7 +411,7 @@ def _join(
     results: list[str],
     compared: list[str],
     single_row: bool,
-) -> pd.DataFrame:
+) -> Dataset:
     """Returns the rows of all `parts` with the values given by `convert`, without duplicates.
 
     The columns are the parameters and `results`. A point has one row if `single_row`, otherwise all
@@ -336,11 +419,11 @@ def _join(
     """
     grid = list(dict.fromkeys(name for part in parts for name in part.grid))
     scanned = {f"calculation_parameters.{name}" for name in grid}
-    inputs = _differing([{k: v for k, v in part.input.items() if k not in scanned} for part in parts])
+    inputs = _differing([{k: v for k, v in _flatten(part.input) if k not in scanned} for part in parts])
 
     rows = [convert(row) | values for part, values in zip(parts, inputs) for row in part.rows]
     parameters = grid + list(inputs[0])
-    data = pd.DataFrame(rows, columns=parameters + results)
+    data = pd.DataFrame(rows, columns=parameters + results).astype(_scalar_types(parts[0].rows[0].schema, results))
 
     if single_row:
         runs = list(range(len(rows)))
@@ -353,7 +436,15 @@ def _join(
     if differing:
         warnings.warn(f"{differing} points were calculated several times with different results, one of them is kept")
 
-    return data.iloc[kept].reset_index(drop=True)
+    return Dataset(data.iloc[kept].reset_index(drop=True), parameters, results, parts[-1].input)
+
+
+def _scalar_types(schema: pa.Schema, results: list[str]) -> dict[str, str]:
+    """Returns the types of the columns of numbers in `results`, which can have missing values."""
+    types = {name: schema.field(name).type for name in results}
+    integers = {name: "Int64" for name, x in types.items() if pa.types.is_integer(x)}
+
+    return integers | {name: "float64" for name, x in types.items() if pa.types.is_floating(x)}
 
 
 def _value(column: pa.Array) -> Any:
@@ -370,7 +461,7 @@ def _value(column: pa.Array) -> Any:
 
 
 def _row(batch: pa.RecordBatch) -> dict[str, Any]:
-    """Returns the values of a batch with one row, see `read_dataset`."""
+    """Returns the values of a batch with one row, see `read`."""
     row = {name: _value(batch.column(name)) for name in batch.schema.names}
 
     if row.get("wave_function") is not None:
@@ -379,14 +470,14 @@ def _row(batch: pa.RecordBatch) -> dict[str, Any]:
         terms = len(row["names"])
         size = math.isqrt(len(row["matrices"]) // max(terms, 1))
         row["matrices"] = row["matrices"].reshape(terms, size, size)
-    if row.get("s_value") is not None:
-        row["s_value"] = complex(*row["s_value"])
+    if "s_value" in row:
+        row["s_value"] = complex(math.nan, math.nan) if row["s_value"] is None else complex(*row["s_value"])
 
     return row
 
 
 def _scattering_row(batch: pa.RecordBatch) -> dict[str, Any]:
-    """Returns the values of a batch with one row, see `read_scattering`."""
+    """Returns the values of a batch of a scattering dataset with one row, see `read`."""
     row = {
         name: _value(batch.column(name))
         for name in batch.schema.names

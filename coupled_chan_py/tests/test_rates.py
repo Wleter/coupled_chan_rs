@@ -33,7 +33,7 @@ def named(s, label, degeneracy, exchange_factor=1, entrance=0):
 
 
 def dataset(rows):
-    """Data of `read_scattering` with the given fields, projections and S matrices."""
+    """Table of a scattering dataset with the given fields, projections and S matrices."""
     data = pd.DataFrame(rows, columns=["magnetic_field", PROJECTION, "s_matrix"])
     error = ["failed" if s is None else None for s in data["s_matrix"]]
 

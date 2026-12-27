@@ -27,8 +27,7 @@
 # molecules repulsive, which keeps them from the short range, where they are lost.
 
 # %%
-import numpy as np
-from cc_analysis.dataset import read_dataset, read_scattering
+from cc_analysis.dataset import read
 from cc_analysis.rates import cross_sections
 from cc_analysis.utility import Config, plot
 from matplotlib.ticker import FixedLocator, NullFormatter, ScalarFormatter
@@ -50,11 +49,11 @@ RED = "red"
 # adiabats below.
 
 # %%
-levels = read_dataset(CFG.DATA_PATH / "levels")
+levels = read(CFG.DATA_PATH / "levels")
 
 fig, ax = plot(figsize=(8, 5), layout="constrained")
 
-ax.plot(levels["electric_field"] * kV_per_cm, np.array(list(levels["energies"])) * Kelvin, color=BLACK)
+ax.plot(levels["electric_field"] * kV_per_cm, levels["energies"] * Kelvin, color=BLACK)
 ax.axvline(ADIABATS_FIELD, ls=":", color="gray")
 ax.set_xlabel("Electric field [kV/cm]")
 ax.set_ylabel("Energy [K]")
@@ -81,8 +80,8 @@ ADIABATS = [
 fig, ax = plot(figsize=(8, 5), layout="constrained")
 
 for name, label, color, style in ADIABATS:
-    adiabats = read_dataset(CFG.DATA_PATH / name)
-    lines = ax.plot(adiabats["distance"], np.array(list(adiabats["energies"])) * 1e3 * Kelvin, style, color=color)
+    adiabats = read(CFG.DATA_PATH / name)
+    lines = ax.plot(adiabats["distance"], adiabats["energies"] * 1e3 * Kelvin, style, color=color)
     lines[0].set_label(label)  # one entry in the legend for all adiabats of a basis
 
 ax.set_xlabel("Distance [bohr]")
@@ -111,7 +110,7 @@ RATES = [
     ("rate_loss", "total loss", BLACK),
 ]
 
-rates = cross_sections(read_scattering(CFG.DATA_PATH / "reactive_scattering"), g=2)  # identical molecules in one state
+rates = cross_sections(read(CFG.DATA_PATH / "reactive_scattering").data, g=2)  # identical molecules in one state
 rates["rate_loss"] = rates["rate_inelastic"] + rates["rate_reactive"]
 
 field = rates["electric_field"] * kV_per_cm

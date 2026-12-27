@@ -33,7 +33,8 @@ _MAX_OUTSIDE = 0.01
 
 
 def cross_sections(data: pd.DataFrame, g: float | None = None, m_degeneracy: bool | None = None) -> pd.DataFrame:
-    """Returns the cross sections and rate constants of each point of `data` from `read_scattering`.
+    """Returns the cross sections and rate constants of each point of a scattering dataset, from its
+    table `Dataset.data`.
 
     The columns are the parameters of `data` and
 
