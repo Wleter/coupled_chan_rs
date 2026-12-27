@@ -1,4 +1,4 @@
-<!-- synced: 1e56aba -->
+<!-- synced: fc5340c -->
 # cc_problems
 
 Concrete problem definitions run by the CLI: each implements `cc_calculations::Problem`
@@ -35,7 +35,7 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
   `atom_eigenstates_node(graph, recipe, params, b_field)`.
 
 ### `src/problems/diatom_in_b_field.rs` — `"diatom in B field"`
-- `DiatomInBFieldBasis` (flattened `DiatomRecipe`, `projection`, `l_parity`),
+- `DiatomInBFieldBasis` (flattened `DiatomRecipe` and `StateSelection`),
   `DiatomInBFieldParams` (`b_field`, nested `AtomParams` ×2, `red_mass`, `pecs`, `scalings`,
   `spin_spin: bool` (default false: no `−α²/r³`), `spin_orbit`) — both `Parameters`.
 - `ScanProblem` impl: basis `l`; params `magnetic_field`, `pec_scaling`, `red_mass`; search
@@ -48,7 +48,7 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
   and scaled curves in separate nodes, zipped) and optional `spin_rot_coupling` (`spin_spin_term`).
 
 ### `src/problems/rotor_atom_in_b_field.rs` — `"rotor + atom in B field"`
-- `RotorAtomInBFieldBasis` (flattened `RotorAtomRecipe`, `projection`, `l_parity`);
+- `RotorAtomInBFieldBasis` (flattened `RotorAtomRecipe` and `StateSelection`);
   `RotorSpinParams`, `RotorParams` (nested, `Parameters`), `RotorAtomInBFieldParams`
   (`b_field`, `red_mass`, `rotor_spins`, `atom`, `rotor`, `pes`, `scalings`, `spin_spin`, `spin_orbit`).
 - `ScanProblem` impl: basis `n_max`, `l_max`, `n_tot` (keeps the `TotalRotationRecipe` kind);
@@ -65,7 +65,7 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
 ### `src/problems/molecule_shielding.rs` — `"molecule shielding"`
 - Two identical spin-free polar molecules in a static electric field (Mukherjee et al.,
   PRR 5, 033097 (2023)). `MoleculeShieldingBasis` (one `rotor: RotorRecipe` for both, `#[serde(flatten)]`: its fields at the top level of the basis, `n_max` of the
-  dressing, `n_tilde_max_p: Option<u32>` (absent: all `ñ ≤ n_max`), `n_tilde_max_q: Option<u32>` (Van Vleck `Q`, absent: no term), `l: OrbitalRecipe`, `projection`, `l_parity`);
+  dressing, `n_tilde_max_p: Option<u32>` (absent: all `ñ ≤ n_max`), `n_tilde_max_q: Option<u32>` (Van Vleck `Q`, absent: no term), `l: OrbitalRecipe`, flattened `StateSelection`);
   `MoleculeShieldingParams` (`electric_field`, `red_mass`, `rot_const`, `dipole`,
   `long_range: Option<Interactions>`).
 - `ScanProblem` impl: basis `l`, `n_max`, `n_tilde_max_p`, `n_tilde_max_q` (both set `Some`); params `electric_field`, `red_mass`;

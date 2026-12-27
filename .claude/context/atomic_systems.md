@@ -1,4 +1,4 @@
-<!-- synced: a468462 -->
+<!-- synced: fc5340c -->
 # atomic_systems
 
 Physics building blocks for concrete systems: serde/schema *recipes* that push atom, diatom and
@@ -29,8 +29,11 @@ definitions), `cc_calculations` (`potential_scalings.rs` uses the PEC/PES scalin
 - `OrbitalRecipe` (serde enum, `Copy`, `PartialEq`, default `Single(0)`) — `Single(l)`,
   `LMax(l_max)`, `LMaxProjections(l_max)`; `basis()` (`Angular` states, `m = 0` except
   `LMaxProjections`), `magnitudes()`.
-- `OrbitalParity` (serde enum, `PartialEq`) — `All`/`Even`/`Odd`, `allows(l)`; used by problem
-  inputs.
+- `OrbitalParity` (serde enum, `PartialEq`) — `All`/`Even`/`Odd`, `allows(l)`; used by
+  `StateSelection`.
+
+### `src/selection.rs`
+- `StateSelection { projection: Option<HalfI32>, l_parity: OrbitalParity }` (serde, `Parameters`; flattened into the basis recipes of problems), `allows(projection, l)`.
 
 ### `src/particle.rs` — names of single-particle states
 - `ParticleEigenstate { energy, projection, labels }`; `numbered_states(all eigenstates) -> Vec<cc_system::ParticleState>` —
