@@ -34,6 +34,7 @@ use cc_system::{
     Channels,
     GraphBuilder,
     Parameters,
+    ScalarSource,
     System,
     SystemBuilder,
     derived,
@@ -43,8 +44,6 @@ use hilbert_space::factor_space::FactorSpace;
 use serde::Deserialize;
 use unit_systems::quantities::Scalar;
 use unit_systems::quantities::phys_quantities::Mass;
-
-use crate::problems::common::au_node;
 
 /// The basis recipe: the orbital angular momentum of the channel.
 #[derive(Clone, Debug, Deserialize, Parameters, schemars::JsonSchema)]
@@ -153,7 +152,7 @@ impl Problem for SingleChanProblem {
 
             Channels::of_basis(&Arc::new(space).select(|_| true, |x| x[l_factor]), |&l| l)
         });
-        let red_mass = au_node(&mut graph, mass);
+        let red_mass = mass.au_node(&mut graph);
         let masking = graph.derived_no_eq(|_| Matrix::identity(1, 1));
         let curve = derived!(graph, no_eq, |pec, pec_scaling| pec.scaled_interactions(*pec_scaling));
 
@@ -172,11 +171,11 @@ impl Problem for SingleChanProblem {
 mod tests {
     use atomic_systems::interactions::pec::PecScalingType;
     use cc_calculations::modifier::ModifierLookup;
+    use cc_system::au;
     use coupled_chan::Interaction;
     use serde_json::json;
 
     use super::*;
-    use crate::problems::common::au;
 
     fn inputs() -> (SingleChanBasis, SingleChanParams) {
         let basis = json!({ "l": 2 });

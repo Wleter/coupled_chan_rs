@@ -7,8 +7,6 @@
 //! for a homonuclear recipe; blocked by `l`. The channels are named by `l`, `m_l` and the states of
 //! the atoms, `f_a`, `m_f_a`, `f_b`, `m_f_b` ([`CoupledSIDiatom::channel_states`]).
 
-use std::sync::Arc;
-
 use anyhow::{
     Result,
     ensure,
@@ -43,19 +41,13 @@ use cc_calculations::{
     pec_scaling_recipe,
 };
 use cc_system::{
-    Channels,
     GraphBuilder,
+    HamiltonianBuilder,
     Input,
-    Node,
     Parameters,
-    RadialTerm,
     System,
-    SystemBuilder,
     derived,
-};
-use hilbert_space::factor_space::{
-    Basis,
-    FactorSpace,
+    structure_node,
 };
 use serde::Deserialize;
 use spin_algebra::half_integer::HalfU32;
@@ -71,10 +63,7 @@ use unit_systems::quantities::phys_quantities::{
 
 use crate::problems::common::{
     ScanProblem,
-    Structure,
     atom_eigenstates_node,
-    au_node,
-    register_atom,
     scan_calculations,
     spin_spin_term,
 };
@@ -181,20 +170,18 @@ fn total_spins(recipe: &DiatomRecipe) -> Vec<HalfU32> {
 
 /// Registers the hyperfine and Zeeman terms of `atom`, named `{prefix}.hifi`,
 /// `{prefix}.zeeman_e` and `{prefix}.zeeman_n`.
-fn register_diatom_atom(
-    builder: &mut SystemBuilder<DiatomInputs>,
-    nodes: (Node<Structure<CoupledSIDiatom>>, Node<Basis<u32>>),
+fn register_atom(
+    builder: &mut HamiltonianBuilder<DiatomInputs, CoupledSIDiatom>,
     atom: Atom,
     prefix: &str,
-    params: (AtomParamsInputs, Input<Scalar<MagneticField>>),
+    params: AtomParamsInputs,
+    b_field: Input<Scalar<MagneticField>>,
 ) {
-    let operators = (
-        move |d: &CoupledSIDiatom| d.hifi(atom),
-        move |d: &CoupledSIDiatom| d.zeeman_e(atom),
-        move |d: &CoupledSIDiatom| d.zeeman_n(atom),
-    );
+    let AtomParamsInputs { a_hifi, g_e, g_n } = params;
 
-    register_atom(builder, nodes, prefix, params, operators);
+    builder.asymptotic_term(&format!("{prefix}.hifi"), a_hifi, move |d| d.hifi(atom));
+    builder.asymptotic_term(&format!("{prefix}.zeeman_e"), (b_field, g_e), move |d| d.zeeman_e(atom));
+    builder.asymptotic_term(&format!("{prefix}.zeeman_n"), (b_field, g_n), move |d| d.zeeman_n(atom));
 }
 
 impl Problem for DiatomInBFieldProblem {
@@ -238,12 +225,7 @@ impl Problem for DiatomInBFieldProblem {
                 },
         } = inputs;
 
-        let structure: Node<Structure<CoupledSIDiatom>> = derived!(graph, no_eq, |recipe| {
-            let mut space = FactorSpace::new();
-            let diatom = CoupledSIDiatom::push(&mut space, &recipe);
-
-            (Arc::new(space), diatom)
-        });
+        let structure = structure_node(&mut graph, recipe, CoupledSIDiatom::push);
         let basis = derived!(graph, no_eq, |structure, recipe, selection| {
             let (space, diatom) = &*structure;
             let homonuclear = recipe.is_homonuclear();
@@ -256,31 +238,14 @@ impl Problem for DiatomInBFieldProblem {
                 |x| diatom.l(x),
             )
         });
-        let channels = derived!(graph, |basis| Channels::of_basis(&basis, |&l| l));
-        let red_mass = au_node(&mut graph, red_mass);
 
-        // potential curves of every total spin S, with the projectors on S
+        // potential curves of every total spin S
         let total_spins = derived!(graph, |recipe| total_spins(&recipe));
-        let projectors = derived!(graph, no_eq, |structure, basis, total_spins| {
-            let (_, diatom) = &*structure;
-            (total_spins.iter())
-                .map(|&s_tot| Arc::new(diatom.spin_projector(s_tot).assemble(&basis)))
-                .collect::<Vec<_>>()
-        });
         let curves = derived!(graph, no_eq, |total_spins, pecs, scalings| {
             (total_spins.iter())
                 .map(|&s_tot| {
                     (pecs.scaled_curve(s_tot, &scalings))
                         .expect("the curves of all total spins are checked by Problem::validate")
-                })
-                .collect::<Vec<_>>()
-        });
-        let pec_terms = derived!(graph, no_eq, |total_spins, projectors, curves| {
-            (total_spins.iter().zip(projectors.iter()).zip(curves.iter()))
-                .map(|((s_tot, masking), curve)| RadialTerm {
-                    name: s_tot.to_string().into(),
-                    masking: Arc::clone(masking),
-                    curve: curve.clone(),
                 })
                 .collect::<Vec<_>>()
         });
@@ -290,16 +255,16 @@ impl Problem for DiatomInBFieldProblem {
         let states_a = atom_eigenstates_node(&mut graph, recipe_a, atom_a, b_field);
         let states_b = atom_eigenstates_node(&mut graph, recipe_b, atom_b, b_field);
 
-        let mut builder = SystemBuilder::new(graph, inputs, channels, red_mass);
-        register_diatom_atom(&mut builder, (structure, basis), Atom::A, "atom_a", (atom_a, b_field));
-        register_diatom_atom(&mut builder, (structure, basis), Atom::B, "atom_b", (atom_b, b_field));
-        builder.radial_terms(pec_terms);
-        let anisotropic = spin_spin_term(
-            &mut builder,
-            (structure, basis),
-            (spin_spin, spin_orbit),
-            CoupledSIDiatom::second_order_so,
+        let mut builder = HamiltonianBuilder::new(graph, inputs, structure, basis, red_mass);
+        register_atom(&mut builder, Atom::A, "atom_a", atom_a, b_field);
+        register_atom(&mut builder, Atom::B, "atom_b", atom_b, b_field);
+        builder.radial_family(
+            total_spins,
+            |s_tot| s_tot.to_string(),
+            curves,
+            |d, &s_tot| d.spin_projector(s_tot),
         );
+        let anisotropic = spin_spin_term(&mut builder, (spin_spin, spin_orbit), CoupledSIDiatom::second_order_so);
 
         // without anisotropic terms `l` is conserved and `|l 0⟩` stands for all its projections
         let represents_projections = derived!(builder.graph(), |recipe, anisotropic| {
@@ -315,7 +280,7 @@ impl Problem for DiatomInBFieldProblem {
                 Some(diatom.channel_states(&basis, [&states_a, &states_b], recipe.exchange_symmetry(), degeneracy))
             }
         );
-        builder.channel_states(channel_states);
+        builder.system().channel_states(channel_states);
 
         builder.build()
     }
@@ -330,13 +295,13 @@ mod tests {
     use cc_calculations::Entrance;
     use cc_calculations::modifier::ModifierLookup;
     use cc_math_utils::assert_approx_eq;
+    use cc_system::au;
     use coupled_chan::Interaction;
     use serde_json::json;
     use unit_systems::CODATA_2022;
     use unit_systems::quantities::phys_quantities::Energy;
 
     use super::*;
-    use crate::problems::common::au;
 
     /// Identical atoms with `s = 1/2`, `i = 1`, `l ≤ 2` even, total projection 1, both curves.
     fn inputs() -> (DiatomInBFieldBasis, DiatomInBFieldParams) {

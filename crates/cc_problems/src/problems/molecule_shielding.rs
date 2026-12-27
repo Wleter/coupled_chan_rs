@@ -53,14 +53,15 @@ use cc_calculations::{
     ProblemInputs,
 };
 use cc_system::{
-    Channels,
     GraphBuilder,
-    Node,
+    HamiltonianBuilder,
     Parameters,
     RadialTerm,
+    ScalarSource,
     System,
-    SystemBuilder,
+    au,
     derived,
+    structure_node,
 };
 use coupled_chan::DynInteraction;
 use coupled_chan::dispersion::PowerLaw;
@@ -68,7 +69,6 @@ use coupled_chan::multi_channel::Matrix;
 use hilbert_space::factor_operator::FactorOperator;
 use hilbert_space::factor_space::{
     Basis,
-    FactorSpace,
     ProductState,
 };
 use hilbert_space::perturbation::van_vleck_in_eigenbases;
@@ -83,9 +83,6 @@ use unit_systems::quantities::phys_quantities::{
 
 use crate::problems::common::{
     ScanProblem,
-    Structure,
-    au,
-    au_node,
     scan_calculations,
 };
 
@@ -256,26 +253,6 @@ fn larger_n_tilde(dressed: &DressedRotorRotor, labels: ProductState) -> u32 {
     labels[dressed.n_a].n_tilde.max(labels[dressed.n_b].n_tilde)
 }
 
-/// Registers the asymptotic term `name`: the factor `factor` times the angular blocks of
-/// `operator` of the pair in the channel basis.
-fn asymptotic_term(
-    builder: &mut SystemBuilder<MoleculeShieldingInputs>,
-    name: &str,
-    factor: Node<f64>,
-    (structure, basis): (Node<Structure<RotorRotor>>, Node<Basis<u32>>),
-    operator: impl Fn(&RotorRotor) -> FactorOperator + Send + Sync + 'static,
-) {
-    let channels = builder.channels();
-    let blocks = builder.graph().derived_no_eq(move |cx| {
-        let (_, pair) = &*cx.get(structure);
-        let blocks = operator(pair).assemble_blocks(&cx.get(basis));
-
-        cx.get(channels).angular_blocks(blocks)
-    });
-
-    builder.asymptotic_term(name, factor, blocks);
-}
-
 impl Problem for MoleculeShieldingProblem {
     type BasisRecipe = MoleculeShieldingBasis;
     type Params = MoleculeShieldingParams;
@@ -305,21 +282,16 @@ impl Problem for MoleculeShieldingProblem {
                 },
         } = inputs;
 
-        let structure: Node<Structure<RotorRotor>> = derived!(graph, no_eq, |rotor, n_max, l| {
-            let recipe = RotorRotorRecipe {
-                rotor_a: (*rotor).clone(),
-                rotor_b: (*rotor).clone(),
-                n_max: *n_max,
-                l: *l,
-            };
-            let mut space = FactorSpace::new();
-            let pair = RotorRotor::push(&mut space, &recipe);
-
-            (Arc::new(space), pair)
+        let recipe = derived!(graph, |rotor, n_max, l| RotorRotorRecipe {
+            rotor_a: (*rotor).clone(),
+            rotor_b: (*rotor).clone(),
+            n_max: *n_max,
+            l: *l,
         });
+        let structure = structure_node(&mut graph, recipe, RotorRotor::push);
 
-        let rot_energy_factor = au_node(&mut graph, rot_const);
-        let stark_factor = derived!(graph, |electric_field, dipole| au(&electric_field) * au(&dipole));
+        let rot_energy_factor = rot_const.au_node(&mut graph);
+        let stark_factor = (electric_field, dipole).au_node(&mut graph);
         // `ñ ≤ n_max` keeps all dressed states
         let n_tilde_max_p = derived!(graph, |n_max, n_tilde_max_p| n_tilde_max_p.unwrap_or(*n_max));
         let dressed = derived!(graph, no_eq, |structure,
@@ -343,20 +315,13 @@ impl Problem for MoleculeShieldingProblem {
         let excluded_basis = derived!(graph, no_eq, |dressed, selection, n_tilde_max_p, n_tilde_max_q| {
             n_tilde_max_q.map(|_| symmetrised_basis(&dressed, &selection, |x| larger_n_tilde(&dressed, x) > *n_tilde_max_p))
         });
-        let channels = derived!(graph, |basis| Channels::of_basis(&basis, |&l| l));
         let channel_states = derived!(graph, no_eq, |dressed, basis| Some(dressed.channel_states(&basis)));
-        let red_mass = au_node(&mut graph, red_mass);
 
-        let dipole_dipole_angular = derived!(graph, no_eq, |structure| structure.1.dipole_dipole());
-        let dipole_dipole_masking = derived!(graph, no_eq, |dipole_dipole_angular, basis| {
-            dipole_dipole_angular.assemble(&basis)
-        });
         // `V_PQ = μ² r⁻³ A_PQ` gives the correction `μ⁴ r⁻⁶ M` with `M` from the angular part `A`
         let van_vleck_terms = derived!(graph, no_eq, |structure,
                                                       dressed,
                                                       basis,
                                                       excluded_basis,
-                                                      dipole_dipole_angular,
                                                       rot_energy_factor,
                                                       stark_factor,
                                                       dipole| {
@@ -368,7 +333,7 @@ impl Problem for MoleculeShieldingProblem {
             // energies are needed, not the (large, diagonal) matrices
             let energies_p = pair_energies(pair, &dressed, &basis, *rot_energy_factor, *stark_factor);
             let energies_q = pair_energies(pair, &dressed, excluded_basis, *rot_energy_factor, *stark_factor);
-            let v_pq = dipole_dipole_angular.assemble_between(&basis, excluded_basis);
+            let v_pq = pair.dipole_dipole().assemble_between(&basis, excluded_basis);
 
             vec![RadialTerm {
                 name: "van_vleck".into(),
@@ -379,7 +344,20 @@ impl Problem for MoleculeShieldingProblem {
         let dipole_dipole = derived!(graph, no_eq, |dipole| {
             DynInteraction::new(PowerLaw::new(au(&dipole).powi(2), -3))
         });
-        let long_range_terms = derived!(graph, no_eq, |channels, long_range| {
+
+        // the basis is one of dressed states, in which the operators of `structure` are assembled
+        let mut builder = HamiltonianBuilder::new(graph, inputs, structure, basis, red_mass);
+        builder.asymptotic_term("rotor_energy", rot_energy_factor, |pair| {
+            pair.rotor_a.rot.rot_energy() + pair.rotor_b.rot.rot_energy()
+        });
+        builder.asymptotic_term("stark", stark_factor, |pair| {
+            pair.rotor_a.rot.stark_effect() + pair.rotor_b.rot.stark_effect()
+        });
+        builder.radial_term("dipole_dipole", dipole_dipole, RotorRotor::dipole_dipole);
+
+        let system = builder.system();
+        let channels = system.channels();
+        let long_range_terms = derived!(system.graph(), no_eq, |channels, long_range| {
             (long_range.iter())
                 .map(|curve| RadialTerm {
                     name: "long_range".into(),
@@ -388,20 +366,9 @@ impl Problem for MoleculeShieldingProblem {
                 })
                 .collect::<Vec<_>>()
         });
-
-        let mut builder = SystemBuilder::new(graph, inputs, channels, red_mass);
-        let nodes = (structure, basis);
-        asymptotic_term(&mut builder, "rotor_energy", rot_energy_factor, nodes, |pair| {
-            pair.rotor_a.rot.rot_energy() + pair.rotor_b.rot.rot_energy()
-        });
-        asymptotic_term(&mut builder, "stark", stark_factor, nodes, |pair| {
-            pair.rotor_a.rot.stark_effect() + pair.rotor_b.rot.stark_effect()
-        });
-
-        builder.radial_term("dipole_dipole", dipole_dipole_masking, dipole_dipole);
-        builder.radial_terms(van_vleck_terms);
-        builder.radial_terms(long_range_terms);
-        builder.channel_states(channel_states);
+        system.radial_terms(van_vleck_terms);
+        system.radial_terms(long_range_terms);
+        system.channel_states(channel_states);
 
         builder.build()
     }
@@ -423,6 +390,7 @@ mod tests {
     };
     use cc_math_utils::assert_approx_eq;
     use coupled_chan::asymptotic::AsymptoticChannels;
+    use hilbert_space::factor_space::FactorSpace;
     use hilbert_space::faer::Side;
     use serde_json::json;
 

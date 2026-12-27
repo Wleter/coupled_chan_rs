@@ -46,6 +46,15 @@ pub fn structure_node<R: Send + Sync + 'static, S: Send + Sync + 'static>(
     })
 }
 
+/// Returns the value of `scalar` in atomic units.
+///
+/// # Panics
+///
+/// Panics if the unit of the scalar is not known.
+pub fn au<Q: PhysQuantity>(scalar: &Scalar<Q>) -> f64 {
+    atomic_units::units_converter().scalar_value(scalar)
+}
+
 /// A number computed on a graph, in atomic units.
 ///
 /// Implemented for nodes and inputs of numbers already in atomic units, for inputs with units
@@ -72,7 +81,7 @@ impl<Q: PhysQuantity + Send + Sync> ScalarSource for Input<Scalar<Q>> {
     fn au_node(self, graph: &mut GraphBuilder) -> Node<f64> {
         let scalar = self;
 
-        derived!(graph, |scalar| atomic_units::units_converter().scalar_value(&scalar))
+        derived!(graph, |scalar| au(&scalar))
     }
 }
 

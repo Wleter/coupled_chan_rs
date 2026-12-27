@@ -1,8 +1,7 @@
 //! Parts shared by the graph problems: the calculations of a problem scanned over its inputs, and
-//! helpers that register Hamiltonian terms of factor operators.
+//! helpers for the terms and states of atoms.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use atomic_systems::atom::{
     AtomEigenstate,
@@ -36,26 +35,17 @@ use cc_calculations::{
     hamiltonian_terms_mods,
     scattering_mods,
 };
-pub use cc_system::Structure;
 use cc_system::{
     GraphBuilder,
+    HamiltonianBuilder,
     Input,
     Node,
-    RadialTerm,
-    SystemBuilder,
+    au,
     derived,
 };
 use hilbert_space::factor_operator::FactorOperator;
-use hilbert_space::factor_space::Basis;
-use unit_systems::atomic_units;
-use unit_systems::quantities::phys_quantities::{
-    MagneticDipole,
-    MagneticField,
-};
-use unit_systems::quantities::{
-    PhysQuantity,
-    Scalar,
-};
+use unit_systems::quantities::Scalar;
+use unit_systems::quantities::phys_quantities::MagneticField;
 
 /// A problem scanned over its inputs, by the modifiers of its inputs.
 pub trait ScanProblem: Problem {
@@ -133,73 +123,23 @@ pub fn scan_calculations<P: ScanProblem>() -> Calculations<P> {
     ])
 }
 
-/// Returns the value of `scalar` in atomic units.
-pub fn au<Q: PhysQuantity>(scalar: &Scalar<Q>) -> f64 {
-    atomic_units::units_converter().scalar_value(scalar)
-}
-
-/// Returns the node of the value of the input `scalar` in atomic units.
-pub fn au_node<Q: PhysQuantity + Send + Sync + 'static>(graph: &mut GraphBuilder, scalar: Input<Scalar<Q>>) -> Node<f64> {
-    derived!(graph, |scalar| au(&scalar))
-}
-
-/// Returns the node of the Zeeman factor `B g` in atomic units.
-pub fn zeeman_node(
-    graph: &mut GraphBuilder,
-    b_field: Input<Scalar<MagneticField>>,
-    g: Input<Scalar<MagneticDipole>>,
-) -> Node<f64> {
-    derived!(graph, |b_field, g| au(&b_field) * au(&g))
-}
-
-/// Registers the asymptotic term `name`: the factor `factor` times the angular blocks of
-/// `operator` of the structure in `basis`.
-pub fn operator_term<I, S: Send + Sync + 'static>(
-    builder: &mut SystemBuilder<I>,
-    name: &str,
-    factor: Node<f64>,
-    (structure, basis): (Node<Structure<S>>, Node<Basis<u32>>),
-    operator: impl Fn(&S) -> FactorOperator + Send + Sync + 'static,
-) {
-    let channels = builder.channels();
-    let blocks = builder.graph().derived_no_eq(move |cx| {
-        let (_, handles) = &*cx.get(structure);
-        let blocks = operator(handles).assemble_blocks(&cx.get(basis));
-
-        cx.get(channels).angular_blocks(blocks)
-    });
-
-    builder.asymptotic_term(name, factor, blocks);
-}
-
 /// Registers the radial term `spin_rot_coupling`, the operator `operator` (`second_order_so` of the
 /// structure) times [`spin_spin_curve`] of the inputs `spin_spin` and `spin_orbit`.
 ///
 /// Returns the node of whether the system has the term, i.e. at least one of its two parts.
 pub fn spin_spin_term<I, S: Send + Sync + 'static>(
-    builder: &mut SystemBuilder<I>,
-    (structure, basis): (Node<Structure<S>>, Node<Basis<u32>>),
+    builder: &mut HamiltonianBuilder<I, S>,
     (spin_spin, spin_orbit): (Input<bool>, Input<Option<Interactions>>),
     operator: impl Fn(&S) -> FactorOperator + Send + Sync + 'static,
 ) -> Node<bool> {
     let graph = builder.graph();
     let included = derived!(graph, |spin_spin, spin_orbit| *spin_spin || spin_orbit.is_some());
-    let masking = derived!(graph, no_eq, |structure, basis, included| {
-        let (_, handles) = &*structure;
-        included.then(|| Arc::new(operator(handles).assemble(&basis)))
+    // a family of one term or none
+    let terms = derived!(graph, |included| vec![(); usize::from(*included)]);
+    let curves = derived!(graph, no_eq, |spin_spin, spin_orbit| {
+        Vec::from_iter(spin_spin_curve(*spin_spin, Option::as_ref(&spin_orbit)))
     });
-    let term = derived!(graph, no_eq, |masking, spin_spin, spin_orbit| {
-        let curve = spin_spin_curve(*spin_spin, Option::as_ref(&spin_orbit));
-
-        (masking.iter().zip(curve))
-            .map(|(masking, curve)| RadialTerm {
-                name: "spin_rot_coupling".into(),
-                masking: Arc::clone(masking),
-                curve,
-            })
-            .collect::<Vec<_>>()
-    });
-    builder.radial_terms(term);
+    builder.radial_family(terms, |()| "spin_rot_coupling".into(), curves, move |s, ()| operator(s));
 
     included
 }
@@ -223,29 +163,4 @@ pub fn atom_eigenstates_node(
 
         atom_eigenstates(&recipe, factors)
     })
-}
-
-/// Registers the hyperfine and Zeeman terms of an atom with parameters `params`, named
-/// `{prefix}.hifi`, `{prefix}.zeeman_e` and `{prefix}.zeeman_n`, from the operators
-/// `(hifi, zeeman_e, zeeman_n)` of the atom.
-pub fn register_atom<I, S: Send + Sync + 'static>(
-    builder: &mut SystemBuilder<I>,
-    nodes: (Node<Structure<S>>, Node<Basis<u32>>),
-    prefix: &str,
-    (params, b_field): (AtomParamsInputs, Input<Scalar<MagneticField>>),
-    (hifi, zeeman_e, zeeman_n): (
-        impl Fn(&S) -> FactorOperator + Send + Sync + 'static,
-        impl Fn(&S) -> FactorOperator + Send + Sync + 'static,
-        impl Fn(&S) -> FactorOperator + Send + Sync + 'static,
-    ),
-) {
-    let graph = builder.graph();
-    let AtomParamsInputs { a_hifi, g_e, g_n } = params;
-    let hifi_factor = au_node(graph, a_hifi);
-    let zeeman_e_factor = zeeman_node(graph, b_field, g_e);
-    let zeeman_n_factor = zeeman_node(graph, b_field, g_n);
-
-    operator_term(builder, &format!("{prefix}.hifi"), hifi_factor, nodes, hifi);
-    operator_term(builder, &format!("{prefix}.zeeman_e"), zeeman_e_factor, nodes, zeeman_e);
-    operator_term(builder, &format!("{prefix}.zeeman_n"), zeeman_n_factor, nodes, zeeman_n);
 }

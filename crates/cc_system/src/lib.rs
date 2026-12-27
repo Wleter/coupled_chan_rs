@@ -39,6 +39,7 @@ pub use hamiltonian::{
     HamiltonianBuilder,
     ScalarSource,
     Structure,
+    au,
     structure_node,
 };
 pub use incremental_graph::{

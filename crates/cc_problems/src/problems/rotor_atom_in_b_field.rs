@@ -323,12 +323,7 @@ impl Problem for RotorAtomInBFieldProblem {
             curves,
             |ra, &(s_tot, lambda)| ra.pes_legendre_component(lambda, s_tot),
         );
-        spin_spin_term(
-            b.system(),
-            (structure, basis),
-            (spin_spin, spin_orbit),
-            RotorAtom::second_order_so,
-        );
+        spin_spin_term(&mut b, (spin_spin, spin_orbit), RotorAtom::second_order_so);
 
         b.build()
     }
