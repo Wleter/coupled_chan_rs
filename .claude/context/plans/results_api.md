@@ -86,7 +86,7 @@ Each is useful without the next ones.
 
 | # | Content | Size | Status |
 |---|---------|------|--------|
-| 1 | `read`, `Dataset`, stacked arrays, integers (A1, A6) | S | open |
+| 1 | `read`, `Dataset`, stacked arrays, integers (A1, A6) | S | done |
 | 2 | Units and names from the input, `plot` (A2–A4); port `li2.py` as the test of the API | M | open |
 | 3 | Scattering quantities (A5) | S | open |
 | 4 | `ColumnValue`, metadata, generic decoder (B7, B8 without the derive); port the existing files | M | open |
