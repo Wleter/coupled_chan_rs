@@ -38,7 +38,7 @@ def scattering_lengths(name: str) -> tuple[NDArray[np.float64], NDArray[np.compl
     """Returns the magnetic fields in gauss and the scattering lengths in bohr of a dataset."""
     data = read(CFG.DATA_PATH / name).skip_failed()
 
-    return data["magnetic_field"] * Gauss, np.array([s.scattering_length() for s in data["s_matrix"]])
+    return data["magnetic_field"] * Gauss, data["scattering_length"]
 
 
 def with_poles(

@@ -37,7 +37,7 @@ def dataset(rows):
     data = pd.DataFrame(rows, columns=["magnetic_field", PROJECTION, "s_matrix"])
     error = ["failed" if s is None else None for s in data["s_matrix"]]
 
-    return data.assign(total_energy=1.0, reduced_mass=MASS, flux_defect=0.0, error=error)
+    return data.assign(total_energy=1.0, reduced_mass=MASS, flux_defect=0.0, scattering_length=0j, error=error)
 
 
 def test_hard_sphere():

@@ -28,7 +28,6 @@
 
 # %%
 from cc_analysis.dataset import read
-from cc_analysis.rates import cross_sections
 from cc_analysis.utility import Config, plot
 from matplotlib.ticker import FixedLocator, NullFormatter, ScalarFormatter
 from units.atomic_units import Kelvin, cm3_per_s, kV_per_cm
@@ -110,17 +109,14 @@ RATES = [
     ("rate_loss", "total loss", BLACK),
 ]
 
-rates = cross_sections(read(CFG.DATA_PATH / "reactive_scattering").data, g=2)  # identical molecules in one state
-rates["rate_loss"] = rates["rate_inelastic"] + rates["rate_reactive"]
-
-field = rates["electric_field"] * kV_per_cm
+rates = read(CFG.DATA_PATH / "reactive_scattering").cross_sections(g=2)  # identical molecules in one state
+rates.data["rate_loss"] = rates["rate_inelastic"] + rates["rate_reactive"]
 
 fig, ax = plot(figsize=(8, 5), layout="constrained")
 
 for name, label, color in RATES:
-    ax.plot(field, rates[name] * cm3_per_s, color=color, label=label)
+    rates.plot(name, x="electric_field", unit=cm3_per_s, ax=ax, color=color, label=label)
 
-ax.set_xlabel("Electric field [kV/cm]")
 ax.set_ylabel("Rate constant [cm$^3$/s]")
 ax.set_yscale("log")
 ax.set_xlim(20, 28)

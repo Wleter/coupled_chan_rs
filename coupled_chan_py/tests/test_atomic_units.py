@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 import pytest
-from units.atomic_units import INPUT_UNITS, GHz
+from units.atomic_units import INPUT_UNITS, GHz, Hartree, bohr
 
 
 @pytest.mark.parametrize("values", [np.array([[1.0, 2.0], [3.0, 4.0]]), pd.Series([1.0, 2.0])])
@@ -22,3 +22,8 @@ def test_arrays_are_converted_to_floats(values):
 )
 def test_input_units(name, in_atomic_units):
     assert 1 / INPUT_UNITS[name] == pytest.approx(in_atomic_units, rel=1e-8)
+
+
+def test_atomic_units():
+    assert 0.1 * Hartree == pytest.approx(0.1, rel=1e-15)
+    assert 0.1 * bohr == pytest.approx(0.1, rel=1e-15)

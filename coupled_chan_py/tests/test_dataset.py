@@ -6,7 +6,8 @@ import pyarrow as pa
 import pytest
 
 from cc_analysis.dataset import read
-from units.atomic_units import Gauss, GHz, Kelvin, Tesla, kV_per_cm
+from cc_analysis.rates import cross_sections
+from units.atomic_units import Gauss, GHz, Kelvin, Tesla, bohr, cm3_per_s, kV_per_cm
 
 CHANNEL = pa.struct(
     [("index", pa.uint32()), ("state", pa.uint32()), ("l", pa.uint32()), ("threshold", pa.float64()), ("momentum", pa.float64())]
@@ -536,3 +537,52 @@ def test_wrong_plot(tmp_path):
         dataset.plot("error")
     with pytest.raises(ValueError, match=r"cannot plot magnetic_field \[2\] against energies"):
         dataset.plot("magnetic_field", x="energies")
+
+
+def scattering(directory):
+    """Points at 1, 2, 3 G with S = i, a failed calculation and S = -1, an infinite scattering length."""
+    points = [point(1 / Gauss, [[1j]]), point(2 / Gauss, error="failed"), point(3 / Gauss, [[-1]])]
+    write(directory, "1", points)
+
+    return read(directory)
+
+
+def test_scattering_length(tmp_path):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        dataset = scattering(tmp_path)
+    a = dataset["scattering_length"]
+    assert dataset.units["scattering_length"] == bohr
+
+    # (1 - i) / (1 + i) = -i, and k = 0.1
+    assert a.dtype == complex
+    assert a[0] == pytest.approx(-10, rel=1e-14)
+    assert np.isnan(a[1]) and not np.isfinite(a[2])
+
+    dataset = dataset.skip_failed()
+    for part, label, sign in [("real", "Re scattering length", -1), ("imag", "Im scattering length", 0), ("abs", None, 1)]:
+        ax = dataset.plot("scattering_length", part=part)
+        assert ax.get_ylabel() == f"{label or '|scattering length|'} [bohr]"
+        assert ax.get_lines()[0].get_ydata()[0] == pytest.approx(10 * sign, abs=1e-12)
+    with pytest.raises(ValueError, match="unknown part"):
+        dataset.plot("scattering_length", part="phase")
+    with pytest.raises(ValueError, match="not a column of real numbers"):
+        dataset.plot("flux_defect", x="scattering_length")
+
+
+def test_cross_sections(tmp_path):
+    dataset = scattering(tmp_path)
+    rates = dataset.cross_sections(g=2)
+    assert rates.results[: len(dataset.results)] == dataset.results
+
+    table = cross_sections(dataset.data, g=2)
+    np.testing.assert_array_equal(rates["rate_elastic"], table["rate_elastic"])
+    # g π k / μ |1 - S|² / k², failed at the second point
+    np.testing.assert_allclose(rates["rate_elastic"], 2 * np.pi / (0.1 * 2) * np.array([2, np.nan, 4]), rtol=1e-14)
+    ax = rates.plot("rate_elastic", unit=cm3_per_s)
+    np.testing.assert_allclose(ax.get_lines()[0].get_ydata(), table["rate_elastic"].to_numpy() * cm3_per_s, rtol=1e-14)
+
+    (tmp_path / "bound").mkdir()
+    write(tmp_path / "bound", "1", [state(1.0)], schema=BOUND_SCHEMA)
+    with pytest.raises(ValueError, match="not a scattering dataset"):
+        read(tmp_path / "bound").cross_sections()

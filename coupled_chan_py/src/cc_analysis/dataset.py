@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 import pyarrow as pa
-from units.atomic_units import INPUT_UNITS, Unit
+from units.atomic_units import INPUT_UNITS, Unit, bohr
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -32,7 +32,7 @@ _END_MARK = b"\xff\xff\xff\xff\x00\x00\x00\x00"
 _IGNORED_INPUTS = ("worker", "workers", *(f"calculation_parameters.{x}" for x in ("save_filepath", "grid", "parallelism")))
 
 #: Columns of a scattering dataset in `Dataset.data` that are not parameters.
-SCATTERING_RESULTS = ["total_energy", "reduced_mass", "flux_defect", "s_matrix", "error"]
+SCATTERING_RESULTS = ["total_energy", "reduced_mass", "flux_defect", "s_matrix", "scattering_length", "error"]
 
 #: Columns of a scattering dataset that describe the S matrix and its channels.
 _S_MATRIX_COLUMNS = ("channels", "channel_fields", "entrance_channel", "exchange_factor", "s_matrix", "s_0_matrix")
@@ -42,6 +42,9 @@ _SEARCHED_RESULTS = {"parameter": "{}", "parameter_res": "{}_res"}
 
 #: Other results in the unit of the searched parameter.
 _SEARCHED_UNIT_RESULTS = ("width",)
+
+#: Parts of complex numbers in plots: function and label.
+_COMPLEX_PARTS = {"real": (np.real, "Re {}"), "imag": (np.imag, "Im {}"), "abs": (np.abs, "|{}|")}
 
 #: Colors of up to 8 groups in plots, in this order, and the first and last shade for more of them.
 _GROUP_COLORS = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
@@ -215,7 +218,8 @@ class Dataset:
     results: list[str]
     #: Problem input of the newest file. Inputs that differ between the files are in `data`.
     input: dict[str, Any]
-    #: Units in the input of the parameters and of the results that are values of a parameter.
+    #: Units in plots: those in the input for the parameters and the results that are values of a
+    #: parameter, and bohr for `scattering_length`.
     units: dict[str, Unit]
 
     def __getitem__(self, name: str) -> np.ndarray:
@@ -264,6 +268,21 @@ class Dataset:
             point = ", ".join(f"{name} = {self._text(name, row[name])}" for name in self.parameters)
             print(f"{point}: {row['error']}" if point else row["error"])
 
+    def cross_sections(self, g: float | None = None, m_degeneracy: bool | None = None) -> Dataset:
+        """Returns the scattering dataset with the columns `sigma_<process>`, `rate_<process>` and those of
+        the entrance channel from `rates.cross_sections`, which describes them and the arguments.
+
+        To sum them over a parameter with `rates.sum_over`, use the table of `rates.cross_sections`.
+        """
+        # imported here because `rates` depends on this module
+        from cc_analysis import rates
+
+        if "s_matrix" not in self.results:
+            raise ValueError("not a scattering dataset")
+        calculated = rates.cross_sections(self.data, g, m_degeneracy).drop(columns=self.parameters)
+
+        return replace(self, data=self.data.join(calculated), results=[*self.results, *calculated])
+
     def plot(
         self,
         y: str,
@@ -271,6 +290,7 @@ class Dataset:
         by: str | None = None,
         unit: Unit | None = None,
         x_unit: Unit | None = None,
+        part: str = "real",
         ax: Axes | None = None,
         **kwargs: Any,
     ) -> Axes:
@@ -286,10 +306,13 @@ class Dataset:
         there is more than one. Values are converted to `unit` and `x_unit`, by default to the units in
         `units`; without them, numbers stay in atomic units, `a.u.` in the labels.
 
+        Of complex numbers, e.g. `scattering_length`, the `part` is plotted: `"real"`, `"imag"` or
+        `"abs"`.
+
         The lines are added to `ax`, or to a new figure. `kwargs` are passed to `Axes.plot`.
 
         Raises `ValueError` if `x` is not clear, a unit is of another quantity than the column or a column
-        cannot be plotted: it is not of numbers or has more than one list dimension.
+        cannot be plotted: it is not of numbers, `x` is complex or `y` has more than one list dimension.
         """
         # imported here because it changes the default font size, which reading should not do
         from cc_analysis.utility import plot
@@ -298,7 +321,7 @@ class Dataset:
 
         x = self._scanned(by) if x is None else x
         x_values, x_label = self._plotted(x, x_unit)
-        y_values, y_label = self._plotted(y, unit)
+        y_values, y_label = self._plotted(y, unit, part)
         if x_values.ndim > 1 or y_values.ndim > 2:
             raise ValueError(f"cannot plot {y} {[*y_values.shape]} against {x} {[*x_values.shape]}")
 
@@ -331,9 +354,16 @@ class Dataset:
 
         return names[0]
 
-    def _plotted(self, name: str, unit: Unit | None = None) -> tuple[np.ndarray, str]:
-        """Returns the values of the column `name` in `unit`, or its unit in `units`, and their label."""
+    def _plotted(self, name: str, unit: Unit | None = None, part: str | None = None) -> tuple[np.ndarray, str]:
+        """Returns the values of the column `name` in `unit`, or its unit in `units`, and their label.
+        Complex numbers are allowed only with the `part` to return."""
         values = self[name]
+        label = name.replace("_", " ")
+        if values.dtype.kind == "c" and part is not None:
+            if part not in _COMPLEX_PARTS:
+                raise ValueError(f"unknown part {part} of complex numbers, expected one of {[*_COMPLEX_PARTS]}")
+            function, text = _COMPLEX_PARTS[part]
+            values, label = function(values), text.format(label)
         if values.dtype.kind not in "iuf":
             raise ValueError(f"cannot plot {name}, it is not a column of real numbers: {_description(self.data[name])}")
 
@@ -342,7 +372,6 @@ class Dataset:
             raise ValueError(f"{name} cannot be in {unit.symbol}, it is in {known.symbol} in the input")
         unit = known if unit is None else unit
 
-        label = name.replace("_", " ")
         label = label[0].upper() + label[1:]
         if unit is not None:
             return values * unit, f"{label} [{unit.symbol}]"
@@ -447,7 +476,8 @@ def read(path: str | Path) -> Dataset:
     - `wave_function` to `[distance, channel]`, also for a single channel;
     - `matrices` of the Hamiltonian terms to `[term, i, j]`;
     - `s_value` to a complex number;
-    - the S matrix with its channels to an `SMatrix` in the column `s_matrix`.
+    - the S matrix with its channels to an `SMatrix` in the column `s_matrix`; its scattering length
+      in the entrance channel is added as `scattering_length`.
 
     Rows are sorted by the parameters, results of one point are in the order of their calculation.
     Of points calculated several times, all rows of one file are kept: the newest one without errors,
@@ -625,13 +655,13 @@ def _join(
         parameters=parameters,
         results=[names.get(x, x) for x in results],
         input=parts[-1].input,
-        units=_units(parts, names, searched),
+        units=_units(parts, names, searched) | ({"scattering_length": bohr} if "scattering_length" in results else {}),
     )
 
 
 def _scalar_types(schema: pa.Schema, results: list[str]) -> dict[str, str]:
     """Returns the types of the columns of numbers in `results`, which can have missing values."""
-    types = {name: schema.field(name).type for name in results}
+    types = {name: schema.field(name).type for name in results if name in schema.names}
     integers = {name: "Int64" for name, x in types.items() if pa.types.is_integer(x)}
 
     return integers | {name: "float64" for name, x in types.items() if pa.types.is_floating(x)}
@@ -673,7 +703,11 @@ def _scattering_row(batch: pa.RecordBatch) -> dict[str, Any]:
         for name in batch.schema.names
         if name not in _S_MATRIX_COLUMNS
     }
-    row["s_matrix"] = _s_matrix(batch) if row["error"] is None else None
+    row |= {"s_matrix": None, "scattering_length": complex(math.nan, math.nan)}
+    if row["error"] is None:
+        row["s_matrix"] = _s_matrix(batch)
+        with np.errstate(divide="ignore", invalid="ignore"):  # infinite for S = -1
+            row["scattering_length"] = row["s_matrix"].scattering_length()
 
     return row
 

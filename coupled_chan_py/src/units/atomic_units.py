@@ -46,7 +46,8 @@ class Unit:
 
 
 
-Hartree = Unit(Energy, 4.359_744_722_206_0e-18, "Hartree")
+# Hartree and bohr are from the table, so that they convert atomic units to exactly the same numbers
+Hartree = Unit(Energy, ATOMIC_UNITS_TABLE.as_si(Energy.dimension()), "Hartree")
 Kelvin = Unit(Energy, CODATA_2022.boltzmann_constant, "K")
 cm_inv = Unit(Energy, 100.0 * tau * CODATA_2022.reduced_planck * CODATA_2022.speed_of_light, "cm⁻¹")
 eV = Unit(Energy, 1.602_176_634e-19, "eV")
@@ -63,7 +64,7 @@ m = Unit(Length, 1, "m")
 cm = Unit(Length, 1e-2, "cm")
 nm = Unit(Length, 1e-9, "nm")
 pm = Unit(Length, 1e-12, "pm")
-bohr = Unit(Length, 5.291_772_105_44e-11, "bohr")
+bohr = Unit(Length, ATOMIC_UNITS_TABLE.length_m, "bohr")
 Angstrom = Unit(Length, 1e-10, "Å")
 
 s = Unit(Time, 1, "s")
