@@ -37,6 +37,5 @@ its own.
 |----|---------|-------------|------|
 | R1 | `cc_analysis.dataset` reshapes columns by hard-coded names (`wave_function`, `matrices`, `s_value`), so a new calculation needs changes in Python | Shape and complex type in the Arrow field metadata, decoded generically | M |
 | R2 | Everything is in atomic units, converted by hand (`* Gauss`, `* GHz`) | Dimension of each column in the metadata; `read(path, units={"magnetic_field": "Gauss"})` | M |
-| R3 | Column `parameter` can be a field or an energy | Save the name of the searched parameter | S |
 | R5 | Channels are numbered, not named: the CaF example switches `entrance` at a crossing by counting grid points | RM-6 | L |
 | R6 | Results cannot be read back in Rust | A reader in `cc_dataset`, also useful for RM-8 | M |

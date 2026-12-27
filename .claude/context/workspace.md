@@ -44,7 +44,7 @@ where a helper lives and what its visibility is.
 | benches | benches | `diol` benchmarks of operator creation (`hilbert_space`, `spin_algebra`) and the propagators (`cc_propagator`). |
 
 `coupled_chan_py/` is a Python package for analysing results (numpy/pandas/pyarrow; `cc_analysis.dataset` reads
-the datasets: `read(path) -> Dataset`, with `dataset[name]` as a stacked array, `data` (DataFrame), `parameters`, `results`, `input`, `skip_failed()`, `print_errors()`; `cc_analysis.rates`:
+the datasets: `read(path) -> Dataset`, with `dataset[name]` as a stacked array, `data` (DataFrame), `parameters`, `results`, `input`, `units` (from the input), `skip_failed()`, `print_errors()`, `plot(y, x, by, unit)`; `cc_analysis.rates`:
 cross sections (weights and `g` from the channel names, `m_degeneracy` and `g` override them, without names `g` is required), rate constants, sums over `M`, thermal averages; tests in `coupled_chan_py/tests`, run there with
 `../.venv/bin/python -m pytest`); not part of the
 Cargo workspace.

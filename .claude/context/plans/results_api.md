@@ -41,12 +41,13 @@ code around it is:
    - its representation lists the columns with shapes and units, to see what is in a new file.
 2. **Units from the input** (W3). The header has the input, where grid limits are written as `[1200.0, "Gauss"]`. So the
    unit of a grid parameter is known without changes in Rust: plots use it for the axis by default. `unit=`
-   for the others. Only plots convert: `ds[…]` and `data` are always in atomic units. Needs a table from the names in the inputs to `units.atomic_units`, where some
+   for the others. Only plots and the points of `print_errors` convert: `ds[…]` and `data` are always in atomic units. Needs a table from the names in the inputs to `units.atomic_units`, where some
    differ (`kV/cm` is `kV_per_cm`, `D` is `Debye`).
-3. **`parameter` gets its real name** (W4) from the keys of `dependant` in the input, e.g. `energy`, with its unit.
+3. **`parameter` gets its real name** (W4; `parameter_res` too, e.g. `magnetic_field_res`) from the keys of `dependant` in the input, e.g. `energy`, with its unit.
 4. **`ds.plot(y, x=None, by=None, unit=None, ax=None, **kwargs)`** — a line per list element; `x` is the only scanned
    parameter by default, an error lists the candidates if there are several; labels with units; failed points are gaps.
    Returns `Axes`, so a figure for a paper starts from it. No other plot types.
+   Not covered: wave functions (`[row, distance, channel]`), complex columns.
 5. **Scattering quantities as columns** (W5): `ds["scattering_length"]`, later `sigma_*` and `rate_*` from
    `rates.cross_sections`. `SMatrix` stays for the rest.
 6. **Nullable integers** (W8): `Int64` for integer columns.
@@ -87,7 +88,7 @@ Each is useful without the next ones.
 | # | Content | Size | Status |
 |---|---------|------|--------|
 | 1 | `read`, `Dataset`, stacked arrays, integers (A1, A6) | S | done |
-| 2 | Units and names from the input, `plot` (A2–A4); port `li2.py` as the test of the API | M | open |
+| 2 | Units and names from the input, `plot` (A2–A4); port `li2.py` as the test of the API | M | done |
 | 3 | Scattering quantities (A5) | S | open |
 | 4 | `ColumnValue`, metadata, generic decoder (B7, B8 without the derive); port the existing files | M | open |
 | 5 | `derive(Record)`, port the records; quantities of grid parameters (B9) | M | open |
