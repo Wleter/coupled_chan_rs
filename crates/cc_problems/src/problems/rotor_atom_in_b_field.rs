@@ -20,11 +20,11 @@ use atomic_systems::interactions::pes::{
     PesPolarizationScalings,
     PesPolarizations,
 };
-use atomic_systems::orbital::OrbitalParity;
 use atomic_systems::rotor_atom::{
     RotorAtom,
     RotorAtomRecipe,
 };
+use atomic_systems::selection::StateSelection;
 use atomic_systems::tram::TotalRotationRecipe;
 use cc_calculations::{
     Calculations,
@@ -47,10 +47,7 @@ use serde::{
     Deserialize,
     Serialize,
 };
-use spin_algebra::half_integer::{
-    HalfI32,
-    HalfU32,
-};
+use spin_algebra::half_integer::HalfU32;
 use spin_algebra::{
     SpinMagLike,
     get_spin_pair_magnitudes,
@@ -75,13 +72,8 @@ use crate::problems::common::{
 pub struct RotorAtomInBFieldBasis {
     #[serde(flatten)]
     pub recipe: RotorAtomRecipe,
-    /// total projection of the selected states, all if absent
-    #[serde(default)]
-    #[schemars(with = "Option<atomic_systems::HalfI32Scheme>")]
-    pub projection: Option<HalfI32>,
-    /// parity of `l` of the selected states
-    #[serde(default)]
-    pub l_parity: OrbitalParity,
+    #[serde(flatten)]
+    pub selection: StateSelection,
 }
 
 /// The hyperfine and Zeeman parameters of the rotor spins.
@@ -263,12 +255,7 @@ impl Problem for RotorAtomInBFieldProblem {
 
     fn build(mut graph: GraphBuilder, inputs: RotorAtomInputs) -> System<RotorAtomInputs> {
         let Inputs {
-            basis:
-                RotorAtomInBFieldBasisInputs {
-                    recipe,
-                    projection,
-                    l_parity,
-                },
+            basis: RotorAtomInBFieldBasisInputs { recipe, selection },
             params:
                 RotorAtomInBFieldParamsInputs {
                     b_field,
@@ -284,11 +271,11 @@ impl Problem for RotorAtomInBFieldProblem {
         } = inputs;
 
         let structure = structure_node(&mut graph, recipe, RotorAtom::push);
-        let basis = derived!(graph, no_eq, |structure, projection, l_parity| {
+        let basis = derived!(graph, no_eq, |structure, selection| {
             let (space, rotor_atom) = &*structure;
 
             space.select(
-                |x| projection.is_none_or(|m| rotor_atom.projection(x) == m) && l_parity.allows(rotor_atom.l(x)),
+                |x| selection.allows(rotor_atom.projection(x), rotor_atom.l(x)),
                 |x| rotor_atom.l(x),
             )
         });

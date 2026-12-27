@@ -33,10 +33,7 @@
 use std::sync::Arc;
 
 use atomic_systems::interactions::Interactions;
-use atomic_systems::orbital::{
-    OrbitalParity,
-    OrbitalRecipe,
-};
+use atomic_systems::orbital::OrbitalRecipe;
 use atomic_systems::rotor::{
     RotorRecipe,
     RotorRotation,
@@ -46,6 +43,7 @@ use atomic_systems::rotor_rotor::{
     RotorRotor,
     RotorRotorRecipe,
 };
+use atomic_systems::selection::StateSelection;
 use cc_calculations::{
     Calculations,
     Inputs,
@@ -75,7 +73,6 @@ use hilbert_space::factor_space::{
 };
 use hilbert_space::perturbation::van_vleck_in_eigenbases;
 use serde::Deserialize;
-use spin_algebra::half_integer::HalfI32;
 use unit_systems::quantities::Scalar;
 use unit_systems::quantities::phys_quantities::{
     ElectricDipole,
@@ -112,13 +109,8 @@ pub struct MoleculeShieldingBasis {
     pub n_tilde_max_q: Option<u32>,
     /// partial waves of the relative motion
     pub l: OrbitalRecipe,
-    /// total projection of the selected states, all if absent
-    #[serde(default)]
-    #[schemars(with = "Option<atomic_systems::HalfI32Scheme>")]
-    pub projection: Option<HalfI32>,
-    /// parity of `l` of the selected states
-    #[serde(default)]
-    pub l_parity: OrbitalParity,
+    #[serde(flatten)]
+    pub selection: StateSelection,
 }
 
 /// The parameters of the Hamiltonian.
@@ -244,17 +236,15 @@ fn pair_energies(
         .collect()
 }
 
-/// Returns the states of the dressed pair `dressed` allowed by `filter`, of the total projection
-/// `projection` (any if `None`) and with `l` allowed by `l_parity`, symmetrised under the exchange
-/// and blocked by `l`.
+/// Returns the states of the dressed pair `dressed` allowed by `selection` and `filter`,
+/// symmetrised under the exchange and blocked by `l`.
 fn symmetrised_basis(
     dressed: &DressedRotorRotor,
-    projection: Option<HalfI32>,
-    l_parity: &OrbitalParity,
+    selection: &StateSelection,
     filter: impl Fn(ProductState) -> bool,
 ) -> Basis<u32> {
     let selected = dressed.space().select(
-        |x| projection.is_none_or(|m| dressed.projection(x) == m) && l_parity.allows(dressed.l(x)) && filter(x),
+        |x| selection.allows(dressed.projection(x), dressed.l(x)) && filter(x),
         |x| dressed.l(x),
     );
 
@@ -303,8 +293,7 @@ impl Problem for MoleculeShieldingProblem {
                     n_tilde_max_p,
                     n_tilde_max_q,
                     l,
-                    projection,
-                    l_parity,
+                    selection,
                 },
             params:
                 MoleculeShieldingParamsInputs {
@@ -347,18 +336,12 @@ impl Problem for MoleculeShieldingProblem {
             pair.dressed(space, &hamiltonian, None, n_tilde_max)
         });
 
-        let basis = derived!(graph, no_eq, |dressed, projection, l_parity, n_tilde_max_p| {
-            symmetrised_basis(&dressed, *projection, &l_parity, |x| {
-                larger_n_tilde(&dressed, x) <= *n_tilde_max_p
-            })
+        let basis = derived!(graph, no_eq, |dressed, selection, n_tilde_max_p| {
+            symmetrised_basis(&dressed, &selection, |x| larger_n_tilde(&dressed, x) <= *n_tilde_max_p)
         });
         // the dressed states go up to `ñ_max_q` if it is given, so `Q` is the rest of them
-        let excluded_basis = derived!(graph, no_eq, |dressed, projection, l_parity, n_tilde_max_p, n_tilde_max_q| {
-            n_tilde_max_q.map(|_| {
-                symmetrised_basis(&dressed, *projection, &l_parity, |x| {
-                    larger_n_tilde(&dressed, x) > *n_tilde_max_p
-                })
-            })
+        let excluded_basis = derived!(graph, no_eq, |dressed, selection, n_tilde_max_p, n_tilde_max_q| {
+            n_tilde_max_q.map(|_| symmetrised_basis(&dressed, &selection, |x| larger_n_tilde(&dressed, x) > *n_tilde_max_p))
         });
         let channels = derived!(graph, |basis| Channels::of_basis(&basis, |&l| l));
         let channel_states = derived!(graph, no_eq, |dressed, basis| Some(dressed.channel_states(&basis)));

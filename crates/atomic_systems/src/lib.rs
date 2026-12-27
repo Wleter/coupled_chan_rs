@@ -13,6 +13,7 @@ pub mod particle;
 pub mod rotor;
 pub mod rotor_atom;
 pub mod rotor_rotor;
+pub mod selection;
 pub mod tram;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]

@@ -31,10 +31,8 @@ use atomic_systems::interactions::{
     Interactions,
     SpinConfiguration,
 };
-use atomic_systems::orbital::{
-    OrbitalParity,
-    OrbitalRecipe,
-};
+use atomic_systems::orbital::OrbitalRecipe;
+use atomic_systems::selection::StateSelection;
 use cc_calculations::{
     Calculations,
     Inputs,
@@ -60,10 +58,7 @@ use hilbert_space::factor_space::{
     FactorSpace,
 };
 use serde::Deserialize;
-use spin_algebra::half_integer::{
-    HalfI32,
-    HalfU32,
-};
+use spin_algebra::half_integer::HalfU32;
 use spin_algebra::{
     SpinMagLike,
     get_spin_pair_magnitudes,
@@ -90,13 +85,8 @@ use crate::problems::common::{
 pub struct DiatomInBFieldBasis {
     #[serde(flatten)]
     pub recipe: DiatomRecipe,
-    /// total projection of the selected states, all if absent
-    #[serde(default)]
-    #[schemars(with = "Option<atomic_systems::HalfI32Scheme>")]
-    pub projection: Option<HalfI32>,
-    /// parity of `l` of the selected states
-    #[serde(default)]
-    pub l_parity: OrbitalParity,
+    #[serde(flatten)]
+    pub selection: StateSelection,
 }
 
 /// The parameters of the Hamiltonian.
@@ -234,12 +224,7 @@ impl Problem for DiatomInBFieldProblem {
 
     fn build(mut graph: GraphBuilder, inputs: DiatomInputs) -> System<DiatomInputs> {
         let Inputs {
-            basis:
-                DiatomInBFieldBasisInputs {
-                    recipe,
-                    projection,
-                    l_parity,
-                },
+            basis: DiatomInBFieldBasisInputs { recipe, selection },
             params:
                 DiatomInBFieldParamsInputs {
                     b_field,
@@ -259,15 +244,14 @@ impl Problem for DiatomInBFieldProblem {
 
             (Arc::new(space), diatom)
         });
-        let basis = derived!(graph, no_eq, |structure, recipe, projection, l_parity| {
+        let basis = derived!(graph, no_eq, |structure, recipe, selection| {
             let (space, diatom) = &*structure;
             let homonuclear = recipe.is_homonuclear();
 
             space.select(
                 |x| {
                     (!homonuclear || diatom.allowed_for_identical_atoms(x))
-                        && projection.is_none_or(|m| diatom.projection(x) == m)
-                        && l_parity.allows(diatom.l(x))
+                        && selection.allows(diatom.projection(x), diatom.l(x))
                 },
                 |x| diatom.l(x),
             )
