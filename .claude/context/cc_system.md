@@ -1,4 +1,4 @@
-<!-- synced: 1e56aba -->
+<!-- synced: 4daa4e9 -->
 # cc_system
 
 Coupled-channel problem systems on an `incremental_graph` graph: parameters become graph inputs,
@@ -34,7 +34,7 @@ External: none.
 - `AsymptoticStates { eigenstates: Eigenstates, names: Option<ChannelNames> }` — output of the system, ascending thresholds in each block, ties by labels. Private constructors: `unnamed(H)` (diagonalises), `named(H, channels)` (thresholds `diag(UᵀHU)`; panics unless orthonormal eigenstates within 1e-10; `states` = distinct pairs of particle labels, ordered by threshold, then labels).
 
 ### `src/hamiltonian.rs` (RM-14)
-- `Structure<S>` = `(Arc<FactorSpace>, S)`; `structure_node(graph, recipe, push)`.
+- `Structure<S>` = `(Arc<FactorSpace>, S)`; `structure_node(graph, recipe, push)`; `au(&Scalar)` — value in atomic units.
 - `ScalarSource` (trait, `au_node(self, graph) -> Node<f64>`) — `Node<f64>`, `Input<f64>`, `Input<Scalar<Q>>` (converted), pairs (product).
 - `HamiltonianBuilder<I, S>` — wraps `SystemBuilder`; `new(graph, inputs, structure, basis: Node<Basis<u32>>, red_mass)` (block key = `l`), `asymptotic_term(name, factor, |s| operator)`, `radial_term(name, curve, |s| operator)`, `radial_family(keys, |k| name, curves, |s, k| operator)` (curves in the order of keys), `graph()`, `system()` (for terms of another form, channel states), `build()`.
 

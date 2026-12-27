@@ -49,8 +49,10 @@ The three multi-channel problems have 343–430 lines without tests, 104–129 o
      bitwise equal to `7c334f7`; 421 → 353 lines without tests, `build` 112 → 85).
    - 2b. `projection` and `l_parity` as one flattened struct in `atomic_systems`, used by the three problems — done
      (`StateSelection`; the schemas of the three problems equal those of `1e56aba`).
-   - 2c. diatom and molecule shielding ported; remove `operator_term`, `register_atom`, `au_node`, `zeeman_node` from
-     `common` where unused (PRB-5, part of PRB-3) and let `spin_spin_term` take the `HamiltonianBuilder` — todo.
+   - 2c. diatom and molecule shielding ported; `operator_term`, `register_atom`, `au_node`, `zeeman_node` removed from
+     `common`, `spin_spin_term` takes the `HamiltonianBuilder`, `au` moved to `cc_system` (PRB-5, part of PRB-3) — done
+     (all three problems bitwise equal to `fc5340c`, with channel states and names). Lines without tests
+     since `7c334f7`: diatom 343 → 292, shielding 430 → 380, rotor + atom 421 → 335, `common` 256 → 166.
 3. Modifiers from the derive (M) — todo. The moves above, then `#[parameter(scan)]` with an optional name and a flag for
    bound-state searches (D4).
 4. Use from outside (M) — todo. Facade crate with a prelude, `AvailableProblems` out of `cc_problems`, a small tested

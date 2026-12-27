@@ -1,4 +1,4 @@
-<!-- synced: fc5340c -->
+<!-- synced: 4daa4e9 -->
 # cc_problems
 
 Concrete problem definitions run by the CLI: each implements `cc_calculations::Problem`
@@ -26,13 +26,9 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
   `energy`), `levels_mods<C>`; `scan_calculations::<P>()` — the calculations (terms, levels,
   adiabats, scattering, reactive scattering, bound states, resonances) from them, all
   `DependenceCalc`s.
-- Public helpers (for problems outside the workspace too; final home: PRB-3): `au`,
-  `au_node(graph, input)`, `zeeman_node(graph, b, g)`, `Structure<S>` =
-  `(Arc<FactorSpace>, S)` (re-export of `cc_system`), `operator_term(builder, name, factor, (structure, basis), op)` (blocks
-  node + asymptotic term), `register_atom(builder, nodes, prefix, (AtomParamsInputs, b_field),
-  (hifi, zeeman_e, zeeman_n))`, `spin_spin_term(builder, nodes, (spin_spin, spin_orbit), op)` (optional radial term
-  `spin_rot_coupling`; returns the node of whether it is included),
-  `atom_eigenstates_node(graph, recipe, params, b_field)`.
+- Public helpers (for problems outside the workspace too; final home: PRB-3):
+  `spin_spin_term(&mut HamiltonianBuilder, (spin_spin, spin_orbit), |s| op)` (optional radial term `spin_rot_coupling`;
+  returns the node of whether it is included), `atom_eigenstates_node(graph, recipe, params, b_field)`.
 
 ### `src/problems/diatom_in_b_field.rs` — `"diatom in B field"`
 - `DiatomInBFieldBasis` (flattened `DiatomRecipe` and `StateSelection`),
@@ -44,8 +40,8 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
 - Channels are named (`CoupledSIDiatom::channel_states`); `degeneracy` `2l + 1` without `spin_spin`, `spin_orbit` and with `m_l = 0` only.
 - `build` — nodes: `CoupledSIDiatom` space (from the recipe), basis (identical-atom symmetry if
   homonuclear, projection, `l` parity; blocked by `l`), channels, reduced mass; asymptotic terms
-  `atom_{a,b}.{hifi,zeeman_e,zeeman_n}`; radial terms per `S` named `"{S}"` (projector maskings
-  and scaled curves in separate nodes, zipped) and optional `spin_rot_coupling` (`spin_spin_term`).
+  `atom_{a,b}.{hifi,zeeman_e,zeeman_n}`; radial terms per `S` named `"{S}"` (`radial_family`
+  over the total spins) and optional `spin_rot_coupling` (`spin_spin_term`).
 
 ### `src/problems/rotor_atom_in_b_field.rs` — `"rotor + atom in B field"`
 - `RotorAtomInBFieldBasis` (flattened `RotorAtomRecipe` and `StateSelection`);
@@ -78,7 +74,7 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
   (identity masking), and `van_vleck` (curve `μ⁴/r⁶`) if `ñ_max_q` is given.
 - `van_vleck` uses `van_vleck_in_eigenbases` with sums of dressed monomer energies (no dense `H_Q`); zero
   for empty `Q`, panics on P–Q degeneracy (e.g. zero field with `ñ_max_p ≥ 2`).
-- Private helpers: `monomer_hamiltonian`, `dressed_term`, `symmetrised_basis`, `larger_n_tilde`, `pair_energies`.
+- Private helpers: `monomer_hamiltonian`, `symmetrised_basis`, `larger_n_tilde`, `pair_energies`.
 
 ### `src/problems/single_chan.rs` — `"single channel"`
 - `SingleChanBasis { l }`, `SingleChanParams { mass, pec, pec_scaling }` — `Parameters`.
@@ -93,4 +89,4 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
 
 - Calculation and modifier names are the user-facing strings in input JSON; `schema()`
   advertises them.
-- All problems are graph `Problem`s: they build once; changes go through inputs.
+- All problems are graph `Problem`s, the multi-channel ones built with `cc_system::HamiltonianBuilder`: they build once; changes go through inputs.
