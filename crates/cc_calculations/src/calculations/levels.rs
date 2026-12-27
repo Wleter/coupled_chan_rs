@@ -2,25 +2,25 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use cc_dataset::arrow_array::ArrayRef;
-use cc_dataset::arrow_schema::DataType;
-use cc_dataset::list_type;
+use cc_dataset::arrow_schema::Field;
 use cc_system::{
     AsymptoticStates,
     System,
 };
 use coupled_chan::coupling::Levels;
+use unit_systems::quantities::phys_quantities::Energy;
 
 use crate::calculations::channel_record::{
     ChannelRow,
     channels_row,
     channels_type,
-    fields_row,
-    fields_type,
+    label_fields,
 };
 use crate::dependence::SingleCalc;
 use crate::record::{
+    ColumnValue,
     Record,
-    float_list_row,
+    with_quantity,
 };
 
 /// Energies in atomic units, as a [`Record`] the list `energies`.
@@ -28,12 +28,12 @@ use crate::record::{
 pub struct EnergyLevelsData(pub Vec<f64>);
 
 impl Record for EnergyLevelsData {
-    fn columns() -> Vec<(&'static str, DataType)> {
-        vec![("energies", list_type(DataType::Float64))]
+    fn columns() -> Vec<Field> {
+        vec![with_quantity(Vec::<f64>::field("energies"), Energy)]
     }
 
     fn row(&self) -> Vec<ArrayRef> {
-        vec![float_list_row(Some(self.0.iter().copied()))]
+        vec![self.0.to_row()]
     }
 }
 
@@ -46,11 +46,11 @@ impl Record for EnergyLevelsData {
 pub struct ThresholdsData(pub Arc<AsymptoticStates>);
 
 impl Record for ThresholdsData {
-    fn columns() -> Vec<(&'static str, DataType)> {
+    fn columns() -> Vec<Field> {
         vec![
-            ("energies", list_type(DataType::Float64)),
-            ("channels", channels_type(false)),
-            ("channel_fields", fields_type()),
+            with_quantity(Vec::<f64>::field("energies"), Energy),
+            Field::new("channels", channels_type(false), true),
+            Option::<Vec<Box<str>>>::field("channel_fields"),
         ]
     }
 
@@ -67,9 +67,9 @@ impl Record for ThresholdsData {
             .collect();
 
         vec![
-            float_list_row(Some(asymptote.iter().copied())),
+            asymptote.to_row(),
             channels_row(&channels, None, names.as_ref()),
-            fields_row(names.as_ref()),
+            label_fields(names.as_ref()).to_row(),
         ]
     }
 }

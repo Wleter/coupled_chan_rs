@@ -124,9 +124,9 @@ fn scattering_length(row: &RecordBatch) -> c64 {
     let &[momentum] = &momentum.as_primitive::<Float64Type>().values()[..] else {
         panic!("expected a single channel")
     };
-    let &[re, im] = &list(row, "s_matrix")[..] else {
-        panic!("expected a single element of the S matrix")
-    };
+    let elements = row["s_matrix"].as_struct()["data"].as_list::<i32>().value(0);
+    assert_eq!(elements.len(), 1, "elements of the S matrix");
+    let [re, im] = ["re", "im"].map(|part| elements.as_struct()[part].as_primitive::<Float64Type>().value(0));
     let s = c64::new(re, im);
 
     (1.0 - s) / (1.0 + s) / c64::new(0.0, momentum)

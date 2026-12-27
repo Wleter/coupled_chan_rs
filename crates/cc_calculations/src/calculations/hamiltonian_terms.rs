@@ -1,15 +1,6 @@
-use std::sync::Arc;
-
 use anyhow::Result;
-use cc_dataset::arrow_array::{
-    ArrayRef,
-    StringArray,
-};
-use cc_dataset::arrow_schema::DataType;
-use cc_dataset::{
-    list_row,
-    list_type,
-};
+use cc_dataset::arrow_array::ArrayRef;
+use cc_dataset::arrow_schema::Field;
 use cc_system::System;
 use coupled_chan::Interaction;
 use serde::Deserialize;
@@ -24,8 +15,9 @@ use crate::modifier::{
     ModifierRegistry,
 };
 use crate::record::{
+    ColumnValue,
     Record,
-    float_list_row,
+    Tensor,
 };
 
 #[derive(Clone, Default, Deserialize, schemars::JsonSchema)]
@@ -49,29 +41,29 @@ pub struct HamiltonianTermsCalc;
 
 /// Terms by name, in the order of the system's terms.
 ///
-/// As a [`Record`], `names` and `couplings` have an item per term, and `matrices` the elements of
-/// the matrices of all terms, one term after another, each row by row.
+/// As a [`Record`], `names` and `couplings` have an item per term, and `matrices` are the matrices
+/// of all terms, with the index of the term first.
 #[derive(Clone, Debug)]
 pub struct TermsData(pub Vec<(Box<str>, OperatorData)>);
 
 impl Record for TermsData {
-    fn columns() -> Vec<(&'static str, DataType)> {
+    fn columns() -> Vec<Field> {
         vec![
-            ("names", list_type(DataType::Utf8)),
-            ("couplings", list_type(DataType::Float64)),
-            ("matrices", list_type(DataType::Float64)),
+            Vec::<Box<str>>::field("names"),
+            Vec::<f64>::field("couplings"),
+            Tensor::<f64, 3>::field("matrices"),
         ]
     }
 
     fn row(&self) -> Vec<ArrayRef> {
-        let names = self.0.iter().map(|(name, _)| name);
-        let terms = self.0.iter().map(|(_, data)| data);
+        let names: Vec<_> = self.0.iter().map(|(name, _)| name.clone()).collect();
+        let couplings: Vec<_> = self.0.iter().map(|(_, data)| data.coupling).collect();
 
-        vec![
-            list_row(Arc::new(StringArray::from_iter_values(names))),
-            float_list_row(Some(terms.clone().map(|x| x.coupling))),
-            float_list_row(Some(terms.flat_map(|x| x.matrix.iter().flatten().copied()))),
-        ]
+        let size = self.0.first().map_or(0, |(_, data)| data.matrix.len());
+        let elements = self.0.iter().flat_map(|(_, data)| data.matrix.iter().flatten().copied());
+        let matrices = Tensor::new(elements.collect(), [names.len(), size, size]);
+
+        vec![names.to_row(), couplings.to_row(), matrices.to_row()]
     }
 }
 
@@ -143,6 +135,7 @@ mod tests {
     use crate::record::test_utils::{
         list,
         record_batch,
+        tensor,
     };
     use crate::toy::{
         default_toy,
@@ -196,7 +189,8 @@ mod tests {
             ["rotation", "mixing"]
         );
         assert_eq!(list(&row, "couplings"), [2.0, 0.5]);
-        assert_eq!(list(&row, "matrices"), [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
+        let elements = (1..=8).map(f64::from).collect();
+        assert_eq!(tensor(&row, "matrices"), (elements, vec![2, 2, 2]));
     }
 
     #[test]

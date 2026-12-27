@@ -20,11 +20,9 @@ use anyhow::{
 use cc_dataset::arrow_array::{
     ArrayRef,
     RecordBatch,
-    StringArray,
     new_null_array,
 };
 use cc_dataset::arrow_schema::{
-    DataType,
     Field,
     Schema,
 };
@@ -57,8 +55,8 @@ use crate::problem::{
     TypedProblemInput,
 };
 use crate::record::{
+    ColumnValue,
     Record,
-    float_row,
 };
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
@@ -142,7 +140,8 @@ impl<I, S: SingleCalc<I>> DependenceCalc<I, S> {
     ///
     /// Panics if a modifier has the name of a column of the results.
     pub fn new(single_calc: S, registry: ModifierRegistry<I, S::Input>) -> Self {
-        for (name, _) in result_columns::<S::Data>() {
+        for column in result_columns::<S::Data>() {
+            let name = column.name();
             assert!(!registry.contains(name), "modifier {name} has the name of a result column");
         }
 
@@ -273,10 +272,8 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
         System<I>: Send,
     {
         let parameters = grid.map_or(Ok(vec![]), GridParams::names)?;
-        let mut columns: Vec<Field> = (parameters.iter())
-            .map(|&name| Field::new(name, DataType::Float64, true))
-            .collect();
-        columns.extend(result_columns::<S::Data>().map(|(name, data_type)| Field::new(name, data_type, true)));
+        let mut columns: Vec<Field> = (parameters.iter()).map(|&name| Option::<f64>::field(name)).collect();
+        columns.extend(result_columns::<S::Data>());
         let part = Mutex::new(create(columns.clone())?);
         let schema = Arc::new(Schema::new(columns));
 
@@ -285,15 +282,13 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
                 let i = point.names.iter().position(|x| **x == **name)?;
                 point.numbers[i].as_f64()
             };
-            let mut row: Vec<ArrayRef> = (parameters.iter()).map(|name| float_row(parameter(name))).collect();
+            let mut row: Vec<ArrayRef> = (parameters.iter()).map(|name| parameter(name).to_row()).collect();
             match &result {
                 Ok(Some(data)) => row.extend(data.row()),
-                Ok(None) | Err(_) => {
-                    row.extend(S::Data::columns().iter().map(|(_, data_type)| new_null_array(data_type, 1)))
-                }
+                Ok(None) | Err(_) => row.extend(S::Data::columns().iter().map(|x| new_null_array(x.data_type(), 1))),
             }
             let error = result.err().map(|error| format!("{error:#}"));
-            row.push(Arc::new(StringArray::from(vec![error])));
+            row.push(error.to_row());
 
             let row = RecordBatch::try_new(Arc::clone(&schema), row)?;
             part.lock().expect("a thread panicked while writing").write(&row)?;
@@ -311,8 +306,8 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
 const ERROR_COLUMN: &str = "error";
 
 /// Returns the columns after those of the grid parameters.
-fn result_columns<D: Record>() -> impl Iterator<Item = (&'static str, DataType)> {
-    D::columns().into_iter().chain([(ERROR_COLUMN, DataType::Utf8)])
+fn result_columns<D: Record>() -> impl Iterator<Item = Field> {
+    D::columns().into_iter().chain([Option::<String>::field(ERROR_COLUMN)])
 }
 
 impl<P, S> Calc<P> for DependenceCalc<ProblemInputs<P>, S>
@@ -475,7 +470,6 @@ mod tests {
     use std::collections::HashMap;
 
     use arrow_ipc::reader::StreamReader;
-    use cc_dataset::arrow_array::UInt64Array;
     use cc_dataset::arrow_array::cast::AsArray;
     use cc_dataset::arrow_array::types::Float64Type;
     use serde_json::json;
@@ -503,12 +497,12 @@ mod tests {
     }
 
     impl Record for (usize, f64) {
-        fn columns() -> Vec<(&'static str, DataType)> {
-            vec![("size", DataType::UInt64), ("trace", DataType::Float64)]
+        fn columns() -> Vec<Field> {
+            vec![u64::field("size"), f64::field("trace")]
         }
 
         fn row(&self) -> Vec<ArrayRef> {
-            vec![Arc::new(UInt64Array::from(vec![self.0 as u64])), float_row(self.1)]
+            vec![(self.0 as u64).to_row(), self.1.to_row()]
         }
     }
 
@@ -667,12 +661,12 @@ mod tests {
     struct Root(f64);
 
     impl Record for Root {
-        fn columns() -> Vec<(&'static str, DataType)> {
-            vec![("root", DataType::Float64)]
+        fn columns() -> Vec<Field> {
+            vec![f64::field("root")]
         }
 
         fn row(&self) -> Vec<ArrayRef> {
-            vec![float_row(self.0)]
+            vec![self.0.to_row()]
         }
     }
 

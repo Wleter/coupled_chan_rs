@@ -18,12 +18,12 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 import pyarrow as pa
-from units.atomic_units import INPUT_UNITS, Unit, bohr
+from units.atomic_units import INPUT_UNITS, Hartree, Unit, bohr, m_e
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
-FORMAT_VERSION = "1"
+FORMAT_VERSION = "2"
 
 #: Last bytes of a stream closed by its writer.
 _END_MARK = b"\xff\xff\xff\xff\x00\x00\x00\x00"
@@ -42,6 +42,9 @@ _SEARCHED_RESULTS = {"parameter": "{}", "parameter_res": "{}_res"}
 
 #: Other results in the unit of the searched parameter.
 _SEARCHED_UNIT_RESULTS = ("width",)
+
+#: Atomic units by the quantities of columns. Others have no name of the unit.
+_ATOMIC_UNITS = {"Energy": Hartree, "Length": bohr, "Mass": m_e}
 
 #: Parts of complex numbers in plots: function and label.
 _COMPLEX_PARTS = {"real": (np.real, "Re {}"), "imag": (np.imag, "Im {}"), "abs": (np.abs, "|{}|")}
@@ -219,7 +222,7 @@ class Dataset:
     #: Problem input of the newest file. Inputs that differ between the files are in `data`.
     input: dict[str, Any]
     #: Units in plots: those in the input for the parameters and the results that are values of a
-    #: parameter, and bohr for `scattering_length`.
+    #: parameter, atomic units for the other results with a known quantity.
     units: dict[str, Unit]
 
     def __getitem__(self, name: str) -> np.ndarray:
@@ -369,7 +372,7 @@ class Dataset:
 
         known = self.units.get(name)
         if unit is not None and known is not None and unit.quantity.dimension() != known.quantity.dimension():
-            raise ValueError(f"{name} cannot be in {unit.symbol}, it is in {known.symbol} in the input")
+            raise ValueError(f"{name} cannot be in {unit.symbol}, expected a unit like {known.symbol}")
         unit = known if unit is None else unit
 
         label = label[0].upper() + label[1:]
@@ -471,13 +474,10 @@ def read(path: str | Path) -> Dataset:
     names are kept if the files are of searches over different parameters.
 
     Results are missing in the row of a failed calculation and in the only row of a point where
-    nothing was found, e.g. no bound state in the searched range. Some results are reshaped:
-
-    - `wave_function` to `[distance, channel]`, also for a single channel;
-    - `matrices` of the Hamiltonian terms to `[term, i, j]`;
-    - `s_value` to a complex number;
-    - the S matrix with its channels to an `SMatrix` in the column `s_matrix`; its scattering length
-      in the entrance channel is added as `scattering_length`.
+    nothing was found, e.g. no bound state in the searched range. Results have the shape they are
+    written with, e.g. `[distance, channel]` for a `wave_function` and `[term, i, j]` for the `matrices`
+    of the Hamiltonian terms. The S matrix with its channels is an `SMatrix` in the column `s_matrix`;
+    its scattering length in the entrance channel is added as `scattering_length`.
 
     Rows are sorted by the parameters, results of one point are in the order of their calculation.
     Of points calculated several times, all rows of one file are kept: the newest one without errors,
@@ -598,8 +598,13 @@ def _input_unit(value: Any) -> Unit | None:
 
 def _units(parts: list[_Part], names: dict[str, str], searched: str | None) -> dict[str, Unit]:
     """Returns the units of the parameters of the grid and of the results that are values of the
-    `searched` parameter, with the new `names` of results. The newest file has precedence."""
-    units = {}
+    `searched` parameter, with the new `names` of results. The newest file has precedence. Other
+    results have atomic units if their quantity is in the metadata."""
+    quantities = {x.name: (x.metadata or {}).get(b"quantity", b"").decode() for x in parts[0].rows[0].schema}
+    units = {name: _ATOMIC_UNITS[x] for name, x in quantities.items() if x in _ATOMIC_UNITS}
+    if "s_matrix" in quantities:
+        units["scattering_length"] = bohr
+
     for part in parts:
         grid = _grid_values(part.input["calculation_parameters"].get("grid"))
         units |= {name: unit for name, x in grid if (unit := _input_unit(x))}
@@ -655,7 +660,7 @@ def _join(
         parameters=parameters,
         results=[names.get(x, x) for x in results],
         input=parts[-1].input,
-        units=_units(parts, names, searched) | ({"scattering_length": bohr} if "scattering_length" in results else {}),
+        units=_units(parts, names, searched),
     )
 
 
@@ -667,33 +672,46 @@ def _scalar_types(schema: pa.Schema, results: list[str]) -> dict[str, str]:
     return integers | {name: "float64" for name, x in types.items() if pa.types.is_floating(x)}
 
 
+def _is_struct(data_type: pa.DataType, names: list[str]) -> bool:
+    return pa.types.is_struct(data_type) and [x.name for x in data_type] == names
+
+
+def _is_complex(data_type: pa.DataType) -> bool:
+    return _is_struct(data_type, ["re", "im"])
+
+
+def _numbers(values: pa.Array) -> np.ndarray:
+    """Returns numbers, complex numbers or strings without missing ones as an array."""
+    if not _is_complex(values.type):
+        return values.to_numpy(zero_copy_only=False)
+
+    numbers = np.empty(len(values), dtype=complex)
+    numbers.real, numbers.imag = (values.field(part).to_numpy() for part in ("re", "im"))
+
+    return numbers
+
+
 def _value(column: pa.Array) -> Any:
-    """Returns the value of a column with one row, a list as an array, but a list of
-    structures, e.g. channels, as a list of dictionaries."""
+    """Returns the value of a column with one row: a list as an array, a tensor as an array with its
+    shape, but a list of structures, e.g. channels, as a list of dictionaries. A missing value is
+    `None`, a missing complex number is NaN."""
+    if _is_complex(column.type):
+        return complex(math.nan, math.nan) if column.null_count else complex(_numbers(column)[0])
+    if column.null_count:
+        return None
+    if _is_struct(column.type, ["data", "shape"]):
+        return _numbers(column.field("data").flatten()).reshape(column.field("shape")[0].as_py())
     if not pa.types.is_list(column.type):
         return column[0].as_py()
-    if not column[0].is_valid:
-        return None
-    if pa.types.is_struct(column.type.value_type):
+    if pa.types.is_struct(column.type.value_type) and not _is_complex(column.type.value_type):
         return column[0].as_py()
 
-    return column.flatten().to_numpy(zero_copy_only=False)
+    return _numbers(column.flatten())
 
 
 def _row(batch: pa.RecordBatch) -> dict[str, Any]:
     """Returns the values of a batch with one row, see `read`."""
-    row = {name: _value(batch.column(name)) for name in batch.schema.names}
-
-    if row.get("wave_function") is not None:
-        row["wave_function"] = row["wave_function"].reshape(len(row["distances"]), -1)
-    if row.get("matrices") is not None:
-        terms = len(row["names"])
-        size = math.isqrt(len(row["matrices"]) // max(terms, 1))
-        row["matrices"] = row["matrices"].reshape(terms, size, size)
-    if "s_value" in row:
-        row["s_value"] = complex(math.nan, math.nan) if row["s_value"] is None else complex(*row["s_value"])
-
-    return row
+    return {name: _value(batch.column(name)) for name in batch.schema.names}
 
 
 def _scattering_row(batch: pa.RecordBatch) -> dict[str, Any]:
@@ -717,8 +735,7 @@ def _s_matrix(batch: pa.RecordBatch) -> SMatrix:
     size = len(channels)
 
     names: dict[str, Any] = {}
-    # files written before the channels had names do not have the column
-    if "channel_fields" in batch.schema.names and batch.column("channel_fields")[0].is_valid:
+    if batch.column("channel_fields")[0].is_valid:
         names = {
             "fields": batch.column("channel_fields")[0].as_py(),
             "label": channels.field("label").flatten().to_numpy().reshape(size, -1),
@@ -727,13 +744,9 @@ def _s_matrix(batch: pa.RecordBatch) -> SMatrix:
             "exchange_factor": batch.column("exchange_factor")[0].as_py(),
         }
 
-    def matrix(name: str) -> np.ndarray:
-        # elements row by row, each as its real and imaginary part
-        return batch.column(name).flatten().to_numpy().view(np.complex128).reshape(-1, size)
-
     return SMatrix(
-        s=matrix("s_matrix"),
-        s_0=matrix("s_0_matrix") if batch.column("s_0_matrix")[0].is_valid else None,
+        s=_value(batch.column("s_matrix")),
+        s_0=_value(batch.column("s_0_matrix")),
         **{name: channels.field(name).to_numpy() for name in ("state", "l", "threshold", "momentum")},
         entrance=batch.column("entrance_channel")[0].as_py(),
         **names,

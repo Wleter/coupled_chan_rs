@@ -23,17 +23,21 @@ pub fn list_type(item: DataType) -> DataType {
 pub fn list_row(values: ArrayRef) -> ArrayRef {
     let length = values.len();
 
-    list_rows(values, [length])
+    list_rows(values, [Some(length)])
 }
 
 /// Returns rows of a column of type [`list_type`], lists of the given `lengths` of consecutive
-/// `values`.
+/// `values`, null for the length `None`.
 ///
 /// # Panics
 ///
 /// Panics if `values` contains nulls or fewer elements than all lists together.
-pub fn list_rows(values: ArrayRef, lengths: impl IntoIterator<Item = usize>) -> ArrayRef {
+pub fn list_rows(values: ArrayRef, lengths: impl IntoIterator<Item = Option<usize>>) -> ArrayRef {
     let item = Arc::new(Field::new_list_field(values.data_type().clone(), false));
 
-    Arc::new(ListArray::new(item, OffsetBuffer::from_lengths(lengths), values, None))
+    let lengths: Vec<_> = lengths.into_iter().collect();
+    let offsets = OffsetBuffer::from_lengths(lengths.iter().map(|x| x.unwrap_or(0)));
+    let valid = lengths.iter().map(Option::is_some).collect();
+
+    Arc::new(ListArray::new(item, offsets, values, Some(valid)))
 }

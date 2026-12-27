@@ -2,10 +2,11 @@ use std::mem::swap;
 
 use anyhow::Result;
 use cc_dataset::arrow_array::ArrayRef;
-use cc_dataset::arrow_schema::DataType;
+use cc_dataset::arrow_schema::Field;
 use cc_system::System;
 use hilbert_space::faer::complex::Complex64;
 use serde::Deserialize;
+use unit_systems::quantities::phys_quantities::Length;
 
 use crate::calculations::bound_states::{
     BoundStateCalcInput,
@@ -20,8 +21,9 @@ use crate::calculations::scattering::{
 };
 use crate::dependence::SingleCalc;
 use crate::record::{
+    ColumnValue,
     Record,
-    float_row,
+    with_quantity,
 };
 
 #[derive(Clone, Debug)]
@@ -44,21 +46,21 @@ impl ResonancesData {
 }
 
 impl Record for ResonancesData {
-    fn columns() -> Vec<(&'static str, DataType)> {
+    fn columns() -> Vec<Field> {
         vec![
-            ("parameter_res", DataType::Float64),
-            ("a_bg", DataType::Float64),
-            ("width", DataType::Float64),
-            ("decay_width", DataType::Float64),
+            f64::field("parameter_res"),
+            with_quantity(Option::<f64>::field("a_bg"), Length),
+            Option::<f64>::field("width"),
+            Option::<f64>::field("decay_width"),
         ]
     }
 
     fn row(&self) -> Vec<ArrayRef> {
         vec![
-            float_row(self.parameter_res),
-            float_row(self.a_bg),
-            float_row(self.width),
-            float_row(self.decay_width),
+            self.parameter_res.to_row(),
+            self.a_bg.to_row(),
+            self.width.to_row(),
+            self.decay_width.to_row(),
         ]
     }
 }

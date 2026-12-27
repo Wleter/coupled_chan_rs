@@ -38,7 +38,7 @@ use arrow_schema::{
 use crate::SyncedFile;
 
 /// The version of the layout of a part, written to its header as `format_version`.
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 
 /// The file extension of parts.
 pub const PART_EXTENSION: &str = "arrows";

@@ -1,15 +1,9 @@
-use std::sync::Arc;
-
 use anyhow::{
     Result,
     ensure,
 };
-use cc_dataset::arrow_array::{
-    ArrayRef,
-    UInt32Array,
-};
-use cc_dataset::arrow_schema::DataType;
-use cc_dataset::list_type;
+use cc_dataset::arrow_array::ArrayRef;
+use cc_dataset::arrow_schema::Field;
 use cc_system::{
     ChannelNames,
     System,
@@ -52,15 +46,13 @@ use coupled_chan::multi_channel::{
     WMatrix,
 };
 use coupled_chan::s_matrix::SMatrix;
-use hilbert_space::faer::{
-    MatRef,
-    c64,
-};
+use hilbert_space::faer::c64;
 use serde::Deserialize;
 use unit_systems::atomic_units;
 use unit_systems::quantities::phys_quantities::{
     Energy,
     Length,
+    Mass,
 };
 use unit_systems::quantities::{
     Power,
@@ -71,8 +63,7 @@ use crate::calculations::channel_record::{
     ChannelRow,
     channels_row,
     channels_type,
-    fields_row,
-    fields_type,
+    label_fields,
 };
 use crate::calculations::collision_w_matrix;
 use crate::calculations::entrance::Entrance;
@@ -82,9 +73,10 @@ use crate::modifier::{
     ModifierRegistry,
 };
 use crate::record::{
+    ColumnValue,
     Record,
-    float_list_row,
-    float_row,
+    Tensor,
+    with_quantity,
 };
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
@@ -221,10 +213,9 @@ pub fn scattering_mods<I: 'static>() -> ModifierRegistry<I, ScatteringCalcInput>
 /// - `entrance_channel`: position of the entrance channel in `channels`;
 /// - `exchange_factor`: [`ChannelNames::exchange_factor`] of the entrance channel, null without
 ///   names;
-/// - `s_matrix`: the elements `S_ij` from channel `j` to `i`, row by row, each as its real and
-///   imaginary part;
-/// - `s_0_matrix`: the elements of [`SMatrix::short_range`] in the same form, with one column per
-///   open channel, or null for a calculation without absorption;
+/// - `s_matrix`: the matrix with the elements `S_ij` from channel `j` to `i`;
+/// - `s_0_matrix`: the matrix [`SMatrix::short_range`], with one column per open channel, or null
+///   for a calculation without absorption;
 /// - `flux_defect`: [`SMatrix::flux_defect`].
 #[derive(Debug, Clone)]
 pub struct ScatteringData {
@@ -248,17 +239,17 @@ impl ScatteringData {
 }
 
 impl Record for ScatteringData {
-    fn columns() -> Vec<(&'static str, DataType)> {
+    fn columns() -> Vec<Field> {
         vec![
-            ("total_energy", DataType::Float64),
-            ("reduced_mass", DataType::Float64),
-            ("channels", channels_type(true)),
-            ("channel_fields", fields_type()),
-            ("entrance_channel", DataType::UInt32),
-            ("exchange_factor", DataType::UInt32),
-            ("s_matrix", list_type(DataType::Float64)),
-            ("s_0_matrix", list_type(DataType::Float64)),
-            ("flux_defect", DataType::Float64),
+            with_quantity(f64::field("total_energy"), Energy),
+            with_quantity(f64::field("reduced_mass"), Mass),
+            Field::new("channels", channels_type(true), true),
+            Option::<Vec<Box<str>>>::field("channel_fields"),
+            u32::field("entrance_channel"),
+            Option::<u32>::field("exchange_factor"),
+            Tensor::<c64, 2>::field("s_matrix"),
+            Option::<Tensor<c64, 2>>::field("s_0_matrix"),
+            f64::field("flux_defect"),
         ]
     }
 
@@ -271,22 +262,17 @@ impl Record for ScatteringData {
         let exchange_factor = names.map(|names| names.exchange_factor(entrance));
 
         vec![
-            float_row(self.total_energy),
-            float_row(self.red_mass),
+            self.total_energy.to_row(),
+            self.red_mass.to_row(),
             channels_row(&channels, Some(momenta), names),
-            fields_row(names),
-            Arc::new(UInt32Array::from(vec![s_matrix.entrance_number() as u32])),
-            Arc::new(UInt32Array::from(vec![exchange_factor])),
-            matrix_row(Some(s_matrix.s_matrix())),
-            matrix_row(s_matrix.short_range()),
-            float_row(s_matrix.flux_defect()),
+            label_fields(names).to_row(),
+            (s_matrix.entrance_number() as u32).to_row(),
+            exchange_factor.to_row(),
+            Tensor::from(s_matrix.s_matrix()).to_row(),
+            s_matrix.short_range().map(Tensor::from).to_row(),
+            s_matrix.flux_defect().to_row(),
         ]
     }
-}
-
-/// Returns the list of the elements of `mat`, row by row, each as its real and imaginary part.
-fn matrix_row(mat: Option<MatRef<c64>>) -> ArrayRef {
-    float_list_row(mat.map(|mat| mat.row_iter().flat_map(|row| row.iter().flat_map(|x| [x.re, x.im]))))
 }
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
@@ -660,7 +646,7 @@ mod tests {
 
     use super::*;
     use crate::record::test_utils::{
-        list,
+        complex_tensor,
         record_batch,
     };
     use crate::toy::{
@@ -680,7 +666,7 @@ mod tests {
             is_open: true,
         };
         // elements that differ between rows, columns, and real and imaginary parts, to fix the
-        // order in the lists
+        // order in the tensors
         let element = |i: usize, j: usize| c64::new((i + 10 * j) as f64, 0.5);
         let mut data = ScatteringData {
             s_matrix: SMatrix::new(Mat::from_fn(2, 2, element), vec![channel(0, 2, -1.0), channel(3, 0, 2.0)], 1),
@@ -694,8 +680,15 @@ mod tests {
 
         data.s_matrix = data.s_matrix.with_short_range(Mat::from_fn(1, 2, element));
         let row = record_batch(&data);
-        assert_eq!(list(&row, "s_matrix"), [0.0, 0.5, 10.0, 0.5, 1.0, 0.5, 11.0, 0.5]);
-        assert_eq!(list(&row, "s_0_matrix"), [0.0, 0.5, 10.0, 0.5]);
+        let elements = |x: [f64; 4]| x.map(|re| [re, 0.5]).to_vec();
+        assert_eq!(
+            complex_tensor(&row, "s_matrix"),
+            (elements([0.0, 10.0, 1.0, 11.0]), vec![2, 2])
+        );
+        assert_eq!(
+            complex_tensor(&row, "s_0_matrix"),
+            (elements([0.0, 10.0, 1.0, 11.0])[..2].to_vec(), vec![1, 2])
+        );
         assert_eq!(row["total_energy"].as_primitive::<Float64Type>().value(0), 3.0);
         assert_eq!(row["reduced_mass"].as_primitive::<Float64Type>().value(0), 0.5);
         assert_eq!(row["entrance_channel"].as_primitive::<UInt32Type>().value(0), 1);

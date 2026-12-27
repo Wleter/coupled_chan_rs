@@ -1,17 +1,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use anyhow::{
     Context,
     Result,
 };
-use cc_dataset::arrow_array::{
-    ArrayRef,
-    UInt64Array,
-};
-use cc_dataset::arrow_schema::DataType;
-use cc_dataset::list_type;
+use cc_dataset::arrow_array::ArrayRef;
+use cc_dataset::arrow_schema::Field;
 use cc_system::{
     Coupling,
     System,
@@ -53,9 +48,10 @@ use crate::modifier::{
     Modify,
 };
 use crate::record::{
+    ColumnValue,
     Record,
-    float_list_row,
-    float_row,
+    Tensor,
+    with_quantity,
 };
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
@@ -226,9 +222,8 @@ impl From<NodeRangeTarget> for NodeRange {
 
 /// A located bound state.
 ///
-/// As a [`Record`], `distances` and `wave_function` are the wave function: its values in all
-/// channels at the first distance, then at the second one, and so on. Outputs not asked for are
-/// null.
+/// As a [`Record`], `distances` and `wave_function` are the wave function, its values with the
+/// indices of the distance and the channel. Outputs not asked for are null.
 #[derive(Clone, Debug)]
 pub struct BoundStateData {
     pub nodes: u64,
@@ -240,25 +235,30 @@ pub struct BoundStateData {
 }
 
 impl Record for BoundStateData {
-    fn columns() -> Vec<(&'static str, DataType)> {
+    fn columns() -> Vec<Field> {
         vec![
-            ("nodes", DataType::UInt64),
-            ("parameter", DataType::Float64),
-            ("occupations", list_type(DataType::Float64)),
-            ("distances", list_type(DataType::Float64)),
-            ("wave_function", list_type(DataType::Float64)),
+            u64::field("nodes"),
+            f64::field("parameter"),
+            Option::<Vec<f64>>::field("occupations"),
+            with_quantity(Option::<Vec<f64>>::field("distances"), Length),
+            Option::<Tensor<f64, 2>>::field("wave_function"),
         ]
     }
 
     fn row(&self) -> Vec<ArrayRef> {
-        let wave_function = self.wave_function.as_ref();
+        let distances = self.wave_function.as_ref().map(|x| x.distances.clone());
+        let wave_function = (self.wave_function.as_ref()).map(|x| {
+            let channels = x.values.first().map_or(0, Vec::len);
+
+            Tensor::new(x.values.concat(), [x.values.len(), channels])
+        });
 
         vec![
-            Arc::new(UInt64Array::from(vec![self.nodes])),
-            float_row(self.parameter),
-            float_list_row(self.occupations.as_ref().map(|x| x.iter().copied())),
-            float_list_row(wave_function.map(|x| x.distances.iter().copied())),
-            float_list_row(wave_function.map(|x| x.values.iter().flatten().copied())),
+            self.nodes.to_row(),
+            self.parameter.to_row(),
+            self.occupations.to_row(),
+            distances.to_row(),
+            wave_function.to_row(),
         ]
     }
 }
@@ -543,6 +543,7 @@ mod tests {
     use crate::record::test_utils::{
         list,
         record_batch,
+        tensor,
     };
     use crate::toy::{
         Params,
@@ -722,7 +723,10 @@ mod tests {
         assert_eq!(row["nodes"].as_primitive::<UInt64Type>().value(0), 3);
         assert_eq!(row["parameter"].as_primitive::<Float64Type>().value(0), -0.5);
         assert_eq!(list(&row, "distances"), [1.0, 2.0, 4.0]);
-        assert_eq!(list(&row, "wave_function"), [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]);
+        assert_eq!(
+            tensor(&row, "wave_function"),
+            (vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6], vec![3, 2])
+        );
         assert_eq!(list(&row, "occupations"), [0.25, 0.75]);
 
         data.wave_function = None;

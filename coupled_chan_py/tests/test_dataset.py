@@ -7,10 +7,23 @@ import pytest
 
 from cc_analysis.dataset import read
 from cc_analysis.rates import cross_sections
-from units.atomic_units import Gauss, GHz, Kelvin, Tesla, bohr, cm3_per_s, kV_per_cm
+from units.atomic_units import Gauss, GHz, Hartree, Kelvin, Tesla, bohr, cm3_per_s, kV_per_cm
+
+COMPLEX = pa.struct([("re", pa.float64()), ("im", pa.float64())])
+
+
+def tensor_type(item, dimensions):
+    return pa.struct([("data", pa.list_(item)), ("shape", pa.list_(pa.int32(), dimensions))])
+
 
 CHANNEL = pa.struct(
-    [("index", pa.uint32()), ("state", pa.uint32()), ("l", pa.uint32()), ("threshold", pa.float64()), ("momentum", pa.float64())]
+    [
+        *((name, pa.uint32()) for name in ("index", "state", "l")),
+        *((name, pa.float64()) for name in ("threshold", "momentum")),
+        ("degeneracy", pa.uint32()),
+        ("label", pa.list_(pa.float64())),
+        ("levels", pa.list_(pa.uint32())),
+    ]
 )
 SCHEMA = pa.schema(
     [
@@ -18,24 +31,13 @@ SCHEMA = pa.schema(
         ("total_energy", pa.float64()),
         ("reduced_mass", pa.float64()),
         ("channels", pa.list_(CHANNEL)),
-        ("entrance_channel", pa.uint32()),
-        ("s_matrix", pa.list_(pa.float64())),
-        ("s_0_matrix", pa.list_(pa.float64())),
-        ("flux_defect", pa.float64()),
-        ("error", pa.string()),
-    ]
-)
-NAMED_CHANNEL = pa.struct(
-    [*CHANNEL, ("degeneracy", pa.uint32()), ("label", pa.list_(pa.float64())), ("levels", pa.list_(pa.uint32()))]
-)
-NAMED_SCHEMA = pa.schema(
-    [
-        *(SCHEMA.field(name) for name in ("magnetic_field", "total_energy", "reduced_mass")),
-        ("channels", pa.list_(NAMED_CHANNEL)),
         ("channel_fields", pa.list_(pa.string())),
         ("entrance_channel", pa.uint32()),
         ("exchange_factor", pa.uint32()),
-        *(SCHEMA.field(name) for name in ("s_matrix", "s_0_matrix", "flux_defect", "error")),
+        ("s_matrix", tensor_type(COMPLEX, 2)),
+        ("s_0_matrix", tensor_type(COMPLEX, 2)),
+        ("flux_defect", pa.float64()),
+        ("error", pa.string()),
     ]
 )
 BOUND_SCHEMA = pa.schema(
@@ -45,15 +47,23 @@ BOUND_SCHEMA = pa.schema(
         ("parameter", pa.float64()),
         ("occupations", pa.list_(pa.float64())),
         ("distances", pa.list_(pa.float64())),
-        ("wave_function", pa.list_(pa.float64())),
+        ("wave_function", tensor_type(pa.float64(), 2)),
         ("error", pa.string()),
     ]
 )
 FIELD_GRID = {"type": "linear", "start": {"magnetic_field": [0, "Gauss"]}, "end": {"magnetic_field": [1, "Gauss"]}, "n": 2}
 
 
-def elements(matrix):
-    return np.asarray(matrix, dtype=complex).ravel().view(float).tolist()
+def tensor(values):
+    """The value of a tensor column."""
+    values = np.asarray(values)
+    data = [{"re": x.real, "im": x.imag} for x in values.flat] if values.dtype == complex else values.ravel().tolist()
+
+    return {"data": data, "shape": values.shape}
+
+
+def matrix(values):
+    return tensor(np.asarray(values, dtype=complex))
 
 
 def point(field, s=((1.0,),), s_0=None, states=(0,), entrance=0, error=None):
@@ -64,7 +74,7 @@ def point(field, s=((1.0,),), s_0=None, states=(0,), entrance=0, error=None):
             {"index": i, "state": state, "l": i, "threshold": 0.0, "momentum": 0.1 * (i + 1)} for i, state in enumerate(states)
         ]
         row |= {"total_energy": 1.0, "reduced_mass": 2.0, "channels": channels, "entrance_channel": entrance, "flux_defect": 0.0}
-        row |= {"s_matrix": elements(s), "s_0_matrix": None if s_0 is None else elements(s_0)}
+        row |= {"s_matrix": matrix(s), "s_0_matrix": None if s_0 is None else matrix(s_0)}
 
     return row
 
@@ -91,7 +101,7 @@ def write(directory, name, rows, projection=0, schema=SCHEMA, grid=FIELD_GRID, *
         "parameters": {"red_mass": [2, "u"]},
         "calculation_parameters": {"save_filepath": name, "grid": grid} | parameters,
     }
-    metadata = {"format_version": "1", "input": json.dumps(problem_input)}
+    metadata = {"format_version": "2", "input": json.dumps(problem_input)}
 
     path = directory / f"{name}.arrows"
     with pa.ipc.new_stream(path, schema.with_metadata(metadata)) as writer:
@@ -133,7 +143,7 @@ def test_matrix_layout_and_states(tmp_path):
 
 
 def test_named_channels(tmp_path):
-    write(tmp_path, "1", [named_point(1.0), point(2.0), point(3.0, error="failed")], schema=NAMED_SCHEMA)
+    write(tmp_path, "1", [named_point(1.0), point(2.0), point(3.0, error="failed")])
 
     s_matrix, unnamed, failed = read(tmp_path)["s_matrix"]
     names = ["l", "m_l", "m_a", "m_b", "level_a", "level_b", "degeneracy"]
@@ -143,7 +153,7 @@ def test_named_channels(tmp_path):
     assert s_matrix.state_name() == "m_a = 0.5, m_b = 0.5"
     assert s_matrix.state_name(2) == "m_a = 0.5, m_b = -0.5"
 
-    # without names in a new file
+    # without names
     assert failed is None
     assert list(unnamed.channels) == ["l", "state", "threshold", "momentum"]
     assert unnamed.exchange_factor is unnamed.state_name() is None
@@ -152,7 +162,7 @@ def test_named_channels(tmp_path):
 
 
 def test_find_channel(tmp_path):
-    write(tmp_path, "1", [named_point(1.0)], schema=NAMED_SCHEMA)
+    write(tmp_path, "1", [named_point(1.0)])
     s_matrix = read(tmp_path)["s_matrix"][0]
 
     assert s_matrix.find(l=1, m_l=0, m_a=0.5, m_b=0.5) == 3
@@ -168,8 +178,8 @@ def test_find_channel(tmp_path):
 
 def test_different_columns(tmp_path):
     write(tmp_path, "1", [point(1.0)])
-    write(tmp_path, "2", [named_point(2.0)], schema=NAMED_SCHEMA)
-    with pytest.raises(ValueError, match=r"columns \['channel_fields', 'exchange_factor'\]"):
+    write(tmp_path, "2", [point(2.0)], schema=SCHEMA.remove(SCHEMA.get_field_index("exchange_factor")))
+    with pytest.raises(ValueError, match=r"columns \['exchange_factor'\]"):
         read(tmp_path)
 
 
@@ -242,7 +252,8 @@ def test_bound_states_rows(tmp_path):
 
 def test_wave_function_layout(tmp_path):
     # ψ_c(r) = 10 r + c in the channels c = 0, 1, 2
-    row = state(1.0, 0, -1.0) | {"occupations": [0.5, 0.3, 0.2], "distances": [1, 2], "wave_function": [10, 11, 12, 20, 21, 22]}
+    row = state(1.0, 0, -1.0) | {"occupations": [0.5, 0.3, 0.2], "distances": [1, 2]}
+    row["wave_function"] = tensor([[10.0, 11, 12], [20, 21, 22]])
     write(tmp_path, "1", [row, state(2.0, 0, -1.0)], schema=BOUND_SCHEMA)
 
     data = read(tmp_path).data
@@ -283,9 +294,10 @@ def test_interrupted_point(tmp_path):
 
 
 def test_hamiltonian_terms(tmp_path):
-    fields = [("names", pa.list_(pa.string())), ("couplings", pa.list_(pa.float64())), ("matrices", pa.list_(pa.float64()))]
-    schema = pa.schema([*fields, ("error", pa.string())])
-    row = {"names": ["a", "b", "c"], "couplings": [1, 2, 3], "matrices": list(range(12)), "error": None}
+    fields = [("names", pa.list_(pa.string())), ("couplings", pa.list_(pa.float64()))]
+    schema = pa.schema([*fields, ("matrices", tensor_type(pa.float64(), 3)), ("error", pa.string())])
+    matrices = tensor(np.arange(12.0).reshape(3, 2, 2))
+    row = {"names": ["a", "b", "c"], "couplings": [1, 2, 3], "matrices": matrices, "error": None}
     write(tmp_path, "1", [row], schema=schema, grid=None)
 
     data = read(tmp_path).data
@@ -299,9 +311,9 @@ def test_grid_names(tmp_path):
     log = {"type": "log", "start": {"energy": [1, "K"]}, "end": {"energy": [2, "K"]}, "n": 2}
     grid = {"type": "sum", "components": [{"type": "cartesian", "components": [log, points]}, points]}
     schema = pa.schema(
-        [("energy", pa.float64()), ("l", pa.float64()), ("s_value", pa.list_(pa.float64())), ("error", pa.string())]
+        [("energy", pa.float64()), ("l", pa.float64()), ("s_value", COMPLEX), ("error", pa.string())]
     )
-    rows = [{"energy": e, "l": l, "s_value": [0.6, 0.8], "error": None} for e, l in [(None, 1), (2, 0), (1, 1), (1, 0)]]
+    rows = [{"energy": e, "l": l, "s_value": {"re": 0.6, "im": 0.8}, "error": None} for e, l in [(None, 1), (2, 0), (1, 1), (1, 0)]]
     write(tmp_path, "1", rows, schema=schema, grid=grid)
 
     data = read(tmp_path).data
@@ -319,8 +331,8 @@ def test_different_calculations(tmp_path):
 def test_arrays(tmp_path):
     # the second wave function has more distances, the third point has no state
     rows = [
-        state(1.0, 5, -4.0) | {"distances": [1], "wave_function": [10, 11]},
-        state(2.0, 6, -3.0) | {"distances": [1, 2], "wave_function": [10, 11, 20, 21]},
+        state(1.0, 5, -4.0) | {"distances": [1], "wave_function": tensor([[10.0, 11]])},
+        state(2.0, 6, -3.0) | {"distances": [1, 2], "wave_function": tensor([[10.0, 11], [20, 21]])},
         state(3.0),
     ]
     write(tmp_path, "1", rows, schema=BOUND_SCHEMA)
@@ -365,8 +377,8 @@ def test_missing_result(tmp_path):
 
 def test_failed_point_arrays(tmp_path):
     grid = {"type": "points", "name": "energy", "values": [1, 2]}
-    schema = pa.schema([("energy", pa.float64()), ("s_value", pa.list_(pa.float64())), ("error", pa.string())])
-    rows = [{"energy": 1, "s_value": [0.6, 0.8], "error": None}, {"energy": 2, "s_value": None, "error": "failed"}]
+    schema = pa.schema([("energy", pa.float64()), ("s_value", COMPLEX), ("error", pa.string())])
+    rows = [{"energy": 1, "s_value": {"re": 0.6, "im": 0.8}, "error": None}, {"energy": 2, "s_value": None, "error": "failed"}]
     write(tmp_path, "1", rows, schema=schema, grid=grid)
 
     dataset = read(tmp_path)
@@ -531,7 +543,7 @@ def test_plot_many_groups(tmp_path):
 
 def test_wrong_plot(tmp_path):
     dataset = levels(tmp_path, [[1.0], [2.0]])
-    with pytest.raises(ValueError, match="cannot be in GHz, it is in G"):
+    with pytest.raises(ValueError, match="cannot be in GHz, expected a unit like G"):
         dataset.plot("energies", x_unit=GHz)
     with pytest.raises(ValueError, match="not a column of real numbers"):
         dataset.plot("error")
@@ -586,3 +598,27 @@ def test_cross_sections(tmp_path):
     write(tmp_path / "bound", "1", [state(1.0)], schema=BOUND_SCHEMA)
     with pytest.raises(ValueError, match="not a scattering dataset"):
         read(tmp_path / "bound").cross_sections()
+
+
+def test_quantities(tmp_path):
+    # a complex list, a tensor with an empty dimension and quantities, of a calculation unknown to the reader
+    energy = pa.field("energies", pa.list_(pa.float64()), metadata={"quantity": "Energy"})
+    amplitudes, block = pa.field("amplitudes", pa.list_(COMPLEX)), pa.field("block", tensor_type(pa.float64(), 2))
+    time = pa.field("lifetime", pa.float64(), metadata={"quantity": "Time"})
+    schema = pa.schema([("magnetic_field", pa.float64()), energy, amplitudes, block, time, ("error", pa.string())])
+    row = {"magnetic_field": 1.0, "energies": [1.0], "lifetime": 2.0, "error": None}
+    row |= {"amplitudes": [{"re": 1.0, "im": np.inf}, {"re": 2.0, "im": 0.0}], "block": tensor(np.zeros((0, 4)))}
+    write(tmp_path, "1", [row], schema=schema)
+
+    dataset = read(tmp_path)
+    np.testing.assert_array_equal(dataset["amplitudes"], [[complex(1, np.inf), 2]])
+    assert dataset["block"].shape == (1, 0, 4)
+    assert dataset.units == {"magnetic_field": Gauss, "energies": Hartree}
+    assert dataset.plot("energies", x="magnetic_field").get_ylabel() == "Energies [Hartree]"
+
+
+def test_old_version(tmp_path):
+    path = write(tmp_path, "1", [point(1.0)])
+    path.write_bytes(path.read_bytes().replace(b"format_version", b"format_versioN"))
+    with pytest.raises(ValueError, match="format version None, expected 2$"):
+        read(tmp_path)

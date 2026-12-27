@@ -5,7 +5,6 @@ use std::sync::Arc;
 use cc_dataset::arrow_array::{
     ArrayRef,
     Float64Array,
-    StringArray,
     StructArray,
     UInt32Array,
     new_null_array,
@@ -53,7 +52,7 @@ impl From<&AsymptoticChannel> for ChannelRow {
 ///
 /// The numbers from the name of a channel are null if the channels have no names: `degeneracy`,
 /// `label` (the [`numbers`](ChannelName::numbers) by the labels of the particles, whose fields are
-/// in the column of [`fields_row`]) and `levels` (the energy level of each particle).
+/// in the column of [`label_fields`]) and `levels` (the energy level of each particle).
 pub(crate) fn channels_type(with_momentum: bool) -> DataType {
     list_type(DataType::Struct(channel_fields(with_momentum)))
 }
@@ -105,8 +104,8 @@ pub(crate) fn channels_row(channels: &[ChannelRow], momenta: Option<Vec<f64>>, n
 
         columns.extend([
             Arc::new(degeneracies),
-            list_rows(Arc::new(label_values), labels.iter().map(Vec::len)),
-            list_rows(Arc::new(UInt32Array::from_iter_values(levels)), names.iter().map(|_| 2)),
+            list_rows(Arc::new(label_values), labels.iter().map(|x| Some(x.len()))),
+            list_rows(Arc::new(UInt32Array::from_iter_values(levels)), names.iter().map(|_| Some(2))),
         ]);
     } else {
         let missing = fields[columns.len()..].iter();
@@ -116,15 +115,8 @@ pub(crate) fn channels_row(channels: &[ChannelRow], momenta: Option<Vec<f64>>, n
     list_row(Arc::new(StructArray::new(fields, columns, None)))
 }
 
-/// Returns the type of the column `channel_fields`, see [`fields_row`].
-pub(crate) fn fields_type() -> DataType {
-    list_type(DataType::Utf8)
-}
-
-/// Returns a row with the fields of the labels of channels, or null without `names`.
-pub(crate) fn fields_row(names: Option<&ChannelNames>) -> ArrayRef {
-    match names {
-        Some(names) => list_row(Arc::new(StringArray::from_iter_values(names.fields(NameForm::Labels)))),
-        None => new_null_array(&fields_type(), 1),
-    }
+/// Returns the fields of the labels of channels for the column `channel_fields`, `None` without
+/// `names`.
+pub(crate) fn label_fields(names: Option<&ChannelNames>) -> Option<Vec<Box<str>>> {
+    names.map(|names| names.fields(NameForm::Labels))
 }

@@ -5,18 +5,12 @@
 //! orbital angular momentum `l` of the channel and the reduced mass of the system; the energy `E`
 //! is measured from the channel's threshold, so the asymptotic terms do not enter.
 
-use std::sync::Arc;
-
 use anyhow::{
     Result,
     ensure,
 };
-use cc_dataset::arrow_array::{
-    ArrayRef,
-    UInt64Array,
-};
-use cc_dataset::arrow_schema::DataType;
-use cc_dataset::list_type;
+use cc_dataset::arrow_array::ArrayRef;
+use cc_dataset::arrow_schema::Field;
 use cc_system::System;
 use coupled_chan::cc_propagator::{
     Boundary as PropagationBoundary,
@@ -70,9 +64,10 @@ use crate::modifier::{
     Modify,
 };
 use crate::record::{
+    ColumnValue,
     Record,
-    float_list_row,
-    float_row,
+    Tensor,
+    with_quantity,
 };
 
 /// The potential of a single-channel system: the radial terms' curves scaled by their masking
@@ -191,8 +186,6 @@ pub struct SingleChanScatteringInput {
 }
 
 /// The S-matrix element of a single-channel collision and the quantities derived from it.
-///
-/// As a [`Record`], `s_value` is the list of its real and imaginary part.
 #[derive(Debug, Clone, Copy)]
 pub struct SValueData {
     pub s_value: Complex64,
@@ -202,21 +195,21 @@ pub struct SValueData {
 }
 
 impl Record for SValueData {
-    fn columns() -> Vec<(&'static str, DataType)> {
+    fn columns() -> Vec<Field> {
         vec![
-            ("s_value", list_type(DataType::Float64)),
-            ("momentum", DataType::Float64),
-            ("s_length", DataType::Float64),
-            ("cross_section", DataType::Float64),
+            Complex64::field("s_value"),
+            f64::field("momentum"),
+            with_quantity(f64::field("s_length"), Length),
+            f64::field("cross_section"),
         ]
     }
 
     fn row(&self) -> Vec<ArrayRef> {
         vec![
-            float_list_row(Some([self.s_value.re, self.s_value.im])),
-            float_row(self.momentum),
-            float_row(self.s_length),
-            float_row(self.cross_section),
+            self.s_value.to_row(),
+            self.momentum.to_row(),
+            self.s_length.to_row(),
+            self.cross_section.to_row(),
         ]
     }
 }
@@ -321,7 +314,8 @@ impl SingleChanBoundInput {
 
 /// A located single-channel bound state.
 ///
-/// As a [`Record`], `distances` and `wave_function` are the wave function, null if not asked for.
+/// As a [`Record`], `distances` and `wave_function` are the wave function, its values with the
+/// indices of the distance and the channel (only 0) as for several channels, null if not asked for.
 #[derive(Clone, Debug)]
 pub struct SingleChanBoundData {
     pub nodes: u64,
@@ -332,23 +326,24 @@ pub struct SingleChanBoundData {
 }
 
 impl Record for SingleChanBoundData {
-    fn columns() -> Vec<(&'static str, DataType)> {
+    fn columns() -> Vec<Field> {
         vec![
-            ("nodes", DataType::UInt64),
-            ("parameter", DataType::Float64),
-            ("distances", list_type(DataType::Float64)),
-            ("wave_function", list_type(DataType::Float64)),
+            u64::field("nodes"),
+            f64::field("parameter"),
+            with_quantity(Option::<Vec<f64>>::field("distances"), Length),
+            Option::<Tensor<f64, 2>>::field("wave_function"),
         ]
     }
 
     fn row(&self) -> Vec<ArrayRef> {
-        let wave_function = self.wave_function.as_ref();
+        let distances = self.wave_function.as_ref().map(|x| x.distances.clone());
+        let wave_function = (self.wave_function.as_ref()).map(|x| Tensor::new(x.values.clone(), [x.values.len(), 1]));
 
         vec![
-            Arc::new(UInt64Array::from(vec![self.nodes])),
-            float_row(self.parameter),
-            float_list_row(wave_function.map(|x| x.distances.iter().copied())),
-            float_list_row(wave_function.map(|x| x.values.iter().copied())),
+            self.nodes.to_row(),
+            self.parameter.to_row(),
+            distances.to_row(),
+            wave_function.to_row(),
         ]
     }
 }
@@ -501,8 +496,10 @@ mod tests {
 
     use super::*;
     use crate::record::test_utils::{
+        complex,
         list,
         record_batch,
+        tensor,
     };
     use crate::toy::{
         Params,
@@ -694,7 +691,7 @@ mod tests {
         assert_eq!(row["nodes"].as_primitive::<UInt64Type>().value(0), 3);
         assert_eq!(row["parameter"].as_primitive::<Float64Type>().value(0), -0.5);
         assert_eq!(list(&row, "distances"), [1.0, 2.0, 4.0]);
-        assert_eq!(list(&row, "wave_function"), [0.1, 0.2, 0.3]);
+        assert_eq!(tensor(&row, "wave_function"), (vec![0.1, 0.2, 0.3], vec![3, 1]));
 
         data.wave_function = None;
         let row = record_batch(&data);
@@ -710,7 +707,7 @@ mod tests {
             cross_section: 3.0,
         });
 
-        assert_eq!(list(&row, "s_value"), [0.6, 0.8]);
+        assert_eq!(complex(&row["s_value"]), [[0.6, 0.8]]);
         let values = ["momentum", "s_length", "cross_section"].map(|name| row[name].as_primitive::<Float64Type>().value(0));
         assert_eq!(values, [1.0, 2.0, 3.0]);
     }
