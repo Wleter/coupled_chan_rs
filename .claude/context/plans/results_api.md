@@ -47,9 +47,9 @@ code around it is:
 4. **`ds.plot(y, x=None, by=None, unit=None, ax=None, **kwargs)`** — a line per list element; `x` is the only scanned
    parameter by default, an error lists the candidates if there are several; labels with units; failed points are gaps.
    Returns `Axes`, so a figure for a paper starts from it. No other plot types.
-   Not covered: wave functions (`[row, distance, channel]`), complex columns.
-5. **Scattering quantities as columns** (W5): `ds["scattering_length"]`, later `sigma_*` and `rate_*` from
-   `rates.cross_sections`. `SMatrix` stays for the rest.
+   Not covered: wave functions (`[row, distance, channel]`), gaps at the poles of scattering lengths.
+5. **Scattering quantities as columns** (W5): `ds["scattering_length"]`, and `sigma_*` and `rate_*` with
+   `ds.cross_sections(g)`. Sums over a parameter still use the table: `rates.sum_over(rates.cross_sections(ds.data))`. `SMatrix` stays for the rest.
 6. **Nullable integers** (W8): `Int64` for integer columns.
 
 ### B. Rust: columns that describe themselves
@@ -89,7 +89,7 @@ Each is useful without the next ones.
 |---|---------|------|--------|
 | 1 | `read`, `Dataset`, stacked arrays, integers (A1, A6) | S | done |
 | 2 | Units and names from the input, `plot` (A2–A4); port `li2.py` as the test of the API | M | done |
-| 3 | Scattering quantities (A5) | S | open |
+| 3 | Scattering quantities (A5) | S | done |
 | 4 | `ColumnValue`, metadata, generic decoder (B7, B8 without the derive); port the existing files | M | open |
 | 5 | `derive(Record)`, port the records; quantities of grid parameters (B9) | M | open |
 
