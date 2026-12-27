@@ -13,11 +13,15 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from functools import cached_property
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
 import pyarrow as pa
+from units.atomic_units import INPUT_UNITS, Unit
+
+if TYPE_CHECKING:
+    from matplotlib.axes import Axes
 
 FORMAT_VERSION = "1"
 
@@ -32,6 +36,16 @@ SCATTERING_RESULTS = ["total_energy", "reduced_mass", "flux_defect", "s_matrix",
 
 #: Columns of a scattering dataset that describe the S matrix and its channels.
 _S_MATRIX_COLUMNS = ("channels", "channel_fields", "entrance_channel", "exchange_factor", "s_matrix", "s_0_matrix")
+
+#: Results that are values of the parameter searched by a calculation, renamed after it.
+_SEARCHED_RESULTS = {"parameter": "{}", "parameter_res": "{}_res"}
+
+#: Other results in the unit of the searched parameter.
+_SEARCHED_UNIT_RESULTS = ("width",)
+
+#: Colors of up to 8 groups in plots, in this order, and the first and last shade for more of them.
+_GROUP_COLORS = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
+_GROUP_SHADES = ("#84b9f3", "#0e3d7e")
 
 #: Fields of the names of channels that describe the relative motion, the others are of the particles.
 _RELATIVE_FIELDS = ("l", "m_l", "N", "M_N")
@@ -201,6 +215,8 @@ class Dataset:
     results: list[str]
     #: Problem input of the newest file. Inputs that differ between the files are in `data`.
     input: dict[str, Any]
+    #: Units in the input of the parameters and of the results that are values of a parameter.
+    units: dict[str, Unit]
 
     def __getitem__(self, name: str) -> np.ndarray:
         """Returns the column `name` as an array, with the rows of `data` as the first dimension.
@@ -240,13 +256,136 @@ class Dataset:
         return replace(self, data=self.data[self.data["error"].isna()].reset_index(drop=True))
 
     def print_errors(self) -> None:
-        """Prints the parameters, in atomic units, and the error of each failed calculation."""
+        """Prints the parameters, in the units of the input, and the error of each failed calculation."""
         failed = self.data[self.data["error"].notna()]
         print(f"{len(failed)} of {len(self)} rows with errors")
 
         for _, row in failed.iterrows():
-            point = ", ".join(f"{name} = {row[name]}" for name in self.parameters)
+            point = ", ".join(f"{name} = {self._text(name, row[name])}" for name in self.parameters)
             print(f"{point}: {row['error']}" if point else row["error"])
+
+    def plot(
+        self,
+        y: str,
+        x: str | None = None,
+        by: str | None = None,
+        unit: Unit | None = None,
+        x_unit: Unit | None = None,
+        ax: Axes | None = None,
+        **kwargs: Any,
+    ) -> Axes:
+        """Plots the column `y` against the column `x` and returns the axes.
+
+        A list such as `energies` gives a line for each of its elements, all in one color. With `by`, the
+        rows with each value of this column, e.g. `nodes`, are plotted separately: up to 8 values in
+        different colors with a legend, more in shades with a color bar. Missing values are gaps in the
+        lines. Points are drawn instead of lines if a value of `x` is repeated, e.g. for several
+        bound states of a point without `by`.
+
+        By default, `x` is the parameter that has several values, other than `by`; it has to be given if
+        there is more than one. Values are converted to `unit` and `x_unit`, by default to the units in
+        `units`; without them, numbers stay in atomic units, `a.u.` in the labels.
+
+        The lines are added to `ax`, or to a new figure. `kwargs` are passed to `Axes.plot`.
+
+        Raises `ValueError` if `x` is not clear, a unit is of another quantity than the column or a column
+        cannot be plotted: it is not of numbers or has more than one list dimension.
+        """
+        # imported here because it changes the default font size, which reading should not do
+        from cc_analysis.utility import plot
+        from matplotlib.cbook import normalize_kwargs
+        from matplotlib.lines import Line2D
+
+        x = self._scanned(by) if x is None else x
+        x_values, x_label = self._plotted(x, x_unit)
+        y_values, y_label = self._plotted(y, unit)
+        if x_values.ndim > 1 or y_values.ndim > 2:
+            raise ValueError(f"cannot plot {y} {[*y_values.shape]} against {x} {[*x_values.shape]}")
+
+        if ax is None:
+            _, ax = plot(layout="constrained")
+        ax.set_xlabel(x_label)
+        ax.set_ylabel(y_label)
+
+        kwargs = normalize_kwargs(kwargs, Line2D)
+        for rows, style in self._groups_by(by, ax):
+            rows = rows[np.argsort(x_values[rows], kind="stable")]
+            if np.any(np.diff(x_values[rows]) == 0):
+                style |= {"linestyle": "none", "marker": "."}
+            style |= kwargs
+
+            label = style.pop("label", None)
+            lines = ax.plot(x_values[rows], y_values[rows], **style)
+            if label is not None and lines:
+                lines[0].set_label(label)  # one entry in the legend for all elements of a list
+        if ax.get_legend_handles_labels()[0]:
+            ax.legend()
+
+        return ax
+
+    def _scanned(self, by: str | None) -> str:
+        """Returns the only parameter with several values, except `by`."""
+        names = [x for x in self.parameters if x != by and self.data[x].nunique() > 1]
+        if len(names) != 1:
+            raise ValueError(f"give x, the parameters with several values are {names}")
+
+        return names[0]
+
+    def _plotted(self, name: str, unit: Unit | None = None) -> tuple[np.ndarray, str]:
+        """Returns the values of the column `name` in `unit`, or its unit in `units`, and their label."""
+        values = self[name]
+        if values.dtype.kind not in "iuf":
+            raise ValueError(f"cannot plot {name}, it is not a column of real numbers: {_description(self.data[name])}")
+
+        known = self.units.get(name)
+        if unit is not None and known is not None and unit.quantity.dimension() != known.quantity.dimension():
+            raise ValueError(f"{name} cannot be in {unit.symbol}, it is in {known.symbol} in the input")
+        unit = known if unit is None else unit
+
+        label = name.replace("_", " ")
+        label = label[0].upper() + label[1:]
+        if unit is not None:
+            return values * unit, f"{label} [{unit.symbol}]"
+
+        is_integer = pd.api.types.is_integer_dtype(self.data[name].dtype)
+
+        return values, label if name in self.parameters or is_integer else f"{label} [a.u.]"
+
+    def _text(self, name: str, value: Any) -> str:
+        """Returns a value of the column `name` as text, in its unit in `units`."""
+        if (unit := self.units.get(name)) is not None:
+            return f"{value * unit:.10g} {unit.symbol}"
+
+        return f"{value:.10g}" if isinstance(value, (int, float)) else str(value)
+
+    def _groups_by(self, by: str | None, ax: Axes) -> list[tuple[np.ndarray, dict[str, Any]]]:
+        """Returns the positions of the rows with each value of `by`, or of all rows, and the style of
+        their lines in `ax`. If there are too many values for a legend, adds a color bar to `ax`."""
+        if by is None:
+            used = {line.get_color() for line in ax.get_lines()}
+            color = next((x for x in _GROUP_COLORS if x not in used), _GROUP_COLORS[0])
+
+            return [(np.arange(len(self)), {"color": color})]
+
+        present = self.data[by].notna().to_numpy()
+        numbers = _groups(pd.Series(self[by]))
+        groups = [np.flatnonzero(present & (numbers == x)) for x in np.unique(numbers[present])]
+        first = [self.data[by].iloc[rows[0]] for rows in groups]
+        if len(groups) <= len(_GROUP_COLORS):
+            labels = [f"{by.replace('_', ' ')} = {self._text(by, x)}" for x in first]
+
+            return [(rows, {"color": c, "label": x}) for rows, c, x in zip(groups, _GROUP_COLORS, labels)]
+
+        from matplotlib.cm import ScalarMappable
+        from matplotlib.colors import LinearSegmentedColormap, Normalize
+
+        values, label = self._plotted(by)
+        shades = ScalarMappable(
+            Normalize(np.nanmin(values), np.nanmax(values)), LinearSegmentedColormap.from_list("groups", _GROUP_SHADES)
+        )
+        ax.figure.colorbar(shades, ax=ax, label=label)
+
+        return [(rows, {"color": shades.to_rgba(values[rows[0]])}) for rows in groups]
 
     def __len__(self) -> int:
         return len(self.data)
@@ -297,6 +436,10 @@ def read(path: str | Path) -> Dataset:
     - `input.<path>` for each input that differs between the files, as written in the input files;
     - the results of the calculation by name, lists as arrays and `channels` as a list of dictionaries;
     - `error`, the message of a failed calculation, missing for a successful one.
+
+    The value of a searched parameter has its name, e.g. `energy` of bound states and
+    `magnetic_field_res` of resonances, instead of `parameter` and `parameter_res` in the files. The
+    names are kept if the files are of searches over different parameters.
 
     Results are missing in the row of a failed calculation and in the only row of a point where
     nothing was found, e.g. no bound state in the searched range. Some results are reshaped:
@@ -388,21 +531,56 @@ def _read_part(path: Path) -> _Part | None:
         warnings.warn(f"{path} is not finished, {len(rows)} rows read")
 
     problem_input = json.loads(metadata["input"])
-    grid = _grid_names(problem_input["calculation_parameters"].get("grid"))
+    grid = list(dict.fromkeys(name for name, _ in _grid_values(problem_input["calculation_parameters"].get("grid"))))
     results = [name for name in reader.schema.names if name not in grid]
 
     return _Part(problem_input, grid, results, rows, finished)
 
 
-def _grid_names(grid: dict[str, Any] | None) -> list[str]:
-    """Returns the names of the parameters of a grid in the problem input, each once."""
+def _grid_values(grid: dict[str, Any] | None) -> Iterator[tuple[str, Any]]:
+    """Yields the names of the parameters of a grid in the problem input and their values written
+    there, a parameter for each of its values."""
     if grid is None:
-        return []
+        return
     if "components" in grid:
-        return list(dict.fromkeys(name for x in grid["components"] for name in _grid_names(x)))
+        for component in grid["components"]:
+            yield from _grid_values(component)
+    elif "name" in grid:
+        yield from ((grid["name"], value) for value in grid["values"])
+    else:  # a linear or log grid has limits `{name: value}`
+        yield from grid["start"].items()
+        yield from grid["end"].items()
 
-    # points have a name, a linear or log grid has limits `{name: value}`
-    return [grid["name"]] if "name" in grid else list(grid["start"])
+
+def _searched_limit(problem_input: dict[str, Any]) -> tuple[str, Any] | None:
+    """Returns the name of the parameter searched by the calculation and the upper limit of the search,
+    `None` without a search."""
+    parameters = problem_input["calculation_parameters"]
+    search = parameters.get("bound_input", parameters).get("dependant")
+
+    return None if search is None else next(iter(search["max"].items()))
+
+
+def _input_unit(value: Any) -> Unit | None:
+    """Returns the unit of a `[number, unit]` pair, `None` for other values and unknown units."""
+    return INPUT_UNITS.get(value[1]) if isinstance(value, list) and len(value) == 2 else None
+
+
+def _units(parts: list[_Part], names: dict[str, str], searched: str | None) -> dict[str, Unit]:
+    """Returns the units of the parameters of the grid and of the results that are values of the
+    `searched` parameter, with the new `names` of results. The newest file has precedence."""
+    units = {}
+    for part in parts:
+        grid = _grid_values(part.input["calculation_parameters"].get("grid"))
+        units |= {name: unit for name, x in grid if (unit := _input_unit(x))}
+
+        limit = _searched_limit(part.input)
+        if searched is not None and limit is not None and (unit := _input_unit(limit[1])):
+            units |= dict.fromkeys(
+                [names.get(x, x) for x in (*_SEARCHED_RESULTS, *_SEARCHED_UNIT_RESULTS) if x in part.results], unit
+            )
+
+    return units
 
 
 def _join(
@@ -436,7 +614,19 @@ def _join(
     if differing:
         warnings.warn(f"{differing} points were calculated several times with different results, one of them is kept")
 
-    return Dataset(data.iloc[kept].reset_index(drop=True), parameters, results, parts[-1].input)
+    limits = {None if (x := _searched_limit(part.input)) is None else x[0] for part in parts}
+    searched = limits.pop() if len(limits) == 1 else None
+    names = {x: new.format(searched) for x, new in _SEARCHED_RESULTS.items() if x in results} if searched else {}
+    if any(x in data for x in names.values()):
+        names = {}
+
+    return Dataset(
+        data=data.iloc[kept].reset_index(drop=True).rename(columns=names),
+        parameters=parameters,
+        results=[names.get(x, x) for x in results],
+        input=parts[-1].input,
+        units=_units(parts, names, searched),
+    )
 
 
 def _scalar_types(schema: pa.Schema, results: list[str]) -> dict[str, str]:

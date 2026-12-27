@@ -6,6 +6,7 @@ import pyarrow as pa
 import pytest
 
 from cc_analysis.dataset import read
+from units.atomic_units import Gauss, GHz, Kelvin, Tesla, kV_per_cm
 
 CHANNEL = pa.struct(
     [("index", pa.uint32()), ("state", pa.uint32()), ("l", pa.uint32()), ("threshold", pa.float64()), ("momentum", pa.float64())]
@@ -82,12 +83,12 @@ def state(field, nodes=None, parameter=None, error=None):
     return {"magnetic_field": field, "nodes": nodes, "parameter": parameter, "error": error}
 
 
-def write(directory, name, rows, projection=0, schema=SCHEMA, grid=FIELD_GRID):
+def write(directory, name, rows, projection=0, schema=SCHEMA, grid=FIELD_GRID, **parameters):
     """Writes a finished part and returns its path."""
     problem_input = {
         "basis_recipe": {"projection": projection},
         "parameters": {"red_mass": [2, "u"]},
-        "calculation_parameters": {"save_filepath": name, "grid": grid},
+        "calculation_parameters": {"save_filepath": name, "grid": grid} | parameters,
     }
     metadata = {"format_version": "1", "input": json.dumps(problem_input)}
 
@@ -375,14 +376,14 @@ def test_failed_point_arrays(tmp_path):
 
 def test_errors(tmp_path, capsys):
     # nothing was found at the third point, which is not an error
-    write(tmp_path, "1", [state(1.0, 5, -4.0), state(2.0, error="no channel"), state(3.0)], schema=BOUND_SCHEMA)
+    write(tmp_path, "1", [state(1.0 / Gauss, 5, -4.0), state(2.0 / Gauss, error="no channel"), state(3.0 / Gauss)], schema=BOUND_SCHEMA)
     dataset = read(tmp_path)
 
     dataset.print_errors()
-    assert capsys.readouterr().out == "1 of 3 rows with errors\nmagnetic_field = 2.0: no channel\n"
+    assert capsys.readouterr().out == "1 of 3 rows with errors\nmagnetic_field = 2 G: no channel\n"
 
     successful = dataset.skip_failed()
-    np.testing.assert_array_equal(successful["magnetic_field"], [1, 3])
+    np.testing.assert_array_equal(successful["magnetic_field"] * Gauss, [1, 3])
     np.testing.assert_array_equal(successful["parameter"], [-4, np.nan])
     assert successful.parameters == dataset.parameters and len(dataset) == 3
     successful.print_errors()
@@ -434,3 +435,104 @@ def test_channels_of_levels(tmp_path):
         data = read(tmp_path).data
     assert data["channels"][0] == [{"index": 0, "threshold": 1.0 + 1e-12, "label": [0.0, 0.5]}]
     assert list(data["channel_fields"][0]) == ["l", "f"]
+
+
+def searched(name, unit):
+    """Limits of a search over the parameter `name`."""
+    return {"min": {name: [-2, unit]}, "max": {name: [0, unit]}, "err": {name: [1, "Hz"]}}
+
+
+def bound_states(directory):
+    """States with 5 and 6 nodes at the fields 1, 2, 3 G, the second one is missing at 2 G."""
+    states = [(1, 5, -4), (1, 6, -2), (2, 5, -3), (3, 5, -2), (3, 6, -1)]
+    rows = [state(field / Gauss, nodes, energy / GHz) for field, nodes, energy in states]
+    write(directory, "1", rows, schema=BOUND_SCHEMA, dependant=searched("energy", "GHz"))
+
+    return read(directory)
+
+
+def test_searched_parameter(tmp_path):
+    dataset = bound_states(tmp_path)
+    assert "energy" in dataset.results and "parameter" not in dataset.data
+    assert dataset.units == {"magnetic_field": Gauss, "energy": GHz}
+    assert dataset["energy"][0] == -4 / GHz
+
+    # files of searches over different parameters
+    write(tmp_path, "2", [state(9.0, 5, 1.0)], schema=BOUND_SCHEMA, dependant=searched("electric_field", "kV/cm"))
+    dataset = read(tmp_path)
+    assert "parameter" in dataset.results
+    assert dataset.units == {"magnetic_field": Gauss}
+
+
+def test_resonance_units(tmp_path):
+    schema = pa.schema([(name, pa.float64()) for name in ("parameter_res", "a_bg", "width")] + [("error", pa.string())])
+    row = {"parameter_res": 1.0, "a_bg": 2.0, "width": 3.0, "error": None}
+    write(tmp_path, "1", [row], schema=schema, grid=None, bound_input={"dependant": searched("electric_field", "kV/cm")})
+
+    dataset = read(tmp_path)
+    assert dataset.results == ["electric_field_res", "a_bg", "width", "error"]
+    assert dataset.units == {"electric_field_res": kV_per_cm, "width": kV_per_cm}
+
+
+def test_plot_groups(tmp_path):
+    ax = bound_states(tmp_path).plot("energy", by="nodes")
+    assert (ax.get_xlabel(), ax.get_ylabel()) == ("Magnetic field [G]", "Energy [GHz]")
+    assert [x.get_label() for x in ax.get_lines()] == ["nodes = 5", "nodes = 6"]
+    np.testing.assert_allclose(ax.get_lines()[0].get_xydata(), [[1, -4], [2, -3], [3, -2]], rtol=1e-12)
+    np.testing.assert_allclose(ax.get_lines()[1].get_xydata(), [[1, -2], [3, -1]], rtol=1e-12)
+    assert all(x.get_linestyle() == "-" for x in ax.get_lines())
+
+    # two states at a field cannot be joined by a line
+    (line,) = bound_states(tmp_path).plot("energy", unit=Kelvin, x_unit=Tesla).get_lines()
+    assert line.get_linestyle() == "None"
+    np.testing.assert_allclose(line.get_xydata()[0], [1e-4, -4 / GHz * Kelvin], rtol=1e-12)
+
+
+def levels(directory, rows):
+    """A dataset with the energies in `rows` at the fields 1, 2, ... G; `None` is a failed point."""
+    schema = pa.schema([("magnetic_field", pa.float64()), ("energies", pa.list_(pa.float64())), ("error", pa.string())])
+    points = [
+        {"magnetic_field": (i + 1) / Gauss, "energies": x, "error": "failed" if x is None else None} for i, x in enumerate(rows)
+    ]
+    write(directory, "1", points, schema=schema)
+
+    return read(directory)
+
+
+def test_plot_lists(tmp_path):
+    dataset = levels(tmp_path, [[1.0, 2.0], None, [3.0, 4.0]])
+    ax = dataset.plot("energies", label="all", ls="--")
+    lines = ax.get_lines()
+    assert ax.get_ylabel() == "Energies [a.u.]"
+    np.testing.assert_array_equal([x.get_ydata() for x in lines], [[1, np.nan, 3], [2, np.nan, 4]])
+    assert lines[0].get_color() == lines[1].get_color() and lines[0].get_linestyle() == "--"
+    assert ax.get_legend_handles_labels()[1] == ["all"]
+
+    # the second dataset in the same axes has another color
+    assert dataset.plot("energies", ax=ax) is ax
+    assert ax.get_lines()[2].get_color() != lines[0].get_color()
+
+
+def test_plot_many_groups(tmp_path):
+    grid = {"type": "cartesian", "components": [FIELD_GRID, {"type": "points", "name": "l", "values": list(range(9))}]}
+    schema = pa.schema([("magnetic_field", pa.float64()), ("l", pa.float64()), ("a", pa.float64()), ("error", pa.string())])
+    rows = [{"magnetic_field": b, "l": l, "a": b + l, "error": None} for b in (0, 1) for l in range(9)]
+    write(tmp_path, "1", rows, schema=schema, grid=grid)
+
+    dataset = read(tmp_path)
+    ax = dataset.plot("a", by="l")
+    assert len({x.get_color() for x in ax.get_lines()}) == 9
+    assert ax.get_legend() is None and ax.figure.axes[1].get_ylabel() == "L"
+
+    with pytest.raises(ValueError, match=r"\['magnetic_field', 'l'\]"):
+        dataset.plot("a")
+
+
+def test_wrong_plot(tmp_path):
+    dataset = levels(tmp_path, [[1.0], [2.0]])
+    with pytest.raises(ValueError, match="cannot be in GHz, it is in G"):
+        dataset.plot("energies", x_unit=GHz)
+    with pytest.raises(ValueError, match="not a column of real numbers"):
+        dataset.plot("error")
+    with pytest.raises(ValueError, match=r"cannot plot magnetic_field \[2\] against energies"):
+        dataset.plot("magnetic_field", x="energies")

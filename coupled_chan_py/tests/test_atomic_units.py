@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 import pytest
-from units.atomic_units import GHz
+from units.atomic_units import INPUT_UNITS, GHz
 
 
 @pytest.mark.parametrize("values", [np.array([[1.0, 2.0], [3.0, 4.0]]), pd.Series([1.0, 2.0])])
@@ -14,3 +14,11 @@ def test_arrays_are_converted_to_floats(values):
         assert type(converted) is type(values)
         assert converted.dtype == np.float64
         np.testing.assert_allclose(converted, expected, rtol=1e-15)
+
+
+@pytest.mark.parametrize(
+    ("name", "in_atomic_units"),
+    [("au", 1), ("Kelvin", 3.166811563e-6), ("Gauss", 4.254382157e-10), ("kV/cm", 1.944690381e-7), ("D", 0.3934302695)],
+)
+def test_input_units(name, in_atomic_units):
+    assert 1 / INPUT_UNITS[name] == pytest.approx(in_atomic_units, rel=1e-8)

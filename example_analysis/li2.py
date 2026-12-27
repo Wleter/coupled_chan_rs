@@ -32,6 +32,7 @@ NON_REACTIVE_COLOR = "#2a78d6"
 REACTIVE_COLOR = "#eb6834"
 
 
+
 # %%
 def scattering_lengths(name: str) -> tuple[NDArray[np.float64], NDArray[np.complex128]]:
     """Returns the magnetic fields in gauss and the scattering lengths in bohr of a dataset."""
@@ -94,9 +95,9 @@ ax.legend();
 # without a reaction. `Δ` and `a_bg` are missing for a resonance that is too narrow to be fitted.
 
 # %%
-resonances = read(CFG.DATA_PATH / "resonances").data.dropna(subset=["parameter_res"])
+resonances = read(CFG.DATA_PATH / "resonances").data.dropna(subset=["magnetic_field_res"])
 resonances = resonances.assign(
-    b_res=resonances["parameter_res"] * Gauss,
+    b_res=resonances["magnetic_field_res"] * Gauss,
     width=resonances["width"] * Gauss,
 ).sort_values("b_res")
 resonances[["b_res", "width", "a_bg"]]
@@ -136,13 +137,7 @@ axes[0].legend(loc="lower left");
 # Energies of the separated atoms, the thresholds of the channels. The lowest one is the entrance channel.
 
 # %%
-levels = read(CFG.DATA_PATH / "levels")
-
-fig, ax = plot(figsize=(8, 5), layout="constrained")
-
-ax.plot(levels["magnetic_field"] * Gauss, levels["energies"] * GHz, lw=2, color=NON_REACTIVE_COLOR)
-ax.set_xlabel("Magnetic field [G]")
-ax.set_ylabel("Energy [GHz]")
+ax = read(CFG.DATA_PATH / "levels").plot("energies", unit=GHz)
 ax.set_xlim(0, 1200);
 
 # %% [markdown]
@@ -154,29 +149,18 @@ ax.set_xlim(0, 1200);
 # fields (`bounds`), the points from the search over the field at given energies (`fields`).
 
 # %%
-STATE_COLORS = ["#1baf7a", "#4a3aa7"]
-
-bounds = read(CFG.DATA_PATH / "bounds").data.dropna(subset=["parameter"])
-bounds = bounds.assign(b=bounds["magnetic_field"] * Gauss, e=bounds["parameter"] * GHz)
-fields = read(CFG.DATA_PATH / "fields").data.dropna(subset=["parameter"])
-fields = fields.assign(b=fields["parameter"] * Gauss, e=fields["energy"] * GHz)
+bounds = read(CFG.DATA_PATH / "bounds")
+fields = read(CFG.DATA_PATH / "fields")
 
 fig, axes = plot_many(1, 2, figsize=(13, 5), layout="constrained")
 
 for ax in axes:
-    for nodes, color in zip(sorted(bounds["nodes"].unique()), STATE_COLORS, strict=True):
-        state = bounds[bounds["nodes"] == nodes]
-        ax.plot(state["b"], state["e"], lw=2, color=color, label=f"{nodes} nodes")
-        if ax is axes[1]:
-            state = fields[fields["nodes"] == nodes]
-            ax.plot(state["b"], state["e"], "o", ms=8, color=color, markeredgecolor="white")
+    bounds.plot("energy", by="nodes", ax=ax, lw=2)
     for b_res in resonances["b_res"]:
         ax.axvline(b_res, ls=":", color="gray")
-    ax.set_xlabel("Magnetic field [G]")
+fields.plot("energy", x="magnetic_field", by="nodes", ax=axes[1], ls="none", marker="o", ms=8, markeredgecolor="white")
+axes[1].get_legend().remove()  # the colors are the same on the left
 
-axes[0].set_ylabel("Energy [GHz]")
 axes[0].set_xlim(0, 1200)
-axes[0].legend(loc="lower right")
-
 axes[1].set_xlim(600, 630)
 axes[1].set_ylim(-0.095, 0.005);
