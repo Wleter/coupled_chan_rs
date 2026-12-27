@@ -32,7 +32,6 @@ use atomic_systems::interactions::{
 use atomic_systems::orbital::OrbitalRecipe;
 use atomic_systems::selection::StateSelection;
 use cc_calculations::{
-    Calculations,
     Inputs,
     ModifierRecipe,
     ModifierRegistry,
@@ -62,9 +61,7 @@ use unit_systems::quantities::phys_quantities::{
 };
 
 use crate::problems::common::{
-    ScanProblem,
     atom_eigenstates_node,
-    scan_calculations,
     spin_spin_term,
 };
 
@@ -108,57 +105,11 @@ pub struct DiatomInBFieldParams {
 
 type DiatomInputs = ProblemInputs<DiatomInBFieldProblem>;
 
+/// Two atoms in a magnetic field.
+///
 /// Basis modifier `l` (the orbital recipe); parameter modifiers `magnetic_field`, `pec_scaling` and
 /// `red_mass`, all of which bound-state searches may vary; levels over `magnetic_field`.
-impl ScanProblem for DiatomInBFieldProblem {
-    fn basis_mods<C: 'static>() -> ModifierRegistry<DiatomInputs, C> {
-        ModifierRegistry::new().with(
-            "l",
-            ModifierRecipe::update_input(
-                |i: &DiatomInputs| i.basis.recipe,
-                |recipe: &mut DiatomRecipe, l: &OrbitalRecipe| recipe.l = *l,
-            ),
-        )
-    }
-
-    fn params_mods<C: 'static>() -> ModifierRegistry<DiatomInputs, C> {
-        Self::bound_search_mods()
-    }
-
-    fn bound_search_mods<C: 'static>() -> ModifierRegistry<DiatomInputs, C> {
-        Self::levels_mods()
-            .with(
-                "pec_scaling",
-                pec_scaling_recipe(|i: &DiatomInputs| (i.params.pecs, i.params.scalings)),
-            )
-            .with("red_mass", ModifierRecipe::set_input(|i: &DiatomInputs| i.params.red_mass))
-    }
-
-    fn levels_mods<C: 'static>() -> ModifierRegistry<DiatomInputs, C> {
-        ModifierRegistry::new().with(
-            "magnetic_field",
-            ModifierRecipe::set_input(|i: &DiatomInputs| i.params.b_field),
-        )
-    }
-}
-
-pub struct DiatomInBFieldProblem {
-    calculations: Calculations<Self>,
-}
-
-impl Default for DiatomInBFieldProblem {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl DiatomInBFieldProblem {
-    pub fn new() -> Self {
-        Self {
-            calculations: scan_calculations(),
-        }
-    }
-}
+pub struct DiatomInBFieldProblem;
 
 /// Returns the total electronic spins of the atoms of `recipe`.
 fn total_spins(recipe: &DiatomRecipe) -> Vec<HalfU32> {
@@ -285,8 +236,30 @@ impl Problem for DiatomInBFieldProblem {
         builder.build()
     }
 
-    fn calculations(&self) -> &Calculations<Self> {
-        &self.calculations
+    fn basis_mods<C: 'static>() -> ModifierRegistry<DiatomInputs, C> {
+        ModifierRegistry::new().with(
+            "l",
+            ModifierRecipe::update_input(
+                |i: &DiatomInputs| i.basis.recipe,
+                |recipe: &mut DiatomRecipe, l: &OrbitalRecipe| recipe.l = *l,
+            ),
+        )
+    }
+
+    fn bound_search_mods<C: 'static>() -> ModifierRegistry<DiatomInputs, C> {
+        Self::levels_mods()
+            .with(
+                "pec_scaling",
+                pec_scaling_recipe(|i: &DiatomInputs| (i.params.pecs, i.params.scalings)),
+            )
+            .with("red_mass", ModifierRecipe::set_input(|i: &DiatomInputs| i.params.red_mass))
+    }
+
+    fn levels_mods<C: 'static>() -> ModifierRegistry<DiatomInputs, C> {
+        ModifierRegistry::new().with(
+            "magnetic_field",
+            ModifierRecipe::set_input(|i: &DiatomInputs| i.params.b_field),
+        )
     }
 }
 

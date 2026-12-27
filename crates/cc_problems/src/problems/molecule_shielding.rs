@@ -45,7 +45,6 @@ use atomic_systems::rotor_rotor::{
 };
 use atomic_systems::selection::StateSelection;
 use cc_calculations::{
-    Calculations,
     Inputs,
     ModifierRecipe,
     ModifierRegistry,
@@ -79,11 +78,6 @@ use unit_systems::quantities::phys_quantities::{
     ElectricField,
     Energy,
     Mass,
-};
-
-use crate::problems::common::{
-    ScanProblem,
-    scan_calculations,
 };
 
 /// The basis recipe: the molecule, its dressed states, the partial waves and the selected states.
@@ -131,69 +125,12 @@ pub struct MoleculeShieldingParams {
 
 type MoleculeShieldingInputs = ProblemInputs<MoleculeShieldingProblem>;
 
+/// Two identical polar molecules in a static electric field.
+///
 /// Basis modifiers `l`, `n_max`, `n_tilde_max_p` and `n_tilde_max_q`; parameter modifiers
 /// `electric_field` and `red_mass`, both of which bound-state searches may vary; levels over
 /// `electric_field`.
-impl ScanProblem for MoleculeShieldingProblem {
-    fn basis_mods<C: 'static>() -> ModifierRegistry<MoleculeShieldingInputs, C> {
-        ModifierRegistry::new()
-            .with("l", ModifierRecipe::set_input(|i: &MoleculeShieldingInputs| i.basis.l))
-            .with(
-                "n_max",
-                ModifierRecipe::set_input(|i: &MoleculeShieldingInputs| i.basis.n_max),
-            )
-            .with(
-                "n_tilde_max_p",
-                ModifierRecipe::update_input(
-                    |i: &MoleculeShieldingInputs| i.basis.n_tilde_max_p,
-                    |n_tilde_max: &mut Option<u32>, n: &u32| *n_tilde_max = Some(*n),
-                ),
-            )
-            .with(
-                "n_tilde_max_q",
-                ModifierRecipe::update_input(
-                    |i: &MoleculeShieldingInputs| i.basis.n_tilde_max_q,
-                    |n_tilde_max: &mut Option<u32>, n: &u32| *n_tilde_max = Some(*n),
-                ),
-            )
-    }
-
-    fn params_mods<C: 'static>() -> ModifierRegistry<MoleculeShieldingInputs, C> {
-        Self::bound_search_mods()
-    }
-
-    fn bound_search_mods<C: 'static>() -> ModifierRegistry<MoleculeShieldingInputs, C> {
-        Self::levels_mods().with(
-            "red_mass",
-            ModifierRecipe::set_input(|i: &MoleculeShieldingInputs| i.params.red_mass),
-        )
-    }
-
-    fn levels_mods<C: 'static>() -> ModifierRegistry<MoleculeShieldingInputs, C> {
-        ModifierRegistry::new().with(
-            "electric_field",
-            ModifierRecipe::set_input(|i: &MoleculeShieldingInputs| i.params.electric_field),
-        )
-    }
-}
-
-pub struct MoleculeShieldingProblem {
-    calculations: Calculations<Self>,
-}
-
-impl Default for MoleculeShieldingProblem {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl MoleculeShieldingProblem {
-    pub fn new() -> Self {
-        Self {
-            calculations: scan_calculations(),
-        }
-    }
-}
+pub struct MoleculeShieldingProblem;
 
 /// Returns the Hamiltonian `B n² − μ F cos θ` of the rotation `rotation` in a field, with
 /// `rot_const = B` and `stark = μ F`.
@@ -373,8 +310,41 @@ impl Problem for MoleculeShieldingProblem {
         builder.build()
     }
 
-    fn calculations(&self) -> &Calculations<Self> {
-        &self.calculations
+    fn basis_mods<C: 'static>() -> ModifierRegistry<MoleculeShieldingInputs, C> {
+        ModifierRegistry::new()
+            .with("l", ModifierRecipe::set_input(|i: &MoleculeShieldingInputs| i.basis.l))
+            .with(
+                "n_max",
+                ModifierRecipe::set_input(|i: &MoleculeShieldingInputs| i.basis.n_max),
+            )
+            .with(
+                "n_tilde_max_p",
+                ModifierRecipe::update_input(
+                    |i: &MoleculeShieldingInputs| i.basis.n_tilde_max_p,
+                    |n_tilde_max: &mut Option<u32>, n: &u32| *n_tilde_max = Some(*n),
+                ),
+            )
+            .with(
+                "n_tilde_max_q",
+                ModifierRecipe::update_input(
+                    |i: &MoleculeShieldingInputs| i.basis.n_tilde_max_q,
+                    |n_tilde_max: &mut Option<u32>, n: &u32| *n_tilde_max = Some(*n),
+                ),
+            )
+    }
+
+    fn bound_search_mods<C: 'static>() -> ModifierRegistry<MoleculeShieldingInputs, C> {
+        Self::levels_mods().with(
+            "red_mass",
+            ModifierRecipe::set_input(|i: &MoleculeShieldingInputs| i.params.red_mass),
+        )
+    }
+
+    fn levels_mods<C: 'static>() -> ModifierRegistry<MoleculeShieldingInputs, C> {
+        ModifierRegistry::new().with(
+            "electric_field",
+            ModifierRecipe::set_input(|i: &MoleculeShieldingInputs| i.params.electric_field),
+        )
     }
 }
 

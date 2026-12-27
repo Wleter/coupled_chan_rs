@@ -27,6 +27,7 @@ pub mod reactive_scattering;
 pub mod resonances;
 pub mod scattering;
 pub mod single_channel;
+pub mod standard;
 
 /// Returns the W matrix of `system` at the collision energy `energy` (atomic units) above the
 /// threshold of the asymptotic channel `entrance`.

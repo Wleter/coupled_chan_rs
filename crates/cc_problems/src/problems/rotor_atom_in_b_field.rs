@@ -27,7 +27,6 @@ use atomic_systems::rotor_atom::{
 use atomic_systems::selection::StateSelection;
 use atomic_systems::tram::TotalRotationRecipe;
 use cc_calculations::{
-    Calculations,
     Inputs,
     ModifierRecipe,
     ModifierRegistry,
@@ -60,11 +59,7 @@ use unit_systems::quantities::phys_quantities::{
     Mass,
 };
 
-use crate::problems::common::{
-    ScanProblem,
-    scan_calculations,
-    spin_spin_term,
-};
+use crate::problems::common::spin_spin_term;
 
 /// The basis recipe: the rotor, the atom, their rotation and the selected states.
 #[derive(Clone, Debug, Deserialize, Parameters, schemars::JsonSchema)]
@@ -157,72 +152,12 @@ pub struct RotorAtomInBFieldParams {
 
 type RotorAtomInputs = ProblemInputs<RotorAtomInBFieldProblem>;
 
+/// A diatomic rotor and an atom in a magnetic field.
+///
 /// Basis modifiers `n_max`, `l_max` and `n_tot` (the largest `N`, keeping the kind of
 /// [`TotalRotationRecipe`]); parameter modifiers `magnetic_field`, `pes_scaling` and `red_mass`,
 /// all of which bound-state searches may vary; levels over `magnetic_field`.
-impl ScanProblem for RotorAtomInBFieldProblem {
-    fn basis_mods<C: 'static>() -> ModifierRegistry<RotorAtomInputs, C> {
-        let recipe = |i: &RotorAtomInputs| i.basis.recipe;
-
-        ModifierRegistry::new()
-            .with(
-                "n_max",
-                ModifierRecipe::update_input(recipe, |r: &mut RotorAtomRecipe, n: &u32| r.tram.n_max = *n),
-            )
-            .with(
-                "l_max",
-                ModifierRecipe::update_input(recipe, |r: &mut RotorAtomRecipe, l: &u32| r.tram.l_max = Some(*l)),
-            )
-            .with(
-                "n_tot",
-                ModifierRecipe::update_input(recipe, |r: &mut RotorAtomRecipe, n: &u32| match &mut r.tram.n_tot {
-                    TotalRotationRecipe::Single(n_tot)
-                    | TotalRotationRecipe::SingleWithProjection(n_tot, _)
-                    | TotalRotationRecipe::SingleWithProjections(n_tot)
-                    | TotalRotationRecipe::UpTo(n_tot)
-                    | TotalRotationRecipe::UpToAllProjections(n_tot) => *n_tot = *n,
-                }),
-            )
-    }
-
-    fn params_mods<C: 'static>() -> ModifierRegistry<RotorAtomInputs, C> {
-        Self::bound_search_mods()
-    }
-
-    fn bound_search_mods<C: 'static>() -> ModifierRegistry<RotorAtomInputs, C> {
-        Self::levels_mods()
-            .with(
-                "pes_scaling",
-                pes_scaling_recipe(|i: &RotorAtomInputs| (i.params.pes, i.params.scalings)),
-            )
-            .with("red_mass", ModifierRecipe::set_input(|i: &RotorAtomInputs| i.params.red_mass))
-    }
-
-    fn levels_mods<C: 'static>() -> ModifierRegistry<RotorAtomInputs, C> {
-        ModifierRegistry::new().with(
-            "magnetic_field",
-            ModifierRecipe::set_input(|i: &RotorAtomInputs| i.params.b_field),
-        )
-    }
-}
-
-pub struct RotorAtomInBFieldProblem {
-    calculations: Calculations<Self>,
-}
-
-impl Default for RotorAtomInBFieldProblem {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl RotorAtomInBFieldProblem {
-    pub fn new() -> Self {
-        Self {
-            calculations: scan_calculations(),
-        }
-    }
-}
+pub struct RotorAtomInBFieldProblem;
 
 /// Returns the total electronic spins of the rotor and the atom of `recipe`.
 fn total_spins(recipe: &RotorAtomRecipe) -> Vec<HalfU32> {
@@ -328,8 +263,44 @@ impl Problem for RotorAtomInBFieldProblem {
         b.build()
     }
 
-    fn calculations(&self) -> &Calculations<Self> {
-        &self.calculations
+    fn basis_mods<C: 'static>() -> ModifierRegistry<RotorAtomInputs, C> {
+        let recipe = |i: &RotorAtomInputs| i.basis.recipe;
+
+        ModifierRegistry::new()
+            .with(
+                "n_max",
+                ModifierRecipe::update_input(recipe, |r: &mut RotorAtomRecipe, n: &u32| r.tram.n_max = *n),
+            )
+            .with(
+                "l_max",
+                ModifierRecipe::update_input(recipe, |r: &mut RotorAtomRecipe, l: &u32| r.tram.l_max = Some(*l)),
+            )
+            .with(
+                "n_tot",
+                ModifierRecipe::update_input(recipe, |r: &mut RotorAtomRecipe, n: &u32| match &mut r.tram.n_tot {
+                    TotalRotationRecipe::Single(n_tot)
+                    | TotalRotationRecipe::SingleWithProjection(n_tot, _)
+                    | TotalRotationRecipe::SingleWithProjections(n_tot)
+                    | TotalRotationRecipe::UpTo(n_tot)
+                    | TotalRotationRecipe::UpToAllProjections(n_tot) => *n_tot = *n,
+                }),
+            )
+    }
+
+    fn bound_search_mods<C: 'static>() -> ModifierRegistry<RotorAtomInputs, C> {
+        Self::levels_mods()
+            .with(
+                "pes_scaling",
+                pes_scaling_recipe(|i: &RotorAtomInputs| (i.params.pes, i.params.scalings)),
+            )
+            .with("red_mass", ModifierRecipe::set_input(|i: &RotorAtomInputs| i.params.red_mass))
+    }
+
+    fn levels_mods<C: 'static>() -> ModifierRegistry<RotorAtomInputs, C> {
+        ModifierRegistry::new().with(
+            "magnetic_field",
+            ModifierRecipe::set_input(|i: &RotorAtomInputs| i.params.b_field),
+        )
     }
 }
 

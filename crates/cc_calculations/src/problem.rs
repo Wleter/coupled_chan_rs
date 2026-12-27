@@ -24,10 +24,12 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::InputData;
+use crate::calculations::standard::standard_calculations;
 use crate::dependence::{
     Execution,
     Parallelism,
 };
+use crate::modifier::ModifierRegistry;
 
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -104,7 +106,9 @@ pub type ProblemInputs<P> =
 pub type Calculations<P> = BTreeMap<Box<str>, Box<dyn DynCalc<P>>>;
 
 /// A physical problem: a system built on a graph from a basis recipe and parameters, and the
-/// calculations it offers.
+/// calculations it offers, scanned over the inputs that it gives modifiers of.
+///
+/// Usually implemented for a unit struct, which is only its name in the type system.
 pub trait Problem: Send + Sync + Sized + 'static {
     type BasisRecipe: InputData + Parameters;
     type Params: InputData + Parameters;
@@ -124,8 +128,37 @@ pub trait Problem: Send + Sync + Sized + 'static {
     /// parameters.
     fn build(graph: GraphBuilder, inputs: ProblemInputs<Self>) -> System<ProblemInputs<Self>>;
 
-    /// Returns the calculations of the problem.
-    fn calculations(&self) -> &Calculations<Self>;
+    /// Returns the modifiers of the basis recipe, none by default.
+    fn basis_mods<C: 'static>() -> ModifierRegistry<ProblemInputs<Self>, C> {
+        ModifierRegistry::new()
+    }
+
+    /// Returns the modifiers of the parameters, by default those of
+    /// [`bound_search_mods`](Problem::bound_search_mods).
+    fn params_mods<C: 'static>() -> ModifierRegistry<ProblemInputs<Self>, C> {
+        Self::bound_search_mods()
+    }
+
+    /// Returns the modifiers of the parameters that bound-state searches may vary, besides the
+    /// energy; by default those of [`levels_mods`](Problem::levels_mods).
+    ///
+    /// A search brackets states by their node count, so it needs parameters on which the phase
+    /// integrals depend monotonically, e.g. a magnetic field or a full scaling of the potentials.
+    fn bound_search_mods<C: 'static>() -> ModifierRegistry<ProblemInputs<Self>, C> {
+        Self::levels_mods()
+    }
+
+    /// Returns the modifiers of the parameters that the energy levels are scanned over, none by
+    /// default.
+    fn levels_mods<C: 'static>() -> ModifierRegistry<ProblemInputs<Self>, C> {
+        ModifierRegistry::new()
+    }
+
+    /// Returns the calculations of the problem by name, by default the [`standard_calculations`]
+    /// with the modifiers above.
+    fn calculations() -> Calculations<Self> {
+        standard_calculations()
+    }
 
     /// Returns the system with the inputs `basis_recipe` and `params`.
     fn system(basis_recipe: Self::BasisRecipe, params: Self::Params) -> System<ProblemInputs<Self>> {
@@ -206,14 +239,14 @@ impl<P: Problem> DynProblem for P {
 
     fn schema(&self) -> Schema {
         problem_schema::<P::BasisRecipe, P::Params>(P::NAME, P::DESCRIPTION, |generator| {
-            (self.calculations().iter())
+            (P::calculations().iter())
                 .map(|(name, calc)| (name.clone(), calc.subschema(generator)))
                 .collect()
         })
     }
 
     fn run(&self, problem_input: ProblemInput) -> Result<()> {
-        let calculations = self.calculations();
+        let calculations = P::calculations();
         let (calculation, input) = parse_input::<P::BasisRecipe, P::Params>(problem_input)?;
         P::validate(&input.basis_recipe, &input.parameters).context("invalid problem input")?;
 

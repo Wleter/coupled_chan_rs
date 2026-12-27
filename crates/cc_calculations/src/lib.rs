@@ -46,6 +46,7 @@ pub use calculations::scattering::{
     ScatteringCalc,
     scattering_mods,
 };
+pub use calculations::standard::standard_calculations;
 pub use dependence::{
     DependenceCalc,
     SingleCalc,

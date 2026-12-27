@@ -326,6 +326,52 @@ mod tests {
         assert_eq!(basis.element(1)[atom.f], spin!((s, i), hu32!(2), hi32!(1)));
     }
 
+    /// Without a hyperfine coupling the states and their labels are the limit of a weak positive
+    /// one, with a field, where the levels of one `m_f` differ, and without, where all are equal.
+    /// The states are compared up to a sign: in a field two of their coefficients in `|(s i) f
+    /// m_f⟩` can be equally large, and then rounding decides which of them is made positive.
+    #[test]
+    fn test_eigenstates_without_hifi() {
+        for (s, i) in [
+            (hu32!(1 / 2), hu32!(3 / 2)),
+            (hu32!(1), hu32!(1)),
+            (hu32!(3 / 2), hu32!(1 / 2)),
+        ] {
+            let recipe = AtomRecipe {
+                s,
+                i,
+                name: "test".into(),
+            };
+            for (zeeman_e, zeeman_n) in [(0.0, 0.0), (-2.0, 0.0), (-2.0, 1e-3)] {
+                let sorted = |hifi| {
+                    let factors = AtomFactors {
+                        hifi,
+                        zeeman_e,
+                        zeeman_n,
+                    };
+                    let mut states = atom_eigenstates(&recipe, factors);
+                    states.sort_by(|a, b| a.state.labels.cmp(&b.state.labels));
+
+                    states
+                };
+
+                let (states, limit) = (sorted(0.0), sorted(1e-9));
+                assert_eq!(states.len(), limit.len());
+                for (a, b) in states.iter().zip(&limit) {
+                    assert_eq!(a.state.labels, b.state.labels);
+                    let overlap: f64 = a.amplitudes.iter().zip(&b.amplitudes).map(|(x, y)| x.2 * y.2).sum();
+                    for (x, y) in a.amplitudes.iter().zip(&b.amplitudes) {
+                        assert_eq!((x.0, x.1), (y.0, y.1));
+                        assert!(
+                            (x.2 - overlap.signum() * y.2).abs() < 1e-8,
+                            "s = {s}, i = {i}, B g_e = {zeeman_e}: {a:?} != {b:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn test_representations_agree() {
         for m in [hi32!(-2), hi32!(0), hi32!(1)] {

@@ -20,10 +20,10 @@ use crate::problems::single_chan::SingleChanProblem;
 
 pub fn available_problems() -> AvailableProblems {
     let mut problems = AvailableProblems::default();
-    problems.insert(DiatomInBFieldProblem::new());
-    problems.insert(MoleculeShieldingProblem::new());
-    problems.insert(RotorAtomInBFieldProblem::new());
-    problems.insert(SingleChanProblem::new());
+    problems.insert(DiatomInBFieldProblem);
+    problems.insert(MoleculeShieldingProblem);
+    problems.insert(RotorAtomInBFieldProblem);
+    problems.insert(SingleChanProblem);
 
     problems
 }

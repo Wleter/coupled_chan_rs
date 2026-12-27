@@ -1,7 +1,4 @@
-//! Parts shared by the graph problems: the calculations of a problem scanned over its inputs, and
-//! helpers for the terms and states of atoms.
-
-use std::collections::BTreeMap;
+//! Helpers shared by the problems, for the terms and states of atoms.
 
 use atomic_systems::atom::{
     AtomEigenstate,
@@ -12,29 +9,6 @@ use atomic_systems::atom::{
 use atomic_systems::atom_operators::AtomParamsInputs;
 use atomic_systems::diatom::spin_spin_curve;
 use atomic_systems::interactions::Interactions;
-use cc_calculations::calculations::bound_states::BoundStateCalcInput;
-use cc_calculations::calculations::reactive_scattering::{
-    ReactiveScatteringCalc,
-    reactive_scattering_mods,
-};
-use cc_calculations::{
-    AdiabatsCalc,
-    BoundStatesCalc,
-    Calculations,
-    DependenceCalc,
-    EnergyLevelsCalc,
-    HamiltonianTermsCalc,
-    ModifierRegistry,
-    Problem,
-    ProblemInputs,
-    ResonancesCalc,
-    ScatteringCalc,
-    adiabats_mods,
-    bound_states_mods,
-    bound_states_search_mods,
-    hamiltonian_terms_mods,
-    scattering_mods,
-};
 use cc_system::{
     GraphBuilder,
     HamiltonianBuilder,
@@ -46,82 +20,6 @@ use cc_system::{
 use hilbert_space::factor_operator::FactorOperator;
 use unit_systems::quantities::Scalar;
 use unit_systems::quantities::phys_quantities::MagneticField;
-
-/// A problem scanned over its inputs, by the modifiers of its inputs.
-pub trait ScanProblem: Problem {
-    /// Returns the modifiers of the basis recipe.
-    fn basis_mods<C: 'static>() -> ModifierRegistry<ProblemInputs<Self>, C>;
-
-    /// Returns the modifiers of the parameters.
-    fn params_mods<C: 'static>() -> ModifierRegistry<ProblemInputs<Self>, C>;
-
-    /// Returns the modifiers of the parameters that bound-state searches may vary, besides the
-    /// energy.
-    ///
-    /// A search brackets states by their node count, so it needs parameters on which the phase
-    /// integrals depend monotonically, e.g. a magnetic field or a full scaling of the potentials.
-    fn bound_search_mods<C: 'static>() -> ModifierRegistry<ProblemInputs<Self>, C>;
-
-    /// Returns the modifiers of the parameters that the energy levels are scanned over.
-    fn levels_mods<C: 'static>() -> ModifierRegistry<ProblemInputs<Self>, C>;
-}
-
-/// Returns the calculations of the problem `P` with its modifiers:
-///
-/// - `hamiltonian terms`, `adiabats scan`: with the modifiers of their calculation only;
-/// - `levels scan`: over [`ScanProblem::levels_mods`];
-/// - `scattering scan`, `bound states scan`: over the basis, the parameters and their calculation
-///   inputs;
-/// - `resonances scan`: over the basis and the parameters.
-///
-/// Bound states and resonances search over [`ScanProblem::bound_search_mods`] and the energy.
-pub fn scan_calculations<P: ScanProblem>() -> Calculations<P> {
-    let search = || P::bound_search_mods().extend(bound_states_search_mods());
-    let bound_states = BoundStatesCalc::new(search());
-    let resonances = ResonancesCalc::new(BoundStatesCalc::new(search()));
-
-    BTreeMap::from([
-        (
-            "hamiltonian terms".into(),
-            Box::new(DependenceCalc::new(HamiltonianTermsCalc, hamiltonian_terms_mods())) as _,
-        ),
-        (
-            "levels scan".into(),
-            Box::new(DependenceCalc::new(EnergyLevelsCalc, P::levels_mods())) as _,
-        ),
-        (
-            "adiabats scan".into(),
-            Box::new(DependenceCalc::new(AdiabatsCalc, adiabats_mods())) as _,
-        ),
-        (
-            "scattering scan".into(),
-            Box::new(DependenceCalc::new(
-                ScatteringCalc,
-                P::basis_mods().extend(P::params_mods()).extend(scattering_mods()),
-            )) as _,
-        ),
-        (
-            "reactive scattering scan".into(),
-            Box::new(DependenceCalc::new(
-                ReactiveScatteringCalc::new(),
-                P::basis_mods().extend(P::params_mods()).extend(reactive_scattering_mods()),
-            )) as _,
-        ),
-        (
-            "bound states scan".into(),
-            Box::new(DependenceCalc::new(
-                bound_states,
-                P::basis_mods::<BoundStateCalcInput>()
-                    .extend(P::params_mods())
-                    .extend(bound_states_mods()),
-            )) as _,
-        ),
-        (
-            "resonances scan".into(),
-            Box::new(DependenceCalc::new(resonances, P::basis_mods().extend(P::params_mods()))) as _,
-        ),
-    ])
-}
 
 /// Registers the radial term `spin_rot_coupling`, the operator `operator` (`second_order_so` of the
 /// structure) times [`spin_spin_curve`] of the inputs `spin_spin` and `spin_orbit`.

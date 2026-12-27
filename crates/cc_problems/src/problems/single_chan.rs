@@ -66,71 +66,11 @@ pub struct SingleChanParams {
 
 type SingleChanInputs = ProblemInputs<SingleChanProblem>;
 
-pub struct SingleChanProblem {
-    calculations: Calculations<Self>,
-}
-
-impl Default for SingleChanProblem {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl SingleChanProblem {
-    /// Creates the problem with the calculations:
-    ///
-    /// - `pec scan`: the effective potential, with the modifiers of its calculation only;
-    /// - `scattering scan`, `bound states scan`: over the basis, the parameters and their
-    ///   calculation inputs.
-    ///
-    /// Bound states search over the parameters and the energy.
-    pub fn new() -> Self {
-        let bound_states = SingleChanBoundStatesCalc::new(params_mods().extend(single_chan_bound_states_search_mods()));
-
-        let calculations: Calculations<Self> = BTreeMap::from([
-            (
-                "pec scan".into(),
-                Box::new(DependenceCalc::new(PotentialValuesCalc, potential_mods())) as _,
-            ),
-            (
-                "scattering scan".into(),
-                Box::new(DependenceCalc::new(
-                    SingleChanScatteringCalc,
-                    basis_mods().extend(params_mods()).extend(single_chan_scattering_mods()),
-                )) as _,
-            ),
-            (
-                "bound states scan".into(),
-                Box::new(DependenceCalc::new(
-                    bound_states,
-                    basis_mods::<SingleChanBoundInput>()
-                        .extend(params_mods())
-                        .extend(single_chan_bound_states_mods()),
-                )) as _,
-            ),
-        ]);
-
-        Self { calculations }
-    }
-}
-
-/// Basis modifier `l`.
-fn basis_mods<C: 'static>() -> ModifierRegistry<SingleChanInputs, C> {
-    ModifierRegistry::new().with("l", ModifierRecipe::set_input(|i: &SingleChanInputs| i.basis.l))
-}
-
-/// Parameter modifiers `mass` and `pec_scaling` (changes one scaling type of the curve).
-fn params_mods<C: 'static>() -> ModifierRegistry<SingleChanInputs, C> {
-    ModifierRegistry::new()
-        .with("mass", ModifierRecipe::set_input(|i: &SingleChanInputs| i.params.mass))
-        .with(
-            "pec_scaling",
-            ModifierRecipe::update_input(
-                |i: &SingleChanInputs| i.params.pec_scaling,
-                |scaling: &mut PecScaling, change: &PecScalingChange| scaling.modify(change.scaling, change.scaling_type),
-            ),
-        )
-}
+/// One channel with a potential curve.
+///
+/// Basis modifier `l`; parameter modifiers `mass` and `pec_scaling` (changes one scaling type of
+/// the curve).
+pub struct SingleChanProblem;
 
 impl Problem for SingleChanProblem {
     type BasisRecipe = SingleChanBasis;
@@ -162,8 +102,59 @@ impl Problem for SingleChanProblem {
         builder.build()
     }
 
-    fn calculations(&self) -> &Calculations<Self> {
-        &self.calculations
+    fn basis_mods<C: 'static>() -> ModifierRegistry<SingleChanInputs, C> {
+        ModifierRegistry::new().with("l", ModifierRecipe::set_input(|i: &SingleChanInputs| i.basis.l))
+    }
+
+    fn params_mods<C: 'static>() -> ModifierRegistry<SingleChanInputs, C> {
+        ModifierRegistry::new()
+            .with("mass", ModifierRecipe::set_input(|i: &SingleChanInputs| i.params.mass))
+            .with(
+                "pec_scaling",
+                ModifierRecipe::update_input(
+                    |i: &SingleChanInputs| i.params.pec_scaling,
+                    |scaling: &mut PecScaling, change: &PecScalingChange| {
+                        scaling.modify(change.scaling, change.scaling_type)
+                    },
+                ),
+            )
+    }
+
+    /// Returns the calculations:
+    ///
+    /// - `pec scan`: the effective potential, with the modifiers of its calculation only;
+    /// - `scattering scan`, `bound states scan`: over the basis, the parameters and their
+    ///   calculation inputs.
+    ///
+    /// Bound states search over the parameters and the energy.
+    fn calculations() -> Calculations<Self> {
+        let bound_states =
+            SingleChanBoundStatesCalc::new(Self::params_mods().extend(single_chan_bound_states_search_mods()));
+
+        BTreeMap::from([
+            (
+                "pec scan".into(),
+                Box::new(DependenceCalc::new(PotentialValuesCalc, potential_mods())) as _,
+            ),
+            (
+                "scattering scan".into(),
+                Box::new(DependenceCalc::new(
+                    SingleChanScatteringCalc,
+                    Self::basis_mods()
+                        .extend(Self::params_mods())
+                        .extend(single_chan_scattering_mods()),
+                )) as _,
+            ),
+            (
+                "bound states scan".into(),
+                Box::new(DependenceCalc::new(
+                    bound_states,
+                    Self::basis_mods::<SingleChanBoundInput>()
+                        .extend(Self::params_mods())
+                        .extend(single_chan_bound_states_mods()),
+                )) as _,
+            ),
+        ])
     }
 }
 
@@ -210,7 +201,7 @@ mod tests {
             assert_eq!(terms[0].curve.value(r), expected.value(r));
         }
 
-        let modifiers = basis_mods::<()>().extend(params_mods());
+        let modifiers = SingleChanProblem::basis_mods::<()>().extend(SingleChanProblem::params_mods());
         for (name, value) in [("l", json!(0)), ("pec_scaling", json!({ "scaling": 0.8 }))] {
             modifiers
                 .create(name, value)
