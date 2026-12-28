@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use coupled_chan::asymptotic::level_numbers;
 use coupled_chan::coupling::{
@@ -25,7 +26,8 @@ use crate::channel_names::{
 /// Largest elements of `UᵀU - 1`, and of the off-diagonal part of `UᵀHU` relative to the largest
 /// element of `H`, of the eigenstates `U` of `H`: far above the rounding errors, far below the
 /// effect of a term missing in the Hamiltonian that `U` was calculated from. Also the largest
-/// squared norm of a state that the basis does not contain.
+/// squared norm of a state that the basis does not contain, and the largest difference of given and
+/// calculated energies relative to the largest element of `H`.
 const EIGENSTATE_TOLERANCE: f64 = 1e-10;
 
 /// The asymptotic channels of a problem that names them: products of the states of the separated
@@ -36,6 +38,21 @@ pub struct ChannelStates {
     /// block.
     pub blocks: Vec<Matrix>,
     /// The names of the channels, block by block, in the order of the columns.
+    pub names: ChannelNames,
+}
+
+/// The energies and names of the asymptotic channels of a problem, without their states: e.g. for a
+/// pair of separated particles the sums of the energies of their states, named by these states.
+///
+/// The states are found by diagonalising the asymptotic Hamiltonian and get their names by the
+/// energies. This is enough for levels and total cross sections. The signs of the states are
+/// arbitrary, so the relative phases of partial waves are too, and differential cross sections need
+/// [`ChannelStates`] ([`named_channels`]).
+#[derive(Clone, Debug)]
+pub struct ChannelEnergies {
+    /// The energies in atomic units, block by block of the channel layout, in any order in a block.
+    pub energies: Vec<f64>,
+    /// The names of the channels in the order of `energies`.
     pub names: ChannelNames,
 }
 
@@ -153,14 +170,68 @@ pub struct AsymptoticStates {
     pub eigenstates: Eigenstates,
     /// The names of the channels, or `None` if the problem does not give them.
     pub names: Option<ChannelNames>,
+    /// Whether the problem gives the states ([`ChannelStates`]), with their signs. Otherwise they
+    /// are found by diagonalisation, which leaves the sign of every channel arbitrary.
+    pub signs_given: bool,
+    /// Whether each channel is an arbitrary mixture of channels of its block with equal thresholds,
+    /// which the diagonalisation cannot tell apart. Its name is then one of the names of these
+    /// channels, and only sums over all of them are meaningful.
+    pub mixed: Vec<bool>,
 }
 
 impl AsymptoticStates {
     /// Diagonalises `hamiltonian`, which gives channels without names.
     pub(crate) fn unnamed(hamiltonian: &AngularBlocks) -> Self {
+        let eigenstates = hamiltonian.eigenstates();
+        // the thresholds of a block are ascending, so equal ones are neighbours
+        let mixed = (block_ranges(hamiltonian))
+            .flat_map(|block| {
+                let levels = &eigenstates.states[block];
+                (0..levels.len()).map(move |i| {
+                    (i > 0 && levels[i - 1] == levels[i]) || levels.get(i + 1).is_some_and(|next| *next == levels[i])
+                })
+            })
+            .collect();
+
         Self {
-            eigenstates: hamiltonian.eigenstates(),
+            eigenstates,
             names: None,
+            signs_given: false,
+            mixed,
+        }
+    }
+
+    /// Diagonalises `hamiltonian` and names the channels by their energies `channels`. Channels of
+    /// a block with equal energies get their names in the order of the labels.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the energies do not match the blocks of `hamiltonian` or are not its eigenvalues.
+    pub(crate) fn named_by_energy(hamiltonian: &AngularBlocks, channels: &ChannelEnergies) -> Self {
+        let ChannelEnergies { energies, names } = channels;
+        let size = hamiltonian.size();
+        assert!(
+            energies.len() == size && names.names().len() == size,
+            "{} energies and {} names of channels do not match the {size} channels of the layout",
+            energies.len(),
+            names.names().len()
+        );
+
+        let states = Self::unnamed(hamiltonian);
+        let order = threshold_order(hamiltonian, &level_numbers(energies), names);
+        let tolerance = EIGENSTATE_TOLERANCE * largest_element(hamiltonian);
+        for (&i, threshold) in order.iter().zip(&states.eigenstates.levels.asymptote) {
+            assert!(
+                (energies[i] - threshold).abs() <= tolerance,
+                "channel energies are not those of the asymptotic terms, {:e} instead of {threshold:e} for {:?}",
+                energies[i],
+                names.names()[i]
+            );
+        }
+
+        Self {
+            names: Some(names.reordered(&order)),
+            ..states
         }
     }
 
@@ -180,16 +251,10 @@ impl AsymptoticStates {
 
         let thresholds = thresholds(hamiltonian, blocks);
         let levels = level_numbers(&thresholds);
-        let labels: Vec<_> = names.names().iter().map(|x| x.numbers(NameForm::Labels)).collect();
-
-        let mut order = Vec::with_capacity(size);
-        let mut l = Vec::with_capacity(size);
-        for (block, &l_block) in blocks.iter().zip(&hamiltonian.l) {
-            let offset = order.len();
-            order.extend(offset..offset + block.ncols());
-            order[offset..].sort_by_key(|&i| (levels[i], &labels[i]));
-            l.resize(order.len(), l_block);
-        }
+        let order = threshold_order(hamiltonian, &levels, names);
+        let l = (hamiltonian.l.iter().zip(blocks))
+            .flat_map(|(&l, block)| std::iter::repeat_n(l, block.ncols()))
+            .collect();
 
         let channels = AngularBlocks {
             l: hamiltonian.l.clone(),
@@ -208,8 +273,40 @@ impl AsymptoticStates {
                 states: order.iter().map(|&i| states[i]).collect(),
             },
             names: Some(names.reordered(&order)),
+            signs_given: true,
+            mixed: vec![false; size],
         }
     }
+}
+
+/// Returns the indices of the channels `names` of `hamiltonian`, sorted in each block by the
+/// numbers `levels` of their thresholds, then by their labels.
+fn threshold_order(hamiltonian: &AngularBlocks, levels: &[usize], names: &ChannelNames) -> Vec<usize> {
+    let labels: Vec<_> = names.names().iter().map(|x| x.numbers(NameForm::Labels)).collect();
+
+    (block_ranges(hamiltonian))
+        .flat_map(|block| {
+            let mut order: Vec<_> = block.collect();
+            order.sort_by_key(|&i| (levels[i], &labels[i]));
+
+            order
+        })
+        .collect()
+}
+
+/// Returns the indices of the channels in each block of `hamiltonian`.
+fn block_ranges(hamiltonian: &AngularBlocks) -> impl Iterator<Item = Range<usize>> {
+    hamiltonian.blocks.iter().scan(0, |offset, block| {
+        let start = *offset;
+        *offset += block.nrows();
+
+        Some(start..*offset)
+    })
+}
+
+/// Returns the largest absolute element of `hamiltonian`.
+fn largest_element(hamiltonian: &AngularBlocks) -> f64 {
+    hamiltonian.blocks.iter().fold(0.0, |max, x| max.max(x.norm_max()))
 }
 
 /// Returns the energies of the eigenstates `blocks` of `hamiltonian`.
@@ -218,7 +315,7 @@ impl AsymptoticStates {
 ///
 /// Panics if they are not orthonormal eigenstates up to [`EIGENSTATE_TOLERANCE`].
 fn thresholds(hamiltonian: &AngularBlocks, blocks: &[Matrix]) -> Vec<f64> {
-    let scale = hamiltonian.blocks.iter().fold(0.0, |max: f64, x| max.max(x.norm_max()));
+    let scale = largest_element(hamiltonian);
 
     let mut thresholds = Vec::with_capacity(hamiltonian.size());
     for (h, u) in hamiltonian.blocks.iter().zip(blocks) {
@@ -362,8 +459,30 @@ mod tests {
         )
     }
 
+    /// The names of `channels` with the sums of the energies of both particles.
+    fn channel_energies(channels: ChannelStates, splittings: [f64; 2]) -> ChannelEnergies {
+        let [states_a, states_b] = splittings.map(particle_states);
+        let energies = (channels.names.names().iter())
+            .map(|name| {
+                let [a, b] = name.particles.each_ref().map(|x| x.level as usize);
+
+                states_a[a].0 + states_b[b].0
+            })
+            .collect();
+
+        ChannelEnergies {
+            energies,
+            names: channels.names,
+        }
+    }
+
     /// Two particles with two states each, in the partial waves 0 and 1.
     fn system(params: Params) -> System<ParamsInputs> {
+        system_named(params, false)
+    }
+
+    /// The system of [`system`], with the channels named `by_energy` or given as states.
+    fn system_named(params: Params, by_energy: bool) -> System<ParamsInputs> {
         let mut space = FactorSpace::new();
         let l = space.push_factor(vec![0_i32, 1]);
         let a = space.push_factor(vec![0_u8, 1]);
@@ -403,7 +522,16 @@ mod tests {
 
         let mut builder = SystemBuilder::new(graph, inputs, channels, one);
         builder.asymptotic_term("particles", one, blocks);
-        builder.channel_states(states);
+        if by_energy {
+            let energies = derived!(builder.graph(), no_eq, |states, named_splitting_a, splitting_b| {
+                let states = Option::clone(&states)?;
+
+                Some(channel_energies(states, [(*named_splitting_a)?, *splitting_b]))
+            });
+            builder.channel_energies(energies);
+        } else {
+            builder.channel_states(states);
+        }
 
         builder.build()
     }
@@ -458,6 +586,52 @@ mod tests {
         assert_eq!(labels(&states)[..4], [[0, 0, 0], [0, 0, 1], [0, 1, 0], [0, 1, 1]]);
         assert_eq!(states.eigenstates.states, [0, 1, 2, 3, 0, 1, 2, 3]);
         assert_eq!(level_numbers(&states.eigenstates.levels.asymptote), [0, 1, 1, 2, 0, 1, 1, 2]);
+    }
+
+    /// Names by energy are those of the given states, which the channels equal up to their signs.
+    #[test]
+    fn test_names_by_energy() {
+        for (splitting_a, splitting_b) in [(1.0, 2.0), (2.0, 1.0)] {
+            let params = Params::named(splitting_a, splitting_b);
+            let expected = system(params).asymptotic_states();
+            let states = system_named(params, true).asymptotic_states();
+
+            assert_eq!(states.names, expected.names);
+            assert_eq!(states.eigenstates.states, expected.eigenstates.states);
+            assert_eq!((expected.signs_given, states.signs_given), (true, false));
+            assert_eq!(states.mixed, [false; 8]);
+
+            let overlaps = states.eigenstates.transformation.transpose() * &expected.eigenstates.transformation;
+            for i in 0..8 {
+                assert!(
+                    (overlaps[(i, i)].abs() - 1.0).abs() < 1e-14,
+                    "channel {i}: {}",
+                    overlaps[(i, i)]
+                );
+            }
+        }
+    }
+
+    /// (0, 1) and (1, 0) have equal thresholds: they are named in the order of the labels, but are
+    /// arbitrary mixtures, so they are taken as the same state.
+    #[test]
+    fn test_names_by_equal_energies() {
+        let states = system_named(Params::named(1.0, 1.0), true).asymptotic_states();
+
+        assert_eq!(labels(&states)[..4], [[0, 0, 0], [0, 0, 1], [0, 1, 0], [0, 1, 1]]);
+        assert_eq!(states.mixed, [false, true, true, false, false, true, true, false]);
+        assert_eq!(states.eigenstates.states, [0, 1, 1, 2, 0, 1, 1, 2]);
+    }
+
+    #[test]
+    #[should_panic(expected = "channel energies are not those of the asymptotic terms")]
+    fn test_energies_of_another_hamiltonian() {
+        let params = Params {
+            named_splitting_a: Some(1.0 + 1e-6),
+            ..Params::named(1.0, 2.0)
+        };
+
+        system_named(params, true).asymptotic_states();
     }
 
     /// Two identical particles in the states `|00⟩`, `|11⟩`, `(|01⟩ ± |10⟩)/√2`, of which the

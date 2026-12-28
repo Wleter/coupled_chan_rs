@@ -19,6 +19,7 @@ use incremental_graph::{
 use crate::Coupling;
 use crate::channel_states::{
     AsymptoticStates,
+    ChannelEnergies,
     ChannelStates,
 };
 
@@ -106,6 +107,13 @@ pub struct RadialTerm {
     pub curve: DynInteraction,
 }
 
+/// The node that names the asymptotic channels of a system.
+#[derive(Clone, Copy)]
+enum NamedChannels {
+    States(Node<Option<ChannelStates>>),
+    Energies(Node<Option<ChannelEnergies>>),
+}
+
 /// A builder of a [`System`]: a [`GraphBuilder`] together with the problem's input handles `I`,
 /// the channel layout, the reduced mass, and the registered Hamiltonian terms.
 ///
@@ -120,7 +128,7 @@ pub struct SystemBuilder<I> {
     red_mass: Node<f64>,
     asymptotic: Vec<Node<Vec<AsymptoticTerm>>>,
     radial: Vec<Node<Vec<RadialTerm>>>,
-    channel_states: Option<Node<Option<ChannelStates>>>,
+    named_channels: Option<NamedChannels>,
 }
 
 impl<I> SystemBuilder<I> {
@@ -135,7 +143,7 @@ impl<I> SystemBuilder<I> {
             red_mass: red_mass.into(),
             asymptotic: Vec::new(),
             radial: Vec::new(),
-            channel_states: None,
+            named_channels: None,
         }
     }
 
@@ -195,10 +203,22 @@ impl<I> SystemBuilder<I> {
 
     /// Sets the named asymptotic channels, eigenstates of the sum of the asymptotic terms.
     ///
-    /// For the values of the inputs at which the node is `None`, or if this is not called, the
-    /// channels are found by diagonalising the asymptotic Hamiltonian and have no names.
+    /// For the values of the inputs at which the node is `None`, or if neither this nor
+    /// [`Self::channel_energies`] is called, the channels are found by diagonalising the asymptotic
+    /// Hamiltonian and have no names. The later call of these two replaces the earlier one.
     pub fn channel_states(&mut self, states: Node<Option<ChannelStates>>) {
-        self.channel_states = Some(states);
+        self.named_channels = Some(NamedChannels::States(states));
+    }
+
+    /// Sets the names of the asymptotic channels by their energies, the eigenvalues of the sum of
+    /// the asymptotic terms.
+    ///
+    /// The channels are found by diagonalising the asymptotic Hamiltonian, so their signs are
+    /// arbitrary and channels of equal energy are mixed ([`AsymptoticStates::mixed`]). For
+    /// consistent signs give the states ([`Self::channel_states`]). Where the node is `None`, the
+    /// channels have no names.
+    pub fn channel_energies(&mut self, energies: Node<Option<ChannelEnergies>>) {
+        self.named_channels = Some(NamedChannels::Energies(energies));
     }
 
     /// Returns the system with the terms registered so far.
@@ -206,8 +226,8 @@ impl<I> SystemBuilder<I> {
     /// The term lists, the asymptotic sum and the coupling of the system are computed on
     /// request; they panic if two asymptotic or two radial terms have the same name, or if
     /// a term does not match the channel layout. The asymptotic states panic if the given
-    /// channel states do not match the layout or are not eigenstates of the asymptotic terms, up to
-    /// rounding errors.
+    /// channel states or energies do not match the layout or are not eigenstates or eigenvalues of
+    /// the asymptotic terms, up to rounding errors.
     pub fn build(mut self) -> System<I> {
         let channels = self.channels;
 
@@ -232,15 +252,19 @@ impl<I> SystemBuilder<I> {
             sum
         });
 
-        let channel_states = self.channel_states;
+        let named_channels = self.named_channels;
         let asymptotic_states = self.graph.derived_no_eq(move |cx| {
             let hamiltonian = cx.get(asymptotic);
-            let named = channel_states.map(|states| cx.get(states));
+            let named = match named_channels {
+                Some(NamedChannels::States(states)) => {
+                    (cx.get(states).as_ref().as_ref()).map(|channels| AsymptoticStates::named(&hamiltonian, channels))
+                }
+                Some(NamedChannels::Energies(energies)) => (cx.get(energies).as_ref().as_ref())
+                    .map(|channels| AsymptoticStates::named_by_energy(&hamiltonian, channels)),
+                None => None,
+            };
 
-            match named.as_deref() {
-                Some(Some(channels)) => AsymptoticStates::named(&hamiltonian, channels),
-                Some(None) | None => AsymptoticStates::unnamed(&hamiltonian),
-            }
+            named.unwrap_or_else(|| AsymptoticStates::unnamed(&hamiltonian))
         });
 
         let lists = self.radial;

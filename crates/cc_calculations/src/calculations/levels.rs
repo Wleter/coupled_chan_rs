@@ -48,7 +48,7 @@ impl Record for ThresholdsData {
     }
 
     fn row(&self) -> Vec<ArrayRef> {
-        let AsymptoticStates { eigenstates, names } = &*self.0;
+        let AsymptoticStates { eigenstates, names, .. } = &*self.0;
         let Levels { l, asymptote } = &eigenstates.levels;
         let channels: Vec<_> = (l.iter().zip(asymptote).zip(&eigenstates.states).enumerate())
             .map(|(index, ((&l, &threshold), &state))| ChannelRow {

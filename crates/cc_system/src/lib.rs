@@ -33,6 +33,7 @@ pub use channel_names::{
 };
 pub use channel_states::{
     AsymptoticStates,
+    ChannelEnergies,
     ChannelStates,
     named_channels,
 };
