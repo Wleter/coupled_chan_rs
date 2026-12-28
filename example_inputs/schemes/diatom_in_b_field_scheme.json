@@ -646,6 +646,11 @@
             }
           ],
           "default": null
+        },
+        "short_range_reflection": {
+          "default": false,
+          "description": "Whether to save also the S matrix between the channels open at `r_min`, `s_00_matrix`, from\nwhich the results for a partial absorption can be obtained.",
+          "type": "boolean"
         }
       },
       "required": [

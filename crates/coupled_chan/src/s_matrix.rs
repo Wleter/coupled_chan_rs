@@ -56,6 +56,7 @@ pub struct SMatrix {
     channels: Vec<AsymptoticChannel>,
     entrance: usize,
     short_range: Option<Mat<c64>>,
+    short_range_reflection: Option<Mat<c64>>,
 }
 
 impl SMatrix {
@@ -77,6 +78,7 @@ impl SMatrix {
             channels,
             entrance,
             short_range: None,
+            short_range_reflection: None,
         }
     }
 
@@ -94,6 +96,25 @@ impl SMatrix {
             "columns of the short-range block and number of open channels should be the same"
         );
         self.short_range = Some(short_range);
+
+        self
+    }
+
+    /// Adds the block `S_00` of the S matrix between the channels open at short range, in the order
+    /// of the rows of [`Self::short_range`]: `S_00,ij` is the amplitude of the wave that starts at
+    /// short range in the channel `j` and returns there in the channel `i`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there is no block `S_0` or its number of rows is not the size of `reflection`.
+    pub fn with_short_range_reflection(mut self, reflection: Mat<c64>) -> Self {
+        let size = self.short_range.as_ref().expect("no short-range block S_0").nrows();
+        assert_eq!(
+            (reflection.nrows(), reflection.ncols()),
+            (size, size),
+            "size of the short-range reflection and number of short-range channels should be the same"
+        );
+        self.short_range_reflection = Some(reflection);
 
         self
     }
@@ -211,6 +232,16 @@ impl SMatrix {
     /// relaxation from `i` into `j`.
     pub fn short_range(&self) -> Option<MatRef<'_, c64>> {
         self.short_range.as_ref().map(|x| x.as_ref())
+    }
+
+    /// Returns the block `S_00` of the S matrix between the channels open at short range, `None` if
+    /// it was not calculated.
+    ///
+    /// With `S` and `S_0` of the full absorption it gives those of a partial one, where the part
+    /// `ρ` of the amplitude of the absorbed wave is reflected at short range:
+    /// `S + S_0^T ρ (1 - S_00 ρ)⁻¹ S_0` and `sqrt(1 - |ρ|²) (1 - S_00 ρ)⁻¹ S_0`.
+    pub fn short_range_reflection(&self) -> Option<MatRef<'_, c64>> {
+        self.short_range_reflection.as_ref().map(|x| x.as_ref())
     }
 
     /// Returns the probability `Σ_i |S_0,ij|²` of the absorption at short range of a collision

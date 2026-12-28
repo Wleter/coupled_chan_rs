@@ -142,6 +142,23 @@ def test_matrix_layout_and_states(tmp_path):
     assert s_matrix.reactive() == pytest.approx(0.2**2 + 0.3**2)
 
 
+def test_short_range_reflection(tmp_path):
+    for name in ("old", "new"):
+        (tmp_path / name).mkdir()
+    s_00 = np.array([[0.1, 0.2j], [0.3, 0.4]])
+    row = point(1.0, s_0=[[0.5], [0.6]])
+    write(tmp_path / "old", "1", [row])
+
+    schema = SCHEMA.append(pa.field("s_00_matrix", tensor_type(COMPLEX, 2)))
+    write(tmp_path / "new", "1", [row | {"s_00_matrix": matrix(s_00)}, row | {"magnetic_field": 2.0}], schema=schema)
+
+    assert read(tmp_path / "old")["s_matrix"][0].s_00 is None
+    data = read(tmp_path / "new")
+    assert "s_00_matrix" not in data.data
+    np.testing.assert_array_equal(data["s_matrix"][0].s_00, s_00)
+    assert data["s_matrix"][1].s_00 is None
+
+
 def test_named_channels(tmp_path):
     write(tmp_path, "1", [named_point(1.0), point(2.0), point(3.0, error="failed")])
 

@@ -43,6 +43,7 @@ _S_MATRIX_COLUMNS = (
     "exchange_factor",
     "s_matrix",
     "s_0_matrix",
+    "s_00_matrix",
 )
 
 #: Results that are values of the parameter searched by a calculation, renamed after it.
@@ -112,6 +113,9 @@ class SMatrix:
     #: Whether the channels have consistent signs, without which the phases between partial waves, and
     #: so differential cross sections, are meaningless. `None` in older files.
     signs_given: bool | None = None
+    #: Block between the channels open at short range, in the order of the rows of `s_0`. `None`
+    #: without the input `short_range_reflection` and in older files.
+    s_00: np.ndarray | None = None
 
     @cached_property
     def channels(self) -> pd.DataFrame:
@@ -768,6 +772,8 @@ def _s_matrix(batch: pa.RecordBatch) -> SMatrix:
     if "signs_given" in batch.schema.names:
         names["signs_given"] = batch.column("signs_given")[0].as_py()
         names["mixed"] = channels.field("mixed").to_numpy(zero_copy_only=False)
+    if "s_00_matrix" in batch.schema.names:
+        names["s_00"] = _value(batch.column("s_00_matrix"))
 
     return SMatrix(
         s=_value(batch.column("s_matrix")),

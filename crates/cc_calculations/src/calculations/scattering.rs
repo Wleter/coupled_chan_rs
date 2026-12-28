@@ -248,6 +248,8 @@ pub fn scattering_mods<I: 'static>() -> ModifierRegistry<I, ScatteringCalcInput>
 /// - `s_matrix`: the matrix with the elements `S_ij` from channel `j` to `i`;
 /// - `s_0_matrix`: the matrix [`SMatrix::short_range`], with one column per open channel, or null
 ///   for a calculation without absorption;
+/// - `s_00_matrix`: the matrix [`SMatrix::short_range_reflection`], or null if it was not
+///   calculated;
 /// - `flux_defect`: [`SMatrix::flux_defect`].
 #[derive(Debug, Clone)]
 pub struct ScatteringData {
@@ -289,6 +291,7 @@ impl Record for ScatteringData {
             Option::<u32>::field("exchange_factor"),
             Tensor::<c64, 2>::field("s_matrix"),
             Option::<Tensor<c64, 2>>::field("s_0_matrix"),
+            Option::<Tensor<c64, 2>>::field("s_00_matrix"),
             f64::field("flux_defect"),
         ]
     }
@@ -311,6 +314,7 @@ impl Record for ScatteringData {
             exchange_factor.to_row(),
             Tensor::from(s_matrix.s_matrix()).to_row(),
             s_matrix.short_range().map(Tensor::from).to_row(),
+            s_matrix.short_range_reflection().map(Tensor::from).to_row(),
             s_matrix.flux_defect().to_row(),
         ]
     }
@@ -720,6 +724,10 @@ mod tests {
         assert!(elastic["channel_fields"].is_null(0) && elastic["exchange_factor"].is_null(0));
 
         data.s_matrix = data.s_matrix.with_short_range(Mat::from_fn(1, 2, element));
+        assert!(record_batch(&data)["s_00_matrix"].is_null(0));
+
+        let reflection = Mat::from_fn(1, 1, |_, _| c64::new(7.0, 0.5));
+        data.s_matrix = data.s_matrix.with_short_range_reflection(reflection);
         let row = record_batch(&data);
         let elements = |x: [f64; 4]| x.map(|re| [re, 0.5]).to_vec();
         assert_eq!(
@@ -730,6 +738,7 @@ mod tests {
             complex_tensor(&row, "s_0_matrix"),
             (elements([0.0, 10.0, 1.0, 11.0])[..2].to_vec(), vec![1, 2])
         );
+        assert_eq!(complex_tensor(&row, "s_00_matrix"), (vec![[7.0, 0.5]], vec![1, 1]));
         assert_eq!(row["total_energy"].as_primitive::<Float64Type>().value(0), 3.0);
         assert_eq!(row["reduced_mass"].as_primitive::<Float64Type>().value(0), 0.5);
         assert_eq!(row["entrance_channel"].as_primitive::<UInt32Type>().value(0), 1);

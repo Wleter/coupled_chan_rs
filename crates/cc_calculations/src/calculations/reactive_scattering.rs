@@ -55,6 +55,11 @@ pub struct ReactiveScatteringCalcInput {
     pub r_min: Scalar<Length>,
     pub r_max: Scalar<Length>,
 
+    /// Whether to save also the S matrix between the channels open at `r_min`, `s_00_matrix`, from
+    /// which the results for a partial absorption can be obtained.
+    #[serde(default)]
+    pub short_range_reflection: bool,
+
     #[serde(flatten)]
     pub propagator: TwoSegmentPropagator,
 }
@@ -197,8 +202,10 @@ fn reactive_scattering<I>(system: &mut System<I>, input: &ReactiveScatteringCalc
     for i in 0..size {
         let momentum = momenta_0[i];
         if is_open_channel_0[i] {
-            outflux_0[i] = c64::from_polar(1. / momentum.sqrt(), -momentum * r_min);
-            outflux_deriv_0[i] = -c64::i() * c64::from_polar(momentum.sqrt(), -momentum * r_min);
+            // exp(-i k (r - r_min)) / sqrt(k): with the phase 0 at r_min its conjugate is the wave
+            // from short range, for which the S matrix on all open channels is symmetric
+            outflux_0[i] = c64::from(1. / momentum.sqrt());
+            outflux_deriv_0[i] = -c64::i() * momentum.sqrt();
         } else {
             // outflux_0[i] = c64::from(momentum * r_min);
             // outflux_deriv_0[i] = c64::from(momentum * r_min) * momentum;
@@ -217,20 +224,36 @@ fn reactive_scattering<I>(system: &mut System<I>, input: &ReactiveScatteringCalc
     let denominator = (&f_n * &outflux_deriv_n - &outflux_n) - &g_o_g_o_terms * &outflux_deriv_n;
     let numerator = (&f_n * &influx_deriv_n - &influx_n) - &g_o_g_o_terms * &influx_deriv_n;
 
-    let s_n_matrix = -denominator.partial_piv_lu().inverse() * numerator;
+    let denominator_inv = denominator.partial_piv_lu().inverse();
+    let s_n_matrix = -&denominator_inv * numerator;
 
-    let s_0_matrix = -g_o_terms * &f_0 * (&influx_deriv_n + &outflux_deriv_n * &s_n_matrix);
+    let s_0_matrix = -&g_o_terms * &f_0 * (&influx_deriv_n + &outflux_deriv_n * &s_n_matrix);
 
     let open_0: Vec<usize> = (0..size).filter(|&i| is_open_channel_0[i]).collect();
     let open_n = channels.open();
     let short_range = Mat::from_fn(open_0.len(), open_n.len(), |i, j| s_0_matrix[(open_0[i], open_n[j])]);
 
-    let s_matrix = SMatrix::new(
+    let mut s_matrix = SMatrix::new(
         channels.open_block(s_n_matrix.as_ref()),
         channels.open_channels(),
         channels.open_entrance(),
     )
     .with_short_range(short_range);
+
+    if input.short_range_reflection {
+        // the waves from short range; the columns of the channels closed at r_min have no meaning
+        // and are not used
+        let influx_0 = outflux_0.conjugate();
+        let influx_deriv_0 = outflux_deriv_0.conjugate();
+
+        // reflection for a vanishing derivative at r_max
+        let reflection = &g_o_terms * (influx_0 - &g_0 * influx_deriv_0);
+        let s_n0_matrix = -denominator_inv * &g_n * (influx_deriv_0 + &outflux_deriv_0 * &reflection);
+        let s_00_matrix = reflection - g_o_terms * &f_0 * &outflux_deriv_n * s_n0_matrix;
+
+        let short_range = |i, j| s_00_matrix[(open_0[i], open_0[j])];
+        s_matrix = s_matrix.with_short_range_reflection(Mat::from_fn(open_0.len(), open_0.len(), short_range));
+    }
 
     Ok(ScatteringData {
         states: Some(states),
@@ -324,6 +347,7 @@ impl ConnectionWatcher<Matrix> for RegularSolutionInit {
 mod tests {
     use cc_math_utils::assert_approx_eq;
     use coupled_chan::asymptotic::AsymptoticChannels;
+    use hilbert_space::faer::Scale;
     use serde_json::json;
 
     use super::*;
@@ -403,6 +427,102 @@ mod tests {
                 let expected = if j == k { 1.0 } else { 0.0 };
                 assert!((product - expected).norm() < 1e-9, "({j}, {k}): {product}");
                 assert!((s[(j, k)] - s[(k, j)]).norm() < 1e-9, "S not symmetric at ({j}, {k})");
+            }
+        }
+    }
+
+    /// Returns the results with `s_00_matrix` for a potential of the given depth.
+    fn with_reflection(depth: f64) -> SMatrix {
+        let params = Params {
+            depth,
+            ..Default::default()
+        };
+        let mut system = toy(params, Default::default()).system;
+        let mut input = ReactiveScatteringCalcInput {
+            short_range_reflection: true,
+            ..input(0)
+        };
+
+        single(ReactiveScatteringCalc::new().calculate(&mut system, &mut input))
+            .unwrap()
+            .s_matrix
+    }
+
+    /// The matrix of the blocks `S`, `S_0^T`, `S_0` and `S_00` is unitary and symmetric.
+    #[test]
+    fn test_short_range_reflection_unitarity() {
+        assert!(calculate(Params::default(), 0).s_matrix.short_range_reflection().is_none());
+
+        for depth in [-3.0, 0.5] {
+            let s_matrix = with_reflection(depth);
+            let s = s_matrix.s_matrix();
+            let s_0 = s_matrix.short_range().unwrap();
+            let s_00 = s_matrix.short_range_reflection().unwrap();
+
+            let n = s.nrows();
+            let size = n + s_0.nrows();
+            let full = Mat::from_fn(size, size, |i, j| match (i < n, j < n) {
+                (true, true) => s[(i, j)],
+                (true, false) => s_0[(j - n, i)],
+                (false, true) => s_0[(i - n, j)],
+                (false, false) => s_00[(i - n, j - n)],
+            });
+            let unitarity = (full.adjoint() * &full - Mat::<c64>::identity(size, size)).norm_max();
+            let asymmetry = (&full - full.transpose()).norm_max();
+            assert!(unitarity < 1e-10, "depth = {depth}: {unitarity:e}");
+            assert!(asymmetry < 1e-10, "depth = {depth}: {asymmetry:e}");
+        }
+    }
+
+    /// The total reflection `ρ = exp(iδ)` at `r_min` gives the wave `cos(k (r - r_min) + δ / 2)`
+    /// there, so the S matrix is also that of the solution propagated from its real log-derivative
+    /// `-k tan(δ / 2)`, and `κ` in the closed channels.
+    #[test]
+    fn test_total_reflection() {
+        for (depth, closed) in [(-3.0, false), (0.5, true)] {
+            let params = Params {
+                depth,
+                ..Default::default()
+            };
+            let mut system = toy(params, Default::default()).system;
+            let w_matrix = crate::collision_w_matrix(&mut system, ENERGY, &0.into()).unwrap();
+            let size = w_matrix.size();
+            let mut values = Matrix::zeros(size, size);
+            w_matrix.value_inplace(R_MIN, &mut values);
+            let levels = values.self_adjoint_eigen(Side::Lower).unwrap();
+
+            let absorbed = with_reflection(depth);
+            let s_0 = absorbed.short_range().unwrap();
+            let s_00 = absorbed.short_range_reflection().unwrap();
+            assert_eq!(s_0.nrows() < size, closed, "depth = {depth}");
+
+            for delta in [-2.0_f64, 0.0, 1.0] {
+                let mut log_deriv = Diag::zeros(size);
+                for (i, &w) in levels.S().column_vector().iter().enumerate() {
+                    log_deriv[i] = if w > 0.0 {
+                        -w.sqrt() * (delta / 2.0).tan()
+                    } else {
+                        (-w).sqrt()
+                    };
+                }
+                let boundary = Boundary {
+                    r_start: R_MIN,
+                    direction: Direction::Outwards,
+                    value: Matrix::identity(size, size),
+                    derivative: levels.U() * log_deriv * levels.U().transpose(),
+                };
+                let input = input(0);
+                let sol = input.propagator.propagate_to(&input.r_max, boundary, &w_matrix);
+                let expected = SMatrix::from_log_deriv(&sol, &w_matrix);
+
+                let rho = Scale(c64::from_polar(1.0, delta));
+                let inverse = (Mat::<c64>::identity(s_00.nrows(), s_00.nrows()) - s_00 * rho)
+                    .partial_piv_lu()
+                    .inverse();
+                let s = absorbed.s_matrix() + s_0.transpose() * rho * inverse * s_0;
+
+                let error = (s - expected.s_matrix()).norm_max();
+                assert!(error < 1e-10, "depth = {depth}, delta = {delta}: {error:e}");
             }
         }
     }
