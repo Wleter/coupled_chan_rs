@@ -168,5 +168,5 @@ Findings from a trial of (a), reverted:
 
 ## Differential cross sections (RM-11, idea)
 
-In `cc_analysis`, from the amplitudes of channels with `l`, `m_l` and fixed phases. Files without names have to be rejected (CC-5).
+In `cc_analysis`, from the amplitudes of channels with `l`, `m_l` and fixed phases. Files without names have to be rejected (CC-5), and those with `signs_given` false (`SMatrix.signs_given`; `None` in older files).
 Test: the integral over the angles gives `σ`.

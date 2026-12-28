@@ -113,7 +113,7 @@ Findings that stay valid:
 
 ## Subtasks
 
-Next is 5. 3 and 4 wait until then.
+5 is done and 6 dropped. 3 and 4 are on hold, nothing is in progress.
 
 1. Less ceremony (S) — done: `Problem::calculations()` is associated, `ScanProblem` merged into `Problem`
    with defaults of the modifiers (parameters → bound-state searches → levels → none) and `standard_calculations`, problems are
@@ -148,8 +148,9 @@ Next is 5. 3 and 4 wait until then.
      - 5d-1. `cc_system` — done: `SystemBuilder::channel_energies`, `AsymptoticStates::{signs_given, mixed}`. Used by no problem yet.
        Tried on 6Li2 (35 channels, 0–800 G): names, levels equal to those with given states; sums of `|S|²` over channels of equal energy
        within 8e-8, single elements inside such a group differ up to order 1 (also in a field, as `g_n = 0` leaves two pairs degenerate).
-     - 5d-2. `cc_calculations`, `cc_analysis` — todo: save `signs_given` and `mixed`; error for a mixed entrance in scattering and reactive
-       scattering (bound states and adiabats need only its threshold).
+     - 5d-2. `cc_calculations`, `cc_analysis` — done: columns `signs_given` and `channels.mixed`; error for a mixed entrance of
+       channels with names in scattering and reactive scattering, not in bound states and adiabats, which need only its threshold.
+       `cc_analysis`: `SMatrix.signs_given`, `mixed` (`None` in older files), `find` rejects mixed channels.
    RM-10 (rotor + atom) is on hold.
-6. Read `build` of each problem from top to bottom and fix the places where a step does not follow from the previous one
-   (proposed, not confirmed).
+6. Read `build` of each problem from top to bottom and fix the places where a step does not follow from the previous one —
+   dropped: the author finds the problems fine as they are (2026-12-28).

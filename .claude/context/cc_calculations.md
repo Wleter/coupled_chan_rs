@@ -1,4 +1,4 @@
-<!-- synced: 384bac4 -->
+<!-- synced: acc425f -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -124,11 +124,11 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 ### `src/calculations/entrance.rs`, `channel_record.rs` (RM-6)
 - `Entrance` (untagged: `Index(usize)`, `Name(EntranceName)`), `EntranceName` (tag `type`: `Labels`, `Levels`, maps field → number);
   `index(&AsymptoticStates) -> Result<usize>`. The grid modifier `entrance` is index-only.
-- Private `channel_record`: columns `channels` (struct list from `ChannelRow`s; `momentum` only for scattering; `degeneracy`,
-  `label`, `levels` null without names) and `channel_fields` (`channels_type`/`channels_row`, `label_fields`).
+- Private `channel_record`: columns `channels` (struct list from `ChannelRow`s; `momentum` only for scattering; `mixed`, null without states; `degeneracy`,
+  `label`, `levels` null without names) and `channel_fields` (`channels_type`/`channels_row`, `label_fields`, from `Option<&AsymptoticStates>`).
 
 ### `src/calculations/levels.rs`, `adiabats.rs`, `hamiltonian_terms.rs`
-- `EnergyLevelsData { energies }` (derived `Record`; adiabats, potential values); `EnergyLevelsCalc` (input `()`) → `ThresholdsData(Arc<AsymptoticStates>)` (`energies`, `channels`, `channel_fields`).
+- `EnergyLevelsData { energies }` (derived `Record`; adiabats, potential values); `EnergyLevelsCalc` (input `()`) → `ThresholdsData(Arc<AsymptoticStates>)` (`energies`, `channels`, `channel_fields`, `signs_given`).
 - `AdiabatsInput { distance, entrance }`, `AdiabatsCalc` (entrance `None` → measured from
   zero), `adiabats_mods` (`distance`).
 - `HamiltonianTermsInput { term_name, distance }`, `OperatorData { matrix, coupling }`,
@@ -137,10 +137,10 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 
 ### `src/calculations/scattering.rs`
 - `ScatteringCalcInput` — `scattering(w_matrix) -> Result<ScatteringData>` propagates outwards from `r_min`; `Err` for
-  a locally open channel at `r_min`, `r_min >= r_max`, a closed entrance (`ensure_open_entrance`, also in reactive scattering); `ScatteringCalc`, `scattering_mods` (`energy`, `r_min`,
+  a locally open channel at `r_min`, `r_min >= r_max`, a closed entrance (`ensure_open_entrance`) or a named but `mixed` one (`ensure_unmixed_entrance`), both also in reactive scattering; `ScatteringCalc`, `scattering_mods` (`energy`, `r_min`,
   `r_max`, `step_scaling`).
-- `ScatteringData { s_matrix, total_energy, red_mass, names }` — `Record` of both scattering calculations
-  (columns `total_energy`, `reduced_mass`, `channels`, `channel_fields`, `entrance_channel`, `exchange_factor`, `s_matrix`, `s_0_matrix`,
+- `ScatteringData { s_matrix, total_energy, red_mass, states: Option<Arc<AsymptoticStates>> }`, `names()` — `Record` of both scattering calculations
+  (columns `total_energy`, `reduced_mass`, `channels`, `channel_fields`, `signs_given`, `entrance_channel`, `exchange_factor`, `s_matrix`, `s_0_matrix`,
   `flux_defect`; matrices row-major as re, im pairs).
 - `CoupledChanPropagator` (serde) — `JohnsonLogDeriv`, `ManolopoulosLogDeriv`,
   `QuasiAdiabaticLogDeriv`, `AiryLogDeriv`; implements `LogDerivMethod` (delegating to the
