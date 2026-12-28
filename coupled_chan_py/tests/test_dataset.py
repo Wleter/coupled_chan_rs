@@ -5,7 +5,7 @@ import numpy as np
 import pyarrow as pa
 import pytest
 
-from cc_analysis.dataset import read
+from cc_analysis.dataset import partially_absorbing, read
 from cc_analysis.rates import cross_sections
 from units.atomic_units import Gauss, GHz, Hartree, Kelvin, Tesla, bohr, cm3_per_s, kV_per_cm
 
@@ -157,6 +157,85 @@ def test_short_range_reflection(tmp_path):
     assert "s_00_matrix" not in data.data
     np.testing.assert_array_equal(data["s_matrix"][0].s_00, s_00)
     assert data["s_matrix"][1].s_00 is None
+
+
+def write_absorbing(directory, points):
+    """Writes a dataset with the blocks `(s, s_0, s_00)` of each point, `None` for a failed one."""
+    schema = SCHEMA.append(pa.field("s_00_matrix", tensor_type(COMPLEX, 2)))
+    rows = [
+        point(float(i), error="failed")
+        if blocks is None
+        else point(float(i), *blocks[:2], states=range(len(blocks[0]))) | {"s_00_matrix": matrix(blocks[2])}
+        for i, blocks in enumerate(points)
+    ]
+    write(directory, "1", rows, schema=schema)
+
+    return read(directory)
+
+
+@pytest.mark.parametrize("p", [0.0, 0.3, 1.0])
+@pytest.mark.parametrize("phase", [-2.0, 0.0, 1.0])
+def test_partially_absorbing(tmp_path, p, phase):
+    # barrier 2kβ δ(r - r_min) in front of the absorption, with the transmission 1 / (1 + iβ)
+    beta, k = 0.7, 0.1
+    t, r = 1 / (1 + 1j * beta), -1j * beta / (1 + 1j * beta)
+    full = write_absorbing(tmp_path, [([[r]], [[t]], [[r]]), None])
+    partial = partially_absorbing(full, p, phase)
+
+    # exp(-ikx) + ρ exp(ikx) behind the barrier, matched to a exp(-ikx) + b exp(ikx) before it
+    rho = np.sqrt(1 - p) * np.exp(1j * phase)
+    value = 1 + rho
+    derivative = -1j * k * (1 - rho) + 2 * k * beta * value
+    a, b = (value - derivative / (1j * k)) / 2, (value + derivative / (1j * k)) / 2
+
+    s_matrix, failed = partial["s_matrix"]
+    assert s_matrix.s[0, 0] == pytest.approx(b / a, rel=1e-13)
+    assert s_matrix.reactive() == pytest.approx(p / abs(a) ** 2, rel=1e-13)
+    assert partial["scattering_length"][0] == pytest.approx((1 - b / a) / (1 + b / a) / (1j * k), rel=1e-12)
+    assert partial["flux_defect"][0] < 1e-14
+    assert failed is None and np.isnan(partial["scattering_length"][1]) and np.isnan(partial["flux_defect"][1])
+
+    assert partial.results == full.results and partial.data.dtypes.equals(full.data.dtypes)
+    np.testing.assert_array_equal(full["s_matrix"][0].s, [[r]])
+
+
+def test_partially_absorbing_channels(tmp_path):
+    # u u^T is unitary and symmetric for a unitary u
+    rng = np.random.default_rng(1)
+    u, _ = np.linalg.qr(rng.normal(size=(5, 5)) + 1j * rng.normal(size=(5, 5)))
+    full = u @ u.T
+    dataset = write_absorbing(tmp_path, [(full[:2, :2], full[2:, :2], full[2:, 2:])])
+
+    s_matrix = partially_absorbing(dataset, 0.4, 0.8)["s_matrix"][0]
+    flux = s_matrix.s.conj().T @ s_matrix.s + s_matrix.s_0.conj().T @ s_matrix.s_0
+    np.testing.assert_allclose(flux, np.eye(2), atol=1e-13)
+    np.testing.assert_allclose(s_matrix.s, s_matrix.s.T, atol=1e-13)
+
+    # every number of reflections at short range before the wave leaves or is absorbed
+    rho = np.sqrt(0.6) * np.exp(0.8j)
+    s, wave = full[:2, :2], full[2:, :2]
+    absorbed = np.zeros_like(wave)
+    for _ in range(400):
+        absorbed = absorbed + np.sqrt(0.4) * wave
+        s = s + full[:2, 2:] @ (rho * wave)
+        wave = full[2:, 2:] @ (rho * wave)
+    np.testing.assert_allclose(s_matrix.s, s, atol=1e-13)
+    np.testing.assert_allclose(s_matrix.s_0, absorbed, atol=1e-13)
+
+
+def test_partially_absorbing_errors(tmp_path):
+    dataset = write_absorbing(tmp_path, [([[0.6]], [[0.8]], [[-0.6]])])
+    with pytest.raises(ValueError, match="not between 0 and 1"):
+        partially_absorbing(dataset, 1.1, 0.0)
+    with pytest.raises(ValueError, match="full absorption"):
+        partially_absorbing(dataset.cross_sections(g=1), 0.5, 0.0)
+    with pytest.raises(ValueError, match="short_range_reflection"):
+        partially_absorbing(partially_absorbing(dataset, 0.5, 0.0), 0.5, 0.0)
+
+    (tmp_path / "bound").mkdir()
+    write(tmp_path / "bound", "1", [state(1.0)], schema=BOUND_SCHEMA)
+    with pytest.raises(ValueError, match="not a scattering dataset"):
+        partially_absorbing(read(tmp_path / "bound"), 0.5, 0.0)
 
 
 def test_named_channels(tmp_path):

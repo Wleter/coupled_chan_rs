@@ -229,6 +229,36 @@ class SMatrix:
 
         return float(np.sum(np.abs(self.s_0[:, self.entrance_channels()]) ** 2 * self._weights(m_degeneracy)))
 
+    def flux_defect(self) -> float:
+        """Largest deviation from 1 of the flux `Σ_i |S_ij|² + Σ_i |S_0,ij|²` over the channels `j`."""
+        flux = np.sum(np.abs(self.s) ** 2, axis=0)
+        if self.s_0 is not None:
+            flux += np.sum(np.abs(self.s_0) ** 2, axis=0)
+
+        return float(np.max(np.abs(flux - 1)))
+
+    def partially_absorbing(self, loss_probability: float, phase: float) -> SMatrix:
+        """S matrix for a partial absorption at short range, from this one for the full absorption, see
+        the function `partially_absorbing`. It has no `s_00`."""
+        if not 0 <= loss_probability <= 1:
+            raise ValueError(f"loss probability {loss_probability} is not between 0 and 1")
+        if self.s_0 is None or self.s_00 is None:
+            raise ValueError(
+                "no S matrix between the short-range channels, calculate it with `short_range_reflection: true` "
+                "in the input of the reactive scattering"
+            )
+
+        # the waves b_0 absorbed at short range are reflected as ρ b_0: b_0 = S_0 + S_00 ρ b_0
+        reflection = np.sqrt(1 - loss_probability) * np.exp(1j * phase)
+        incoming = np.linalg.solve(np.eye(len(self.s_00)) - reflection * self.s_00, self.s_0)
+
+        return replace(
+            self,
+            s=self.s + reflection * self.s_0.T @ incoming,
+            s_0=np.sqrt(loss_probability) * incoming,
+            s_00=None,
+        )
+
 
 @dataclass(frozen=True, eq=False, repr=False)
 class Dataset:
@@ -458,6 +488,35 @@ class Dataset:
                 lines.extend(f"  {name:<{width}}  {_description(self.data[name])}" for name in names)
 
         return "\n".join(lines)
+
+
+def partially_absorbing(dataset: Dataset, loss_probability: float, phase: float) -> Dataset:
+    """Returns the dataset of a reactive scattering with only a part of the flux absorbed at short range.
+
+    In each channel open at `r_min`, the wave `exp(-ik (r - r_min))` that reaches short range is
+    reflected as `ρ exp(ik (r - r_min))`, with `ρ = sqrt(1 - loss_probability) exp(i phase)` the same for
+    all channels. `loss_probability` is that of a single encounter with short range: 1 gives the
+    results of `dataset` for any `phase`, 0 those without loss. The loss of a collision differs from it
+    because of the reflections by the potential. `phase`, in radians, is defined at the `r_min` of the
+    calculation.
+
+    `dataset` has to be calculated with the input `short_range_reflection`. The S matrices, scattering
+    lengths and flux defects are replaced, so cross sections have to be calculated afterwards. A
+    result cannot be changed again to another absorption.
+    """
+    if "s_matrix" not in dataset.results:
+        raise ValueError("not a scattering dataset")
+    if derived := [name for name in dataset.results if name not in SCATTERING_RESULTS]:
+        raise ValueError(f"the columns {derived} are for the full absorption, calculate them from the result instead")
+
+    data = dataset.data.copy()
+    s_matrices = [None if s is None else s.partially_absorbing(loss_probability, phase) for s in data["s_matrix"]]
+    data["s_matrix"] = pd.Series(s_matrices, index=data.index, dtype=object)
+    with np.errstate(divide="ignore", invalid="ignore"):  # infinite for S = -1
+        data["scattering_length"] = [complex(math.nan, math.nan) if s is None else s.scattering_length() for s in s_matrices]
+    data["flux_defect"] = [math.nan if s is None else s.flux_defect() for s in s_matrices]
+
+    return replace(dataset, data=data)
 
 
 def _item_shape(column: pd.Series) -> tuple[int, ...] | None:

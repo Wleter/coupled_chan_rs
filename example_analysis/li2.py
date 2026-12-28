@@ -21,7 +21,7 @@
 
 # %%
 import numpy as np
-from cc_analysis.dataset import read
+from cc_analysis.dataset import partially_absorbing, read
 from cc_analysis.utility import Config, plot, plot_many
 from numpy.typing import NDArray
 from units.atomic_units import Gauss, GHz
@@ -68,7 +68,7 @@ for ax in axes:
 
 axes[0].set_ylabel("Re a [bohr]")
 axes[0].set_xlim(0, 1200)
-axes[0].set_ylim(-6000, 6000)
+axes[0].legend(loc="lower left")
 axes[0].legend(loc="upper left")
 
 axes[1].set_xlim(620, 623)
@@ -164,3 +164,26 @@ axes[1].get_legend().remove()  # the colors are the same on the left
 axes[0].set_xlim(0, 1200)
 axes[1].set_xlim(600, 630)
 axes[1].set_ylim(-0.095, 0.005);
+
+# %% [markdown]
+# ## Partial absorption
+# Scattering length for the loss probability 0.6 of a single encounter with short range, the rest of the
+# flux is reflected at `r_min` with the given phase. It is obtained from the calculation with the full
+# absorption, by its input `short_range_reflection`.
+
+# %%
+LOSS_PROBABILITY = 0.6
+
+reactive = read(CFG.DATA_PATH / "reactive_scattering").skip_failed()
+
+fig, axes = plot_many(1, 2, figsize=(13, 5), layout="constrained")
+
+for phase, label in [(0, "0"), (0.5 * np.pi, "π/2"), (np.pi, "π"), (1.5 * np.pi, "3π/2")]:
+    partial = partially_absorbing(reactive, LOSS_PROBABILITY, phase)
+    for ax, part in zip(axes, ["real", "imag"]):
+        partial.plot("scattering_length", part=part, ax=ax, lw=2, label=f"phase {label}")
+
+for ax in axes:
+    ax.set_xlim(0, 1200)
+axes[0].legend(loc="lower left")
+axes[1].get_legend().remove();  # the colors are the same on the left

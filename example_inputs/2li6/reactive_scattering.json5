@@ -15,6 +15,7 @@
       n: 1201
     },
     r_min: [6.0, "bohr"],
+    short_range_reflection: true,
     save_filepath: "./example_analysis/outputs/li2/reactive_scattering",
   }
 }
