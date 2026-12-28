@@ -1,4 +1,4 @@
-<!-- synced: 61bd06c -->
+<!-- synced: 06d49f7 -->
 # atomic_systems
 
 Physics building blocks for concrete systems: serde/schema *recipes* that push atom, diatom and
@@ -45,8 +45,8 @@ definitions), `cc_calculations` (`potential_scalings.rs` uses the PEC/PES scalin
 - `AtomStructure` (trait) — `push(space, recipe)`, `projection(ProductState)`, coefficient-free
   `FactorOperator`s `hifi` (`s·i`), `zeeman_e` (`−s_z`), `zeeman_n` (`−i_z`).
 - `UncoupledAtom { s, i }`, `CoupledAtom { f }` implement it.
-- `atom_eigenstates(recipe, AtomFactors { hifi, zeeman_e, zeeman_n }) -> AtomEigenstates { products, names, energies, vectors }`: columns
-  of `vectors` in level order, rows `products` = `(|s m_s⟩, |i m_i⟩)` by `m_f`, then `m_s` fastest; `names` = `ParticleState` with labels
+- `atom_eigenstates(recipe, AtomFactors { hifi, zeeman_e, zeeman_n }) -> AtomEigenstates { names, energies, vectors }`: columns
+  of `vectors` in level order, rows `atom_products(recipe)` = `(|s m_s⟩, |i m_i⟩)` by `m_f`, then `m_s` fastest; `names` = `ParticleState` with labels
   `[f, m_f]`, `f` by rank within `m_f` (reversed for `a_hifi < 0`); sign: largest coefficient in `|(s i) f m_f⟩` positive.
 
 ### `src/diatom.rs` — diatoms on `FactorSpace`

@@ -137,9 +137,9 @@ Next is 5. 3 and 4 wait until then.
      vectors within 2e-15 up to a sign. The sign rule is the former one, largest coefficient in `|(s i) f m_f⟩` positive; nothing
      wanted needs it, so it can be dropped to shorten `atom_eigenstates`, which the author finds a bit long.
    - 5b. steps 2–4 — done: `named_channels`, `CoupledSIDiatom::transformation`; replaces
-     `CoupledSIDiatom::channel_states`. Names, levels equal to `c98c064`, S matrix within 1e-12. `T` is calculated for every field
-     until 5c: a scan of levels with 35 channels at 4001 fields takes 1.1 s, before 0.3 s; with `T` calculated once 0.3 s.
-   - 5c. — todo. `build` of the diatom problem shows the steps in this order; `T` in a node that does not depend on the field.
+     `CoupledSIDiatom::channel_states`. Names, levels equal to `c98c064`, S matrix within 1e-12.
+   - 5c. — done. `build` of the diatom problem has the steps in this order after the Hamiltonian; `T` in a node that does not depend
+     on the field, from `atom_products` (split off `atom_eigenstates`). Results as in 5b, run time as in `c98c064`.
    Then open question 1, and RM-10 (rotor + atom).
 6. Read `build` of each problem from top to bottom and fix the places where a step does not follow from the previous one
    (proposed, not confirmed).
