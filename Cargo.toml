@@ -57,3 +57,4 @@ unit_systems = { path = "crates/unit_systems", features = ["au", "serde", "schem
 # So the dev profile is optimised
 [profile.dev]
 opt-level = 3
+debug = "line-tables-only"
