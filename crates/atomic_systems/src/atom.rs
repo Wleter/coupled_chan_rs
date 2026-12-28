@@ -18,6 +18,7 @@ use std::sync::Arc;
 use cc_system::ParticleState;
 use hilbert_space::factor_operator::FactorOperator;
 use hilbert_space::factor_space::{
+    Basis,
     FactorId,
     FactorSpace,
     ProductState,
@@ -179,13 +180,28 @@ pub struct AtomFactors {
 /// The eigenstates of a separated atom in a magnetic field, in the order of their levels.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AtomEigenstates {
-    /// The products `|s m_s⟩|i m_i⟩` of the rows of `vectors`, as `(|s m_s⟩, |i m_i⟩)`.
-    pub products: Vec<(Spin, Spin)>,
     /// The number of the level and the labels `f`, `m_f` of every state, see [`atom_eigenstates`].
     pub names: Vec<ParticleState>,
     pub energies: Vec<f64>,
-    /// The coefficients of the states in `products`, a state in every column.
+    /// The coefficients of the states in the products [`atom_products`], a state in every column.
     pub vectors: Mat<f64>,
+}
+
+/// Returns the products `|s m_s⟩|i m_i⟩` of the spins of the atom `recipe`, as pairs
+/// `(|s m_s⟩, |i m_i⟩)`, in ascending order of `m_f = m_s + m_i`, then of `m_s`.
+pub fn atom_products(recipe: &AtomRecipe) -> Vec<(Spin, Spin)> {
+    let (atom, basis) = uncoupled_basis(recipe);
+
+    basis.elements().map(|x| (x[atom.s], x[atom.i])).collect()
+}
+
+/// Returns the atom `recipe` in uncoupled states and the basis of all of them, blocked by `m_f`.
+fn uncoupled_basis(recipe: &AtomRecipe) -> (UncoupledAtom, Basis<HalfI32>) {
+    let mut space = FactorSpace::new();
+    let atom = UncoupledAtom::push(&mut space, recipe);
+    let basis = Arc::new(space).select(|_| true, |x| atom.projection(x));
+
+    (atom, basis)
 }
 
 /// Returns all eigenstates of the atom `recipe` with the Hamiltonian given by `factors`, in the
@@ -208,11 +224,8 @@ pub struct AtomEigenstates {
 /// Panics if the eigendecomposition of the Hamiltonian fails.
 pub fn atom_eigenstates(recipe: &AtomRecipe, factors: AtomFactors) -> AtomEigenstates {
     // the Hamiltonian in the products |s m_s⟩|i m_i⟩, in blocks of m_f
-    let mut space = FactorSpace::new();
-    let atom = UncoupledAtom::push(&mut space, recipe);
+    let (atom, basis) = uncoupled_basis(recipe);
     let hamiltonian = factors.hifi * atom.hifi() + factors.zeeman_e * atom.zeeman_e() + factors.zeeman_n * atom.zeeman_n();
-    let basis = Arc::new(space).select(|_| true, |x| atom.projection(x));
-    let products: Vec<_> = basis.elements().map(|x| (x[atom.s], x[atom.i])).collect();
 
     // its eigenstates, for every m_f in ascending energy, and their coefficients in the products
     let eigenstates = basis.eigenstates(&hamiltonian);
@@ -236,7 +249,7 @@ pub fn atom_eigenstates(recipe: &AtomRecipe, factors: AtomFactors) -> AtomEigens
 
     // the signs that the diagonalisation leaves open and, if all states of one m_f have the energy
     // −zeeman_e m_f, also their combinations are those of the field-free states
-    let field_free_vectors = clebsch_gordan_matrix(&products, &field_free);
+    let field_free_vectors = clebsch_gordan_matrix(&atom_products(recipe), &field_free);
     let is_degenerate = factors.hifi == 0.0 && factors.zeeman_e == factors.zeeman_n;
     let vectors = if is_degenerate {
         field_free_vectors
@@ -252,8 +265,7 @@ pub fn atom_eigenstates(recipe: &AtomRecipe, factors: AtomFactors) -> AtomEigens
 
     AtomEigenstates {
         energies: columns.iter().map(|&k| eigenstates.energies[k]).collect(),
-        vectors: Mat::from_fn(products.len(), columns.len(), |row, column| vectors[(row, columns[column])]),
-        products,
+        vectors: Mat::from_fn(vectors.nrows(), columns.len(), |row, column| vectors[(row, columns[column])]),
         names,
     }
 }
@@ -289,7 +301,6 @@ fn with_signs_of(vectors: Mat<f64>, reference: &Mat<f64>) -> Mat<f64> {
 #[cfg(test)]
 mod tests {
     use cc_math_utils::assert_approx_eq;
-    use hilbert_space::factor_space::Basis;
     use hilbert_space::faer::Side;
     use spin_algebra::{
         hi32,
@@ -379,7 +390,6 @@ mod tests {
                     )
                 });
 
-                assert_eq!(states.products, limit.products);
                 assert_eq!(states.names.len(), limit.names.len());
                 for (name, a) in states.names.iter().zip(states.vectors.col_iter()) {
                     let column = limit.names.iter().position(|x| x.labels == name.labels);
@@ -478,7 +488,7 @@ mod tests {
             let vectors = &states.vectors;
             let energies = Mat::from_fn(16, 16, |i, j| if i == j { states.energies[i] } else { 0.0 });
 
-            assert_eq!(states.products, products);
+            assert_eq!(atom_products(&recipe), products);
             assert!((vectors.transpose() * vectors - Mat::<f64>::identity(16, 16)).norm_max() < 1e-14);
             assert!((&hamiltonian * vectors - vectors * energies).norm_max() < 1e-13);
             assert!(states.energies.is_sorted());
@@ -504,7 +514,7 @@ mod tests {
             for (name, vector) in states.names.iter().zip(states.vectors.col_iter()) {
                 let [f, m] = labels(name);
                 let f = spin!(HalfU32::from_doubled(f.double_value() as u32), m);
-                for (&(m_s, m_i), &coefficient) in states.products.iter().zip(vector.iter()) {
+                for (&(m_s, m_i), &coefficient) in atom_products(&recipe()).iter().zip(vector.iter()) {
                     let expected = if m_s.m + m_i.m == m {
                         clebsch_gordan_coef(m_s, m_i, f)
                     } else {

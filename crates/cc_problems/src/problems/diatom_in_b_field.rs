@@ -11,6 +11,7 @@ use anyhow::{
     Result,
     ensure,
 };
+use atomic_systems::atom::atom_products;
 use atomic_systems::atom_operators::{
     AtomParams,
     AtomParamsInputs,
@@ -204,11 +205,6 @@ impl Problem for DiatomInBFieldProblem {
                 .collect::<Vec<_>>()
         });
 
-        let recipe_a = derived!(graph, |recipe| recipe.atom_a.clone());
-        let recipe_b = derived!(graph, |recipe| recipe.atom_b.clone());
-        let states_a = atom_eigenstates_node(&mut graph, recipe_a, atom_a, b_field);
-        let states_b = atom_eigenstates_node(&mut graph, recipe_b, atom_b, b_field);
-
         let mut builder = HamiltonianBuilder::new(graph, inputs, structure, basis, red_mass);
         register_atom(&mut builder, Atom::A, "atom_a", atom_a, b_field);
         register_atom(&mut builder, Atom::B, "atom_b", atom_b, b_field);
@@ -220,37 +216,54 @@ impl Problem for DiatomInBFieldProblem {
         );
         let anisotropic = spin_spin_term(&mut builder, (spin_spin, spin_orbit), CoupledSIDiatom::second_order_so);
 
-        // without anisotropic terms `l` is conserved and `|l 0⟩` stands for all its projections
-        let represents_projections = derived!(builder.graph(), |recipe, anisotropic| {
+        // channels, step 1: the eigenstates of each separated atom in |m_s m_i⟩, named by f, m_f
+        let graph = builder.graph();
+        let recipe_a = derived!(graph, |recipe| recipe.atom_a.clone());
+        let recipe_b = derived!(graph, |recipe| recipe.atom_b.clone());
+        let states_a = atom_eigenstates_node(graph, recipe_a, atom_a, b_field);
+        let states_b = atom_eigenstates_node(graph, recipe_b, atom_b, b_field);
+
+        // step 2: the transformation from |m_sa m_ia m_sb m_ib⟩ to the basis, for all fields
+        let transformation = derived!(graph, no_eq, |structure, basis, recipe_a, recipe_b| {
+            let (_, diatom) = &*structure;
+
+            diatom.transformation(&basis, [&atom_products(&recipe_a), &atom_products(&recipe_b)])
+        });
+
+        // step 3: the products of the states of both atoms, transformed to the basis, for every l,
+        // m_l. Without anisotropic terms `l` is conserved and `|l 0⟩` stands for all its
+        // projections
+        let one_m_l = derived!(graph, |recipe, anisotropic| {
             !*anisotropic && !matches!(recipe.l, OrbitalRecipe::LMaxProjections(_))
         });
-        let channel_states = derived!(
-            builder.graph(),
-            no_eq,
-            |structure, basis, recipe, states_a, states_b, represents_projections| {
-                let (_, diatom) = &*structure;
-                let transformation = diatom.transformation(&basis, [&states_a.products, &states_b.products]);
-                let fields = NameFields {
-                    relative: ["l", "m_l"].map(Into::into).to_vec(),
-                    labels: [["f_a", "m_f_a"], ["f_b", "m_f_b"]].map(|x| x.map(Into::into).to_vec()),
-                    levels: ["level_a".into(), "level_b".into()],
-                };
+        let channel_states = derived!(graph, no_eq, |structure,
+                                                     basis,
+                                                     recipe,
+                                                     states_a,
+                                                     states_b,
+                                                     transformation,
+                                                     one_m_l| {
+            let (_, diatom) = &*structure;
+            let fields = NameFields {
+                relative: ["l", "m_l"].map(Into::into).to_vec(),
+                labels: [["f_a", "m_f_a"], ["f_b", "m_f_b"]].map(|x| x.map(Into::into).to_vec()),
+                levels: ["level_a".into(), "level_b".into()],
+            };
 
-                Some(named_channels(
-                    &basis,
-                    |x| {
-                        let l = diatom.l(x);
-                        let degeneracy = if *represents_projections { 2 * l + 1 } else { 1 };
-                        (vec![QuantumNumber::from(l as i32), x[diatom.l].m], degeneracy)
-                    },
-                    &transformation,
-                    [&states_a.names, &states_b.names],
-                    [&states_a.vectors, &states_b.vectors],
-                    recipe.is_homonuclear(),
-                    fields,
-                ))
-            }
-        );
+            Some(named_channels(
+                &basis,
+                |x| {
+                    let l = diatom.l(x);
+                    let degeneracy = if *one_m_l { 2 * l + 1 } else { 1 };
+                    (vec![QuantumNumber::from(l as i32), x[diatom.l].m], degeneracy)
+                },
+                &transformation,
+                [&states_a.names, &states_b.names],
+                [&states_a.vectors, &states_b.vectors],
+                recipe.is_homonuclear(),
+                fields,
+            ))
+        });
         builder.system().channel_states(channel_states);
 
         builder.build()

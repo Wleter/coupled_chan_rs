@@ -589,6 +589,7 @@ mod tests {
         AtomEigenstates,
         AtomFactors,
         atom_eigenstates,
+        atom_products,
     };
 
     fn atom(s: HalfU32, i: HalfU32) -> AtomRecipe {
@@ -710,12 +711,13 @@ mod tests {
         }
     }
 
-    /// The channels of the atoms with the eigenstates `atoms`, with the degeneracy `2l + 1`.
+    /// The channels of the atoms `recipe` with the eigenstates `atoms`, with the degeneracy `2l +
+    /// 1`.
     fn channel_states(
+        recipe: &DiatomRecipe,
         diatom: &CoupledSIDiatom,
         basis: &Basis<u32>,
         atoms: [&AtomEigenstates; 2],
-        identical: bool,
     ) -> ChannelStates {
         let fields = NameFields {
             relative: ["l", "m_l"].map(Into::into).to_vec(),
@@ -729,10 +731,10 @@ mod tests {
                 let l = x[diatom.l].l_value();
                 (vec![QuantumNumber::from(l as i32), x[diatom.l].m], 2 * l + 1)
             },
-            &diatom.transformation(basis, atoms.map(|x| x.products.as_slice())),
+            &diatom.transformation(basis, [&atom_products(&recipe.atom_a), &atom_products(&recipe.atom_b)]),
             atoms.map(|x| x.names.as_slice()),
             atoms.map(|x| &x.vectors),
-            identical,
+            recipe.is_homonuclear(),
             fields,
         )
     }
@@ -779,7 +781,7 @@ mod tests {
                     },
                     |x| diatom.l(x),
                 );
-                let channels = channel_states(&diatom, &basis, [&a, &b], identical);
+                let channels = channel_states(&recipe, &diatom, &basis, [&a, &b]);
 
                 let hamiltonian =
                     [Atom::A, Atom::B]
@@ -830,7 +832,7 @@ mod tests {
         let mut space = FactorSpace::new();
         let diatom = CoupledSIDiatom::push(&mut space, &recipe);
         let basis = Arc::new(space).select(|x| diatom.allowed_for_identical_atoms(x), |x| diatom.l(x));
-        let channels = channel_states(&diatom, &basis, [&states, &states], true);
+        let channels = channel_states(&recipe, &diatom, &basis, [&states, &states]);
 
         // the components in |S M_S⟩|I M_I⟩ of the states of the spins, by the pair of labels
         let mut spin_states: HashMap<_, Vec<(TwiceSpin, TwiceSpin, f64)>> = HashMap::new();
