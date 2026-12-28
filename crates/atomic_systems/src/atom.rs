@@ -188,13 +188,6 @@ pub struct AtomEigenstates {
     pub vectors: Mat<f64>,
 }
 
-impl AtomEigenstates {
-    /// Returns the projection `m_f` of the state in the column `index` of the vectors.
-    pub fn m_f(&self, index: usize) -> HalfI32 {
-        self.names[index].labels[1]
-    }
-}
-
 /// Returns all eigenstates of the atom `recipe` with the Hamiltonian given by `factors`, in the
 /// order of their levels ([`numbered_states`]).
 ///

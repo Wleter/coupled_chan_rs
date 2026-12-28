@@ -7,16 +7,25 @@ use coupled_chan::coupling::{
     Levels,
 };
 use coupled_chan::multi_channel::Matrix;
+use hilbert_space::factor_space::{
+    Basis,
+    ProductState,
+};
+use hilbert_space::faer::linalg::kron::kron;
 
 use crate::channel_names::{
+    ChannelName,
     ChannelNames,
+    NameFields,
     NameForm,
+    ParticleState,
     QuantumNumber,
 };
 
 /// Largest elements of `UᵀU - 1`, and of the off-diagonal part of `UᵀHU` relative to the largest
 /// element of `H`, of the eigenstates `U` of `H`: far above the rounding errors, far below the
-/// effect of a term missing in the Hamiltonian that `U` was calculated from.
+/// effect of a term missing in the Hamiltonian that `U` was calculated from. Also the largest
+/// squared norm of a state that the basis does not contain.
 const EIGENSTATE_TOLERANCE: f64 = 1e-10;
 
 /// The asymptotic channels of a problem that names them: products of the states of the separated
@@ -28,6 +37,110 @@ pub struct ChannelStates {
     pub blocks: Vec<Matrix>,
     /// The names of the channels, block by block, in the order of the columns.
     pub names: ChannelNames,
+}
+
+/// Returns the channels of a pair of separated particles `a` and `b`, named by their states.
+///
+/// The eigenstates of each particle are the columns of `vectors`, with the names `names`. The
+/// channels follow from them in these steps:
+///
+/// 1. The states of the pair are the products `V = v_a ⊗ v_b`, each named by its two states.
+/// 2. `transformation` is `T = ⟨basis state|row of v_a, row of v_b⟩`: its rows are the states of
+///    `basis`, its columns the pairs of rows of `v_a` and `v_b`, with the row of `v_b` varying
+///    fastest. The states of the pair in the basis are `U = T V`.
+/// 3. For `identical` particles the products `(i, j)` and `(j, i)` give the same channel, and the
+///    one with the labels in ascending order is kept.
+/// 4. Every relative motion in the basis, e.g. `|l m_l⟩`, with every state of the pair is a
+///    channel, unless the basis does not contain it, e.g. because of its total projection.
+///
+/// `relative` gives the quantum numbers of the relative motion of a basis state and the
+/// [`ChannelName::degeneracy`] of its channels. `fields` names the numbers. The channels of a pair
+/// have the same phases for every relative motion, as `V` does not depend on it.
+///
+/// The basis of `identical` particles must contain only states with their exchange symmetry. It
+/// contains a half of the product `|i⟩|j⟩` of different states, the other one has the opposite
+/// symmetry, so these channels are multiplied by `√2`.
+///
+/// # Panics
+///
+/// Panics if the sizes of `basis`, `transformation`, `names` and `vectors` do not match, `basis` is
+/// not one of product states, or the names are not valid ([`ChannelNames::new`]).
+pub fn named_channels<K>(
+    basis: &Basis<K>,
+    relative: impl Fn(ProductState) -> (Vec<QuantumNumber>, u32),
+    transformation: &Matrix,
+    names: [&[ParticleState]; 2],
+    vectors: [&Matrix; 2],
+    identical: bool,
+    fields: NameFields,
+) -> ChannelStates {
+    // V, a pair of states in every column
+    let [v_a, v_b] = vectors;
+    assert!(
+        names.map(<[_]>::len) == vectors.map(|v| v.ncols()),
+        "every state of a particle needs one name"
+    );
+    let mut products = Matrix::zeros(v_a.nrows() * v_b.nrows(), v_a.ncols() * v_b.ncols());
+    kron(products.as_mut(), v_a.as_ref(), v_b.as_ref());
+    let pairs = names[0].iter().flat_map(|a| names[1].iter().map(move |b| [a, b]));
+
+    // U = T V, with its rows in the order of the basis
+    assert_eq!(
+        transformation.nrows(),
+        basis.len(),
+        "the transformation needs a row for every basis state"
+    );
+    let states = transformation * products;
+
+    // the columns of U that are channels, with their norms
+    let pairs: Vec<(usize, [&ParticleState; 2], f64)> = (pairs.enumerate())
+        .filter(|(_, [a, b])| !identical || a.labels <= b.labels)
+        .map(|(column, [a, b])| {
+            let is_half = identical && a.labels != b.labels;
+
+            (column, [a, b], if is_half { f64::sqrt(2.0) } else { 1.0 })
+        })
+        .collect();
+
+    let mut channel_names = Vec::with_capacity(basis.len());
+    let blocks = (basis.blocks().iter())
+        .map(|block| {
+            let mut motions: BTreeMap<_, Vec<usize>> = BTreeMap::new();
+            for row in block.range() {
+                motions.entry(relative(basis.element(row))).or_default().push(row);
+            }
+
+            let mut channels: Vec<(&[usize], usize, f64)> = vec![];
+            for ((numbers, degeneracy), rows) in &motions {
+                for &(column, particles, norm) in &pairs {
+                    let norm_squared: f64 = rows.iter().map(|&row| (norm * states[(row, column)]).powi(2)).sum();
+                    if norm_squared < EIGENSTATE_TOLERANCE {
+                        continue;
+                    }
+                    channels.push((rows, column, norm));
+                    channel_names.push(ChannelName {
+                        relative: numbers.clone(),
+                        particles: particles.map(Clone::clone),
+                        degeneracy: *degeneracy,
+                    });
+                }
+            }
+
+            let mut channel_states = Matrix::zeros(block.len(), channels.len());
+            for (i, (rows, column, norm)) in channels.into_iter().enumerate() {
+                for &row in rows {
+                    channel_states[(row - block.offset(), i)] = norm * states[(row, column)];
+                }
+            }
+
+            channel_states
+        })
+        .collect();
+
+    ChannelStates {
+        blocks,
+        names: ChannelNames::new(fields, channel_names, identical),
+    }
 }
 
 /// The channels at infinite distance, in ascending order of their thresholds in each block of the
@@ -165,7 +278,6 @@ mod tests {
 
     use super::*;
     use crate::{
-        ChannelName,
         Channels,
         GraphBuilder,
         NameFields,
@@ -216,48 +328,38 @@ mod tests {
         })
     }
 
-    /// The products of the eigenstates of both particles in each block of `basis`, labelled by
+    /// The channels of the eigenstates of both particles in the partial waves `l`, labelled by
     /// their numbers and by `l`.
     fn channel_states(
         basis: &Basis<i32>,
-        (a, b): (FactorId<u8>, FactorId<u8>),
-        (splitting_a, splitting_b): (f64, f64),
+        l: FactorId<i32>,
+        transformation: &Matrix,
+        splittings: [f64; 2],
+        identical: bool,
     ) -> ChannelStates {
-        let (states_a, states_b) = (particle_states(splitting_a), particle_states(splitting_b));
-        let pairs = [(0, 0), (0, 1), (1, 0), (1, 1)];
-
-        let blocks = (basis.blocks().iter())
-            .map(|block| {
-                Matrix::from_fn(block.len(), pairs.len(), |i, j| {
-                    let state = basis.element(block.offset() + i);
-                    states_a[pairs[j].0].1[state[a] as usize] * states_b[pairs[j].1].1[state[b] as usize]
-                })
-            })
-            .collect();
-
-        let state = |k: usize| ParticleState {
+        let names = [0, 1].map(|k| ParticleState {
             level: k as u32,
-            labels: vec![QuantumNumber::from(k as i32)],
-        };
-        let names = (basis.blocks().iter())
-            .flat_map(|block| {
-                pairs.map(|(a, b)| ChannelName {
-                    relative: vec![QuantumNumber::from(*block.key())],
-                    particles: [state(a), state(b)],
-                    degeneracy: 1,
-                })
-            })
-            .collect();
+            labels: vec![QuantumNumber::from(k)],
+        });
+        let [v_a, v_b] = splittings.map(|splitting| {
+            let states = particle_states(splitting);
+            Matrix::from_fn(2, 2, |i, k| states[k].1[i])
+        });
         let fields = NameFields {
             relative: vec!["l".into()],
             labels: [vec!["a".into()], vec!["b".into()]],
             levels: ["level_a".into(), "level_b".into()],
         };
 
-        ChannelStates {
-            blocks,
-            names: ChannelNames::new(fields, names, false),
-        }
+        named_channels(
+            basis,
+            |x| (vec![QuantumNumber::from(x[l])], 1),
+            transformation,
+            [&names, &names],
+            [&v_a, &v_b],
+            identical,
+            fields,
+        )
     }
 
     /// Two particles with two states each, in the partial waves 0 and 1.
@@ -285,7 +387,18 @@ mod tests {
             channels.angular_blocks(hamiltonian.assemble_blocks(&operator_basis))
         });
         let states = derived!(graph, no_eq, |named_splitting_a, splitting_b| {
-            named_splitting_a.map(|splitting_a| channel_states(&basis, (a, b), (splitting_a, *splitting_b)))
+            // the basis states are the products of the states of the particles
+            let transformation = Matrix::from_fn(basis.len(), 4, |row, pair| {
+                let x = basis.element(row);
+                if (x[a] as usize, x[b] as usize) == (pair / 2, pair % 2) {
+                    1.0
+                } else {
+                    0.0
+                }
+            });
+
+            named_splitting_a
+                .map(|splitting_a| channel_states(&basis, l, &transformation, [splitting_a, *splitting_b], false))
         });
 
         let mut builder = SystemBuilder::new(graph, inputs, channels, one);
@@ -345,6 +458,45 @@ mod tests {
         assert_eq!(labels(&states)[..4], [[0, 0, 0], [0, 0, 1], [0, 1, 0], [0, 1, 1]]);
         assert_eq!(states.eigenstates.states, [0, 1, 2, 3, 0, 1, 2, 3]);
         assert_eq!(level_numbers(&states.eigenstates.levels.asymptote), [0, 1, 1, 2, 0, 1, 1, 2]);
+    }
+
+    /// Two identical particles in the states `|00⟩`, `|11⟩`, `(|01⟩ ± |10⟩)/√2`, of which the
+    /// symmetric ones have `l = 0` and the antisymmetric one `l = 1`.
+    #[test]
+    fn test_identical_particles() {
+        let half = f64::sqrt(0.5);
+        let pairs = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+            [0.0, half, half, 0.0],
+            [0.0, half, -half, 0.0],
+        ];
+        let mut space = FactorSpace::new();
+        let l = space.push_factor(vec![0_i32, 1]);
+        let pair = space.push_factor(vec![0_usize, 1, 2, 3]);
+        let basis = Arc::new(space).select(|x| (x[pair] == 3) == (x[l] == 1), |x| x[l]);
+        let transformation = Matrix::from_fn(basis.len(), 4, |row, column| pairs[basis.element(row)[pair]][column]);
+
+        let channels = channel_states(&basis, l, &transformation, [1.0, 1.0], true);
+
+        let labels: Vec<_> = (channels.names.names().iter()).map(|x| x.numbers(NameForm::Labels)).collect();
+        let expected = [[0, 0, 0], [0, 0, 1], [0, 1, 1], [1, 0, 1]].map(|x| x.map(QuantumNumber::from).to_vec());
+        assert_eq!(labels, expected);
+
+        // (v_0 v_1ᵀ ± v_1 v_0ᵀ)/√2 in the products of the states of the particles
+        let [(_, v_0), (_, v_1)] = particle_states(1.0);
+        let state = |x: [f64; 2], y: [f64; 2], sign: f64| {
+            let element = |i: usize, j: usize| half * (x[i] * y[j] + sign * y[i] * x[j]);
+            let products = [element(0, 0), element(0, 1), element(1, 0), element(1, 1)];
+
+            pairs.map(|pair| pair.iter().zip(products).map(|(x, y)| x * y).sum::<f64>())
+        };
+        for (block, column, expected) in [(0, 1, &state(v_0, v_1, 1.0)[..3]), (1, 0, &state(v_0, v_1, -1.0)[3..])] {
+            for (i, x) in expected.iter().enumerate() {
+                let y = channels.blocks[block][(i, column)];
+                assert!((x - y).abs() < 1e-15, "{x} != {y}");
+            }
+        }
     }
 
     #[test]

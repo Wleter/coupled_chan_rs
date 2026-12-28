@@ -34,6 +34,7 @@ pub use channel_names::{
 pub use channel_states::{
     AsymptoticStates,
     ChannelStates,
+    named_channels,
 };
 pub use hamiltonian::{
     HamiltonianBuilder,

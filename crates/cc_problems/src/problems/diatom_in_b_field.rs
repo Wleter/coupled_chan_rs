@@ -5,7 +5,7 @@
 //! The states are `|(s_a s_b) S M_S⟩|(i_a i_b) I M_I⟩|l m_l⟩` ([`CoupledSIDiatom`]), optionally of
 //! a fixed total projection and parity of `l`, and of the exchange symmetry of identical atoms
 //! for a homonuclear recipe; blocked by `l`. The channels are named by `l`, `m_l` and the states of
-//! the atoms, `f_a`, `m_f_a`, `f_b`, `m_f_b` ([`CoupledSIDiatom::channel_states`]).
+//! the atoms, `f_a`, `m_f_a`, `f_b`, `m_f_b` ([`named_channels`]).
 
 use anyhow::{
     Result,
@@ -43,9 +43,12 @@ use cc_system::{
     GraphBuilder,
     HamiltonianBuilder,
     Input,
+    NameFields,
     Parameters,
+    QuantumNumber,
     System,
     derived,
+    named_channels,
     structure_node,
 };
 use serde::Deserialize;
@@ -226,9 +229,26 @@ impl Problem for DiatomInBFieldProblem {
             no_eq,
             |structure, basis, recipe, states_a, states_b, represents_projections| {
                 let (_, diatom) = &*structure;
-                let degeneracy = |l| if *represents_projections { 2 * l + 1 } else { 1 };
+                let transformation = diatom.transformation(&basis, [&states_a.products, &states_b.products]);
+                let fields = NameFields {
+                    relative: ["l", "m_l"].map(Into::into).to_vec(),
+                    labels: [["f_a", "m_f_a"], ["f_b", "m_f_b"]].map(|x| x.map(Into::into).to_vec()),
+                    levels: ["level_a".into(), "level_b".into()],
+                };
 
-                Some(diatom.channel_states(&basis, [&states_a, &states_b], recipe.exchange_symmetry(), degeneracy))
+                Some(named_channels(
+                    &basis,
+                    |x| {
+                        let l = diatom.l(x);
+                        let degeneracy = if *represents_projections { 2 * l + 1 } else { 1 };
+                        (vec![QuantumNumber::from(l as i32), x[diatom.l].m], degeneracy)
+                    },
+                    &transformation,
+                    [&states_a.names, &states_b.names],
+                    [&states_a.vectors, &states_b.vectors],
+                    recipe.is_homonuclear(),
+                    fields,
+                ))
             }
         );
         builder.system().channel_states(channel_states);
