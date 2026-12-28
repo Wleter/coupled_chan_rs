@@ -1,4 +1,4 @@
-<!-- synced: fc5340c -->
+<!-- synced: c98c064 -->
 # atomic_systems
 
 Physics building blocks for concrete systems: serde/schema *recipes* that push atom, diatom and
@@ -45,8 +45,9 @@ definitions), `cc_calculations` (`potential_scalings.rs` uses the PEC/PES scalin
 - `AtomStructure` (trait) — `push(space, recipe)`, `projection(ProductState)`, coefficient-free
   `FactorOperator`s `hifi` (`s·i`), `zeeman_e` (`−s_z`), `zeeman_n` (`−i_z`).
 - `UncoupledAtom { s, i }`, `CoupledAtom { f }` implement it.
-- `atom_eigenstates(recipe, AtomFactors { hifi, zeeman_e, zeeman_n }) -> Vec<AtomEigenstate { state: ParticleState, energy,
-  amplitudes: (m_s, m_i, c) }>` in level order; labels `[f, m_f]`, `f` by rank within `m_f` (reversed for `a_hifi < 0`).
+- `atom_eigenstates(recipe, AtomFactors { hifi, zeeman_e, zeeman_n }) -> AtomEigenstates { products, names, energies, vectors }`: columns
+  of `vectors` in level order, rows `products` = `(|s m_s⟩, |i m_i⟩)` by `m_f`, then `m_s` fastest; `names` = `ParticleState` with labels
+  `[f, m_f]`, `f` by rank within `m_f` (reversed for `a_hifi < 0`); sign: largest coefficient in `|(s i) f m_f⟩` positive.
 
 ### `src/diatom.rs` — diatoms on `FactorSpace`
 - `DiatomRecipe { atom_a, atom_b, l: OrbitalRecipe }`, `is_homonuclear`, `exchange_symmetry`; aliases `SpinSTot`, `SpinITot`, `SpinFTot`; `homo_nuclear_symmetry(S, I, l)`.

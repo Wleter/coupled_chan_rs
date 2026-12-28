@@ -133,8 +133,9 @@ Next is 5. 3 and 4 wait until then.
 4. Use from outside (M) — on hold. Facade crate with a prelude, `AvailableProblems` out of `cc_problems`, a small tested
    example crate with its own basis.
 5. Named channels (D6), the steps above, one reviewed subtask at a time:
-   - 5a. step 1 — todo. The eigenstates of an atom as energies, a matrix `v` and names, in `|m_s m_i⟩`; replaces the lists of
-     amplitudes of `AtomEigenstate`. Checked against the present `atom_eigenstates`.
+   - 5a. step 1 — done (`AtomEigenstates`: `products`, `names`, `energies`, `vectors`). Names, levels and order equal to `384bac4`,
+     vectors within 2e-15 up to a sign. The sign rule is the former one, largest coefficient in `|(s i) f m_f⟩` positive; nothing
+     wanted needs it, so it can be dropped to shorten `atom_eigenstates`, which the author finds a bit long.
    - 5b. steps 2–4 — todo. `T`, `V` and `U` of the diatom as separate matrices, with the rule of identical atoms on its own;
      replaces `CoupledSIDiatom::channel_states`. Names, thresholds and `U` have to equal the present ones.
    - 5c. — todo. `build` of the diatom problem shows the steps in this order; `T` in a node that does not depend on the field.
