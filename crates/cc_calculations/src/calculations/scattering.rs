@@ -1,10 +1,14 @@
+use std::sync::Arc;
+
 use anyhow::{
     Result,
+    bail,
     ensure,
 };
 use cc_dataset::arrow_array::ArrayRef;
 use cc_dataset::arrow_schema::Field;
 use cc_system::{
+    AsymptoticStates,
     ChannelNames,
     System,
 };
@@ -152,6 +156,28 @@ pub(crate) fn ensure_open_entrance(asymptote: &Asymptote) -> Result<()> {
     Ok(())
 }
 
+/// Returns an error if the entrance channel of `asymptote` has a name, but is an arbitrary mixture
+/// of the `states` of several names ([`AsymptoticStates::mixed`]).
+pub(crate) fn ensure_unmixed_entrance(asymptote: &Asymptote, states: &AsymptoticStates) -> Result<()> {
+    let entrance = asymptote.system_params().entrance;
+    let Some(names) = states.names.as_ref().filter(|_| states.mixed[entrance]) else {
+        return Ok(());
+    };
+
+    let eigenstates = &states.eigenstates;
+    let level = |i: usize| (eigenstates.levels.l[i], eigenstates.states[i]);
+    let mixture: Vec<_> = (0..states.mixed.len())
+        .filter(|&i| level(i) == level(entrance))
+        .map(|i| names.text(i))
+        .collect();
+
+    bail!(
+        "the entrance channel is an arbitrary mixture of the channels {}: they have equal energies and the problem \
+         names the channels only by energies",
+        mixture.join(", ")
+    )
+}
+
 /// The S matrix of a collision, propagated outwards from `r_min`, where all channels must be
 /// locally closed.
 #[derive(Default)]
@@ -169,8 +195,11 @@ impl<I> SingleCalc<I> for ScatteringCalc {
         let energy = atomic_units::units_converter().scalar_value(&input.energy);
 
         [collision_w_matrix(system, energy, &input.entrance).and_then(|w_matrix| {
+            let states = system.asymptotic_states();
+            ensure_unmixed_entrance(w_matrix.asymptote(), &states)?;
+
             Ok(ScatteringData {
-                names: system.asymptotic_states().names.clone(),
+                states: Some(states),
                 ..input.scattering(&w_matrix)?
             })
         })]
@@ -208,8 +237,11 @@ pub fn scattering_mods<I: 'static>() -> ModifierRegistry<I, ScatteringCalcInput>
 /// - `channels`: a list of the open channels with the `index`, `state`, `l`, `threshold` and
 ///   `momentum` of [`AsymptoticChannel`](coupled_chan::asymptotic::AsymptoticChannel), and the
 ///   `degeneracy`, `label` and `levels` from their [`ChannelName`](cc_system::ChannelName), null
-///   without names;
+///   without names; `mixed` is true for channels that are arbitrary mixtures with others of equal
+///   threshold ([`AsymptoticStates::mixed`]), only sums over all of these are meaningful;
 /// - `channel_fields`: what the numbers in `label` are, e.g. `l`, `m_l`, `f_a`, null without names;
+/// - `signs_given`: whether the channels have consistent signs, as differential cross sections need
+///   ([`AsymptoticStates::signs_given`]);
 /// - `entrance_channel`: position of the entrance channel in `channels`;
 /// - `exchange_factor`: [`ChannelNames::exchange_factor`] of the entrance channel, null without
 ///   names;
@@ -222,19 +254,26 @@ pub struct ScatteringData {
     pub s_matrix: SMatrix,
     pub total_energy: f64,
     pub red_mass: f64,
-    /// The names of all channels, open and closed, if the problem gives them.
-    pub names: Option<ChannelNames>,
+    /// The states of all channels, open and closed, with their names if the problem gives them.
+    /// Without it, `mixed` and `signs_given` are null too.
+    pub states: Option<Arc<AsymptoticStates>>,
 }
 
 impl ScatteringData {
-    /// Creates the data of `s_matrix` calculated with the channels of `asymptote`, without names.
+    /// Creates the data of `s_matrix` calculated with the channels of `asymptote`, without their
+    /// states.
     pub fn new(s_matrix: SMatrix, asymptote: &Asymptote) -> Self {
         Self {
             s_matrix,
             total_energy: asymptote.energy,
             red_mass: asymptote.system_params().mass,
-            names: None,
+            states: None,
         }
+    }
+
+    /// Returns the names of all channels, open and closed, if the problem gives them.
+    pub fn names(&self) -> Option<&ChannelNames> {
+        self.states.as_ref()?.names.as_ref()
     }
 }
 
@@ -245,6 +284,7 @@ impl Record for ScatteringData {
             with_quantity(f64::field("reduced_mass"), Mass),
             Field::new("channels", channels_type(true), true),
             Option::<Vec<Box<str>>>::field("channel_fields"),
+            Option::<bool>::field("signs_given"),
             u32::field("entrance_channel"),
             Option::<u32>::field("exchange_factor"),
             Tensor::<c64, 2>::field("s_matrix"),
@@ -257,15 +297,16 @@ impl Record for ScatteringData {
         let s_matrix = &self.s_matrix;
         let channels: Vec<_> = s_matrix.channels().iter().map(ChannelRow::from).collect();
         let momenta = s_matrix.channels().iter().map(|x| x.momentum).collect();
-        let names = self.names.as_ref();
+        let states = self.states.as_deref();
         let entrance = s_matrix.channels()[s_matrix.entrance_number()].index;
-        let exchange_factor = names.map(|names| names.exchange_factor(entrance));
+        let exchange_factor = self.names().map(|names| names.exchange_factor(entrance));
 
         vec![
             self.total_energy.to_row(),
             self.red_mass.to_row(),
-            channels_row(&channels, Some(momenta), names),
-            label_fields(names).to_row(),
+            channels_row(&channels, Some(momenta), states),
+            label_fields(states).to_row(),
+            states.map(|x| x.signs_given).to_row(),
             (s_matrix.entrance_number() as u32).to_row(),
             exchange_factor.to_row(),
             Tensor::from(s_matrix.s_matrix()).to_row(),
@@ -672,7 +713,7 @@ mod tests {
             s_matrix: SMatrix::new(Mat::from_fn(2, 2, element), vec![channel(0, 2, -1.0), channel(3, 0, 2.0)], 1),
             total_energy: 3.0,
             red_mass: 0.5,
-            names: None,
+            states: None,
         };
         let elastic = record_batch(&data);
         assert!(elastic["s_0_matrix"].is_null(0));
@@ -700,7 +741,7 @@ mod tests {
         assert_eq!([numbers("index"), numbers("state"), numbers("l")], [[0, 3], [0, 3], [2, 0]]);
         assert_eq!([floats("threshold"), floats("momentum")], [[-1.0, 2.0], [2.0, 1.0]]);
         assert!(
-            ["degeneracy", "label", "levels"]
+            ["mixed", "degeneracy", "label", "levels"]
                 .iter()
                 .all(|x| channels[*x].null_count() == 2)
         );

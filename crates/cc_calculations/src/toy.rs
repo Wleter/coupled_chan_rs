@@ -12,6 +12,7 @@ use std::sync::atomic::{
 
 use anyhow::Result;
 use cc_system::{
+    ChannelEnergies,
     ChannelName,
     ChannelNames,
     ChannelStates,
@@ -53,6 +54,9 @@ pub struct Params {
     pub red_mass: f64,
     /// Whether the channels have the names of [`channel_states`], for `mixing > 0` and `m_max = 1`.
     pub named: bool,
+    /// Whether the names are given by the energies, instead of the states. Read once, when the
+    /// system is built.
+    pub by_energy: bool,
 }
 
 impl Default for Params {
@@ -65,6 +69,7 @@ impl Default for Params {
             depth: -3.0,
             red_mass: 2.0,
             named: false,
+            by_energy: false,
         }
     }
 }
@@ -114,6 +119,7 @@ pub fn toy(params: Params, builds: Arc<AtomicUsize>) -> Toy {
     let m = space.push_factor(vec![-1_i32, 0, 1]);
     let space = Arc::new(space);
 
+    let by_energy = params.by_energy;
     let mut graph = GraphBuilder::new();
     let inputs = params.add_inputs(&mut graph);
     let ParamsInputs {
@@ -124,6 +130,7 @@ pub fn toy(params: Params, builds: Arc<AtomicUsize>) -> Toy {
         depth,
         red_mass,
         named,
+        by_energy: _,
     } = inputs;
 
     let basis = derived!(graph, no_eq, |l_max, m_max| {
@@ -144,7 +151,23 @@ pub fn toy(params: Params, builds: Arc<AtomicUsize>) -> Toy {
     builder.asymptotic_term("rotation", b_field, rotation_blocks);
     builder.asymptotic_term("mixing", mixing, flip_blocks);
     builder.radial_term("well", well_masking, curve);
-    builder.channel_states(states);
+    if by_energy {
+        let energies = derived!(builder.graph(), no_eq, |states, b_field, mixing| {
+            let names = Option::as_ref(&states)?.names.clone();
+            let energies = (names.names().iter())
+                .map(|name| {
+                    let (l, k) = (name.relative[0].value(), name.particles[0].level);
+
+                    *b_field * (l + 1.0) + *mixing * SQRT_2 * (k as f64 - 1.0)
+                })
+                .collect();
+
+            Some(ChannelEnergies { energies, names })
+        });
+        builder.channel_energies(energies);
+    } else {
+        builder.channel_states(states);
+    }
 
     Toy {
         system: builder.build(),

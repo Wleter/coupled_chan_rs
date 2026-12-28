@@ -150,6 +150,7 @@ def test_named_channels(tmp_path):
     assert list(s_matrix.channels) == [*names, "state", "threshold", "momentum"]
     np.testing.assert_array_equal(s_matrix.channels.loc[2, names], [1, 0, 0.5, -0.5, 3, 0, 3])
     assert s_matrix.exchange_factor == 2
+    assert s_matrix.mixed is s_matrix.signs_given is None
     assert s_matrix.state_name() == "m_a = 0.5, m_b = 0.5"
     assert s_matrix.state_name(2) == "m_a = 0.5, m_b = -0.5"
 
@@ -174,6 +175,25 @@ def test_find_channel(tmp_path):
         s_matrix.find(l=0, m_a=0.5)
     with pytest.raises(ValueError, match="'n_a'"):
         s_matrix.find(n_a=1)
+
+
+def test_mixed_channels(tmp_path):
+    channel = pa.struct([*CHANNEL, ("mixed", pa.bool_())])
+    schema = SCHEMA.set(SCHEMA.get_field_index("channels"), pa.field("channels", pa.list_(channel)))
+    schema = schema.append(pa.field("signs_given", pa.bool_()))
+    row = named_point(1.0) | {"signs_given": False}
+    for i, x in enumerate(row["channels"]):
+        x["mixed"] = i == 3
+    write(tmp_path, "1", [row], schema=schema)
+
+    data = read(tmp_path)
+    s_matrix = data["s_matrix"][0]
+    assert "signs_given" not in data.results
+    assert s_matrix.signs_given is False
+    assert s_matrix.channels["mixed"].tolist() == [False, False, False, True]
+    assert s_matrix.find(l=0, m_a=0.5, m_b=0.5) == 1
+    with pytest.raises(ValueError, match="arbitrary mixture"):
+        s_matrix.find(l=1, m_a=0.5, m_b=0.5)
 
 
 def test_different_columns(tmp_path):

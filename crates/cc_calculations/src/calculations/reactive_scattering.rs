@@ -37,6 +37,7 @@ use crate::calculations::scattering::{
     ScatteringData,
     TwoSegmentPropagator,
     ensure_open_entrance,
+    ensure_unmixed_entrance,
 };
 use crate::{
     ModifierRecipe,
@@ -110,6 +111,8 @@ fn reactive_scattering<I>(system: &mut System<I>, input: &ReactiveScatteringCalc
     let energy = converter.scalar_value(&input.energy);
     let w_matrix = crate::collision_w_matrix(system, energy, &input.entrance)?;
     ensure_open_entrance(w_matrix.asymptote())?;
+    let states = system.asymptotic_states();
+    ensure_unmixed_entrance(w_matrix.asymptote(), &states)?;
 
     let r_min = converter.scalar_value(&input.r_min);
     let r_max = converter.scalar_value(&input.r_max);
@@ -230,7 +233,7 @@ fn reactive_scattering<I>(system: &mut System<I>, input: &ReactiveScatteringCalc
     .with_short_range(short_range);
 
     Ok(ScatteringData {
-        names: system.asymptotic_states().names.clone(),
+        states: Some(states),
         ..ScatteringData::new(s_matrix, asymptote)
     })
 }
@@ -420,8 +423,34 @@ mod tests {
         let (named, indexed) = (calculate(name).unwrap(), calculate(1.into()).unwrap());
         assert_eq!(named.s_matrix.channels()[named.s_matrix.entrance_number()].index, 1);
         assert_eq!(named.s_matrix.s_matrix(), indexed.s_matrix.s_matrix());
-        assert_eq!(named.names.unwrap().exchange_factor(1), 1);
+        assert_eq!(named.names().unwrap().exchange_factor(1), 1);
 
         assert!(calculate(6.into()).is_err());
+    }
+
+    /// Channels of equal energies cannot be the entrance if they are named by their energies, but
+    /// can without names.
+    #[test]
+    fn test_mixed_entrance() {
+        let result = |named, mixing| {
+            let params = Params {
+                named,
+                by_energy: true,
+                mixing,
+                ..Default::default()
+            };
+            let mut system = toy(params, Default::default()).system;
+
+            single(ReactiveScatteringCalc::new().calculate(&mut system, &mut input(1)))
+        };
+
+        assert_eq!(
+            result(true, 0.0).unwrap_err().to_string(),
+            "the entrance channel is an arbitrary mixture of the channels (l = 0, k = -1/2, s = 0), \
+             (l = 0, k = 1/2, s = 0), (l = 0, k = 3/2, s = 0): they have equal energies and the problem names the \
+             channels only by energies"
+        );
+        assert!(result(true, 0.25).is_ok());
+        assert!(result(false, 0.0).is_ok());
     }
 }

@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use cc_dataset::arrow_array::{
     ArrayRef,
+    BooleanArray,
     Float64Array,
     StructArray,
     UInt32Array,
@@ -20,8 +21,8 @@ use cc_dataset::{
     list_type,
 };
 use cc_system::{
+    AsymptoticStates,
     ChannelName,
-    ChannelNames,
     NameForm,
 };
 use coupled_chan::asymptotic::AsymptoticChannel;
@@ -50,6 +51,8 @@ impl From<&AsymptoticChannel> for ChannelRow {
 /// Returns the type of the column `channels`: a list of channels with the numbers in [`ChannelRow`]
 /// and, for scattering, `momentum`.
 ///
+/// `mixed` is [`AsymptoticStates::mixed`], null if the states are not known.
+///
 /// The numbers from the name of a channel are null if the channels have no names: `degeneracy`,
 /// `label` (the [`numbers`](ChannelName::numbers) by the labels of the particles, whose fields are
 /// in the column of [`label_fields`]) and `levels` (the energy level of each particle).
@@ -68,6 +71,7 @@ fn channel_fields(with_momentum: bool) -> Fields {
         fields.push(Field::new("momentum", DataType::Float64, false));
     }
     fields.extend([
+        Field::new("mixed", DataType::Boolean, true),
         Field::new("degeneracy", DataType::UInt32, true),
         Field::new("label", list_type(DataType::Float64), true),
         Field::new("levels", list_type(DataType::UInt32), true),
@@ -77,8 +81,13 @@ fn channel_fields(with_momentum: bool) -> Fields {
 }
 
 /// Returns a row of the column of type [`channels_type`] with `channels`, their `momenta` if the
-/// type has them, and their names: those in `names` at the indices of the channels.
-pub(crate) fn channels_row(channels: &[ChannelRow], momenta: Option<Vec<f64>>, names: Option<&ChannelNames>) -> ArrayRef {
+/// type has them, and what `states` have at the indices of the channels: whether they are mixed and
+/// their names.
+pub(crate) fn channels_row(
+    channels: &[ChannelRow],
+    momenta: Option<Vec<f64>>,
+    states: Option<&AsymptoticStates>,
+) -> ArrayRef {
     let fields = channel_fields(momenta.is_some());
     let numbers =
         |number: fn(&ChannelRow) -> u32| Arc::new(UInt32Array::from_iter_values(channels.iter().map(number))) as ArrayRef;
@@ -93,8 +102,10 @@ pub(crate) fn channels_row(channels: &[ChannelRow], momenta: Option<Vec<f64>>, n
     if let Some(momenta) = momenta {
         columns.push(Arc::new(Float64Array::from(momenta)));
     }
+    let mixed = channels.iter().map(|x| states.map(|states| states.mixed[x.index]));
+    columns.push(Arc::new(BooleanArray::from_iter(mixed)));
 
-    if let Some(names) = names {
+    if let Some(names) = states.and_then(|x| x.names.as_ref()) {
         let names: Vec<&ChannelName> = channels.iter().map(|x| &names.names()[x.index]).collect();
         let degeneracies = UInt32Array::from_iter_values(names.iter().map(|x| x.degeneracy));
 
@@ -116,7 +127,7 @@ pub(crate) fn channels_row(channels: &[ChannelRow], momenta: Option<Vec<f64>>, n
 }
 
 /// Returns the fields of the labels of channels for the column `channel_fields`, `None` without
-/// `names`.
-pub(crate) fn label_fields(names: Option<&ChannelNames>) -> Option<Vec<Box<str>>> {
-    names.map(|names| names.fields(NameForm::Labels))
+/// names.
+pub(crate) fn label_fields(states: Option<&AsymptoticStates>) -> Option<Vec<Box<str>>> {
+    (states?.names.as_ref()).map(|names| names.fields(NameForm::Labels))
 }

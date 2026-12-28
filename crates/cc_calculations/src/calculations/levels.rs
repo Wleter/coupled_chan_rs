@@ -33,8 +33,9 @@ pub struct EnergyLevelsData {
 /// The channels at infinite distance, as a [`Record`] with the columns:
 ///
 /// - `energies`: their thresholds in atomic units;
-/// - `channels`, `channel_fields`: as in [`ScatteringData`](super::scattering::ScatteringData), but
-///   of all channels and without `momentum`.
+/// - `channels`, `channel_fields`, `signs_given`: as in
+///   [`ScatteringData`](super::scattering::ScatteringData), but of all channels and without
+///   `momentum`.
 #[derive(Clone, Debug)]
 pub struct ThresholdsData(pub Arc<AsymptoticStates>);
 
@@ -44,11 +45,13 @@ impl Record for ThresholdsData {
             with_quantity(Vec::<f64>::field("energies"), Energy),
             Field::new("channels", channels_type(false), true),
             Option::<Vec<Box<str>>>::field("channel_fields"),
+            bool::field("signs_given"),
         ]
     }
 
     fn row(&self) -> Vec<ArrayRef> {
-        let AsymptoticStates { eigenstates, names, .. } = &*self.0;
+        let states = &*self.0;
+        let eigenstates = &states.eigenstates;
         let Levels { l, asymptote } = &eigenstates.levels;
         let channels: Vec<_> = (l.iter().zip(asymptote).zip(&eigenstates.states).enumerate())
             .map(|(index, ((&l, &threshold), &state))| ChannelRow {
@@ -61,8 +64,9 @@ impl Record for ThresholdsData {
 
         vec![
             asymptote.to_row(),
-            channels_row(&channels, None, names.as_ref()),
-            label_fields(names.as_ref()).to_row(),
+            channels_row(&channels, None, Some(states)),
+            label_fields(Some(states)).to_row(),
+            states.signs_given.to_row(),
         ]
     }
 }
@@ -139,6 +143,8 @@ mod tests {
         assert_eq!(thresholds.values().to_vec(), list(&row, "energies"));
         let degeneracies = channels["degeneracy"].as_primitive::<UInt32Type>();
         assert_eq!(degeneracies.values().to_vec(), [1, 1, 1, 3, 3, 3]);
+        assert!(row["signs_given"].as_boolean().value(0));
+        assert_eq!(channels["mixed"].as_boolean().true_count(), 0);
 
         let (labels, levels) = (channels["label"].as_list::<i32>(), channels["levels"].as_list::<i32>());
         assert_eq!(labels.len(), 6);
@@ -150,6 +156,26 @@ mod tests {
                 [l as f64, level as f64 - 0.5, 0.0]
             );
             assert_eq!(levels.value(i).as_primitive::<UInt32Type>().values()[..], [level as u32, 0]);
+        }
+    }
+
+    /// Channels named by energy, of which those with one `l` have equal thresholds without
+    /// `mixing`.
+    #[test]
+    fn test_mixed_channels() {
+        for (mixing, mixed) in [(0.25, 0), (0.0, 6)] {
+            let params = Params {
+                named: true,
+                by_energy: true,
+                mixing,
+                ..Default::default()
+            };
+            let mut system = toy(params, Default::default()).system;
+            let row = record_batch(&single(EnergyLevelsCalc.calculate(&mut system, &mut ())).unwrap());
+
+            assert!(!row["signs_given"].as_boolean().value(0));
+            let channels = row["channels"].as_list::<i32>().value(0);
+            assert_eq!(channels.as_struct()["mixed"].as_boolean().true_count(), mixed);
         }
     }
 }

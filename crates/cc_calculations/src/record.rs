@@ -7,6 +7,7 @@ use std::sync::Arc;
 pub use cc_dataset;
 use cc_dataset::arrow_array::{
     ArrayRef,
+    BooleanArray,
     FixedSizeListArray,
     Float64Array,
     Int32Array,
@@ -188,6 +189,7 @@ number_column! {
     f64, Float64, Float64Array;
     u32, UInt32, UInt32Array;
     u64, UInt64, UInt64Array;
+    bool, Boolean, BooleanArray;
 }
 
 macro_rules! string_column {

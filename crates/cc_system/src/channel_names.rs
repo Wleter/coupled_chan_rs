@@ -212,6 +212,16 @@ impl ChannelNames {
         if self.identical && a.labels == b.labels { 2 } else { 1 }
     }
 
+    /// Returns the name of the channel `index` as text, with the labels of the particles, e.g.
+    /// `(l = 0, f = 1/2)`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index` is out of range.
+    pub fn text(&self, index: usize) -> String {
+        self.display(NameForm::Labels, &self.names[index])
+    }
+
     /// Returns the numbers of `name` with their fields.
     fn display(&self, form: NameForm, name: &ChannelName) -> String {
         display_numbers(self.fields(form).iter().zip(name.numbers(form)))

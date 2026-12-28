@@ -35,7 +35,15 @@ _IGNORED_INPUTS = ("worker", "workers", *(f"calculation_parameters.{x}" for x in
 SCATTERING_RESULTS = ["total_energy", "reduced_mass", "flux_defect", "s_matrix", "scattering_length", "error"]
 
 #: Columns of a scattering dataset that describe the S matrix and its channels.
-_S_MATRIX_COLUMNS = ("channels", "channel_fields", "entrance_channel", "exchange_factor", "s_matrix", "s_0_matrix")
+_S_MATRIX_COLUMNS = (
+    "channels",
+    "channel_fields",
+    "signs_given",
+    "entrance_channel",
+    "exchange_factor",
+    "s_matrix",
+    "s_0_matrix",
+)
 
 #: Results that are values of the parameter searched by a calculation, renamed after it.
 _SEARCHED_RESULTS = {"parameter": "{}", "parameter_res": "{}_res"}
@@ -76,7 +84,8 @@ class SMatrix:
     #: Block into the channels open at short range (rows), `None` without absorption.
     s_0: np.ndarray | None
     #: Number of the state of the separated particles of every channel, the same for all states of
-    #: their relative motion. Without names, states of equal threshold have one number.
+    #: their relative motion. Without names, or with names by energy, states of equal threshold have
+    #: one number.
     state: np.ndarray
     #: Partial wave of every channel.
     l: np.ndarray
@@ -97,20 +106,30 @@ class SMatrix:
     degeneracy: np.ndarray | None = None
     #: Factor of the cross sections: 2 for identical particles in the same state, otherwise 1.
     exchange_factor: int | None = None
+    #: Whether every channel is an arbitrary mixture with others of equal threshold. Only sums over all
+    #: channels of its `state` are then meaningful, not single elements. `None` in older files.
+    mixed: np.ndarray | None = None
+    #: Whether the channels have consistent signs, without which the phases between partial waves, and
+    #: so differential cross sections, are meaningless. `None` in older files.
+    signs_given: bool | None = None
 
     @cached_property
     def channels(self) -> pd.DataFrame:
         """The channels as rows, in the order of `s`.
 
         The columns are the quantum numbers by name, `level_a`, `level_b` and `degeneracy`, or only
-        `l` without names, then `state`, `threshold` and `momentum`.
+        `l` without names, then `state`, `threshold`, `momentum` and, except for older files, `mixed`.
         """
         columns: dict[str, np.ndarray] = {"l": self.l}
         if self.fields is not None and self.label is not None and self.levels is not None:
             columns = dict(zip(self.fields, self.label.T))
             columns |= {"level_a": self.levels[:, 0], "level_b": self.levels[:, 1], "degeneracy": self.degeneracy}
 
-        return pd.DataFrame(columns | {"state": self.state, "threshold": self.threshold, "momentum": self.momentum})
+        columns |= {"state": self.state, "threshold": self.threshold, "momentum": self.momentum}
+        if self.mixed is not None:
+            columns["mixed"] = self.mixed
+
+        return pd.DataFrame(columns)
 
     def find(self, **name: float) -> int:
         """Returns the position of the open channel with the given numbers, columns of `channels`,
@@ -121,7 +140,7 @@ class SMatrix:
         identical particles are in the order of `channels`, not in the swapped one.
 
         Raises `KeyError` if there is no such open channel and `ValueError` if the numbers are of
-        several states.
+        several states or the channel is `mixed`, so that its name does not say what it is.
         """
         if self.fields is None:
             raise ValueError("the channels have no names")
@@ -138,6 +157,8 @@ class SMatrix:
             raise KeyError(f"no open channel {name}, the states of the open channels are {[*states]}")
         if len(states := np.unique(self.state[positions])) > 1:
             raise ValueError(f"{name} are numbers of {len(states)} states of the particles")
+        if self.mixed is not None and self.mixed[positions[0]]:
+            raise ValueError(f"the channel {name} is an arbitrary mixture with others of equal threshold")
 
         return int(positions[0])
 
@@ -743,6 +764,10 @@ def _s_matrix(batch: pa.RecordBatch) -> SMatrix:
             "degeneracy": channels.field("degeneracy").to_numpy(),
             "exchange_factor": batch.column("exchange_factor")[0].as_py(),
         }
+    # older files do not have them
+    if "signs_given" in batch.schema.names:
+        names["signs_given"] = batch.column("signs_given")[0].as_py()
+        names["mixed"] = channels.field("mixed").to_numpy(zero_copy_only=False)
 
     return SMatrix(
         s=_value(batch.column("s_matrix")),
