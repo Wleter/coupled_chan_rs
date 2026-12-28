@@ -54,7 +54,8 @@ External: `faer`, `num-complex`.
 ### `src/s_matrix.rs`
 - `SMatrix` — open-channel S-matrix (`S_ij` from `j` to `i`), `channels()`, entrance index among open
   channels, optional block `S_0` into the channels open at short range (`with_short_range`,
-  `short_range`; its transpose is the reverse process), `reactive_probability(j) = Σ_i |S_0,ij|²`.
+  `short_range`; its transpose is the reverse process) and `S_00` between these channels
+  (`with_short_range_reflection`, `short_range_reflection`; gives the results of a partial absorption), `reactive_probability(j) = Σ_i |S_0,ij|²`.
 - `PartialProbabilities { channel, elastic, inelastic, reactive }` — for a collision starting in one
   channel; elastic = all channels of the same state. `probabilities_from(j)`,
   `entrance_probabilities()` (every partial wave of the entrance state), `flux_defect()`.

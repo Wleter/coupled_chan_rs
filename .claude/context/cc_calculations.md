@@ -1,4 +1,4 @@
-<!-- synced: acc425f -->
+<!-- synced: 663419e -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -140,7 +140,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   a locally open channel at `r_min`, `r_min >= r_max`, a closed entrance (`ensure_open_entrance`) or a named but `mixed` one (`ensure_unmixed_entrance`), both also in reactive scattering; `ScatteringCalc`, `scattering_mods` (`energy`, `r_min`,
   `r_max`, `step_scaling`).
 - `ScatteringData { s_matrix, total_energy, red_mass, states: Option<Arc<AsymptoticStates>> }`, `names()` — `Record` of both scattering calculations
-  (columns `total_energy`, `reduced_mass`, `channels`, `channel_fields`, `signs_given`, `entrance_channel`, `exchange_factor`, `s_matrix`, `s_0_matrix`,
+  (columns `total_energy`, `reduced_mass`, `channels`, `channel_fields`, `signs_given`, `entrance_channel`, `exchange_factor`, `s_matrix`, `s_0_matrix`, `s_00_matrix`,
   `flux_defect`; matrices row-major as re, im pairs).
 - `CoupledChanPropagator` (serde) — `JohnsonLogDeriv`, `ManolopoulosLogDeriv`,
   `QuasiAdiabaticLogDeriv`, `AiryLogDeriv`; implements `LogDerivMethod` (delegating to the
@@ -158,6 +158,10 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   `ReactiveScatteringCalc` → `ScatteringData` with the short-range block `S_0`
   into the locally open channels at `r_min`. Tested against free waves absorbed at `r_min` (closed form) and
   for unitarity of `(S, S_0)`.
+- Input `short_range_reflection` (default false) — saves also `S_00` between the channels open at `r_min`
+  (`s_00_matrix`; `SMatrix.s_00` in `cc_analysis`), from which any partial absorption follows without a propagation;
+  the short-range waves have the phase 0 at `r_min`. Tested by unitarity and symmetry of the full matrix, and
+  against propagation from a real log-derivative (total reflection).
 - Private `regular_solutions` — Neumann solutions `f'(start) = 0`, `f'(end) = 1` from the
   log-derivative and the product of step connections (`RegularSolutionInit`, a
   `ConnectionWatcher`); copies the segment switch of `TwoSegmentPropagator` (CALC-18–20).
