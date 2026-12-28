@@ -139,7 +139,12 @@ Each compiles and is reviewed on its own.
    `degeneracy` at one projection equal the sums over all projections to 1.2e-8.
    Identical atoms: the overlaps of the product with the allowed states, times `√2` if the atomic states differ.
 
-## Rotor + atom (RM-10, idea)
+## Rotor + atom (RM-10, on hold)
+
+On hold by the author (2026-12-28): hard because of the coupled `(n l) N`. Proposal for later, not tried: without spin–rotation and
+anisotropic hyperfine constants `n`, `l`, `N`, `M_N` are exact, so the channels are named `l, N, M_N | n, f, m_f | f, m_f` (one nuclear spin
+in the rotor: `atom_eigenstates` for its spins), `T` is 0 or 1 by `n` and the spin projections, and `cc_system::named_channels` should work as
+it is, also in a basis with only some `N`. With these constants nonzero a truncated `N` has no product channels, so no names.
 
 RM-14, subtask 5 (`problem_api.md`) writes named channels as visible steps (atoms, products, transformation, channels); do it first and follow the same steps.
 Nothing is implemented; the problem has no `channel_states`, so its channels are found by diagonalisation and have

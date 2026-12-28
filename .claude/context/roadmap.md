@@ -38,7 +38,7 @@ whole; read a plan file only when working on it.
 - RM-9 **cc_system, coupled_chan** — cache the block diagonalisation of the asymptotic Hamiltonian (the
   energy-independent part of `Asymptote::new_angular_blocks`) as a system output — done with RM-6, subtask 1b (`System::asymptotic_states`)
 - RM-10 **atomic_systems, cc_problems** — channel names and fixed phases for `rotor + atom in B field`, with the
-  complete and the truncated `N` basis; only the index works until then — idea (the names and labels are
+  complete and the truncated `N` basis; only the index works until then — on hold (the names and labels are
   decided) — plans/named_channels.md, "Rotor + atom"
 - RM-11 **coupled_chan_py** — differential cross sections from the saved S matrices, for problems with named
   channels; independent of RM-10 — idea — plans/named_channels.md, "Differential cross sections"

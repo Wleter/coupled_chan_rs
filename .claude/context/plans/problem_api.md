@@ -105,8 +105,9 @@ Findings that stay valid:
 
 ### Open questions
 
-1. Does the shielding of molecules follow the same steps? Its basis is made of the dressed states of the molecules, so `T = 1`, but
-   its own `channel_states` is separate code. To be looked at after the diatom.
+1. Does the shielding of molecules follow the same steps? Answered: yes, with `v_a = v_b = 1` and `T` the coefficients of the products
+   in the symmetrised states (not `T = 1`). Tried with equal results, reverted by the author: not much gain, shielding keeps its
+   own `channel_states`.
 2. Apart from names, what is hard to follow in a problem: graph nodes (`derived!`), `HamiltonianBuilder`, spaces and factors,
    or modifiers? Decides subtask 6.
 
@@ -140,6 +141,15 @@ Next is 5. 3 and 4 wait until then.
      `CoupledSIDiatom::channel_states`. Names, levels equal to `c98c064`, S matrix within 1e-12.
    - 5c. — done. `build` of the diatom problem has the steps in this order after the Hamiltonian; `T` in a node that does not depend
      on the field, from `atom_products` (split off `atom_eigenstates`). Results as in 5b, run time as in `c98c064`.
-   Then open question 1, and RM-10 (rotor + atom).
+   - 5d. Names without consistent signs, for problems that need no differential cross sections (wanted by the author): the problem gives
+     only names and energies (`ChannelEnergies`), the Hamiltonian is diagonalised, names follow by energy. Channels of equal energy are
+     arbitrary mixtures: named in the order of labels and marked, error only as the entrance of a scattering calculation (option A, chosen
+     by the author).
+     - 5d-1. `cc_system` — done: `SystemBuilder::channel_energies`, `AsymptoticStates::{signs_given, mixed}`. Used by no problem yet.
+       Tried on 6Li2 (35 channels, 0–800 G): names, levels equal to those with given states; sums of `|S|²` over channels of equal energy
+       within 8e-8, single elements inside such a group differ up to order 1 (also in a field, as `g_n = 0` leaves two pairs degenerate).
+     - 5d-2. `cc_calculations`, `cc_analysis` — todo: save `signs_given` and `mixed`; error for a mixed entrance in scattering and reactive
+       scattering (bound states and adiabats need only its threshold).
+   RM-10 (rotor + atom) is on hold.
 6. Read `build` of each problem from top to bottom and fix the places where a step does not follow from the previous one
    (proposed, not confirmed).

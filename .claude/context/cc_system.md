@@ -1,4 +1,4 @@
-<!-- synced: 61bd06c -->
+<!-- synced: 339704e -->
 # cc_system
 
 Coupled-channel problem systems on an `incremental_graph` graph: parameters become graph inputs,
@@ -35,7 +35,8 @@ External: none.
   — steps 2–4 of "Named channels" in `plans/problem_api.md` for any pair of particles: `V = v_a ⊗ v_b`, `U = T V` (`T`: a row per
   basis state, columns = pairs of rows of `v_a`, `v_b`, `b` fastest), identical particles, then a channel per relative motion and pair,
   without vanishing columns.
-- `AsymptoticStates { eigenstates: Eigenstates, names: Option<ChannelNames> }` — output of the system, ascending thresholds in each block, ties by labels. Private constructors: `unnamed(H)` (diagonalises), `named(H, channels)` (thresholds `diag(UᵀHU)`; panics unless orthonormal eigenstates within 1e-10; `states` = distinct pairs of particle labels, ordered by threshold, then labels).
+- `ChannelEnergies { energies, names }` — names by energy only (flat, block by block, any order in a block).
+- `AsymptoticStates { eigenstates: Eigenstates, names: Option<ChannelNames>, signs_given, mixed: Vec<bool> }` — output of the system, ascending thresholds in each block, ties by labels. Private constructors: `unnamed(H)` (diagonalises), `named(H, channels)` (thresholds `diag(UᵀHU)`; panics unless orthonormal eigenstates within 1e-10; `states` = distinct pairs of particle labels, ordered by threshold, then labels), `named_by_energy(H, energies)` (diagonalises; panics if energies differ by > 1e-10 `max\|H\|`; `states` by threshold). `mixed`: diagonalised channel with a neighbour of equal threshold in its block.
 
 ### `src/hamiltonian.rs` (RM-14)
 - `Structure<S>` = `(Arc<FactorSpace>, S)`; `structure_node(graph, recipe, push)`; `au(&Scalar)` — value in atomic units.
@@ -45,7 +46,7 @@ External: none.
 ### `src/system.rs`
 - `Channels` (`PartialEq`) — channel layout: `l` and size per block; `of_basis(basis, l_of_key)`, `l()`, `sizes()`, `size()`, `angular_blocks(Vec<Matrix>)` (attaches `l`, checks shapes), `zero_blocks()`.
 - `AsymptoticTerm { name, factor, blocks: Arc<AngularBlocks> }`, `RadialTerm { name, masking: Arc<Matrix>, curve: DynInteraction }`.
-- `SystemBuilder<I>` — `new(GraphBuilder, inputs, channels node, red_mass node)`, `graph()`, `inputs()`, `channels()`, `asymptotic_term(name, factor node, blocks node)`, `asymptotic_terms(Node<Vec<_>>)`, `radial_term(name, masking node, curve node)`, `radial_terms(Node<Vec<_>>)`, `channel_states(Node<Option<ChannelStates>>)` (optional; `None` → diagonalised, no names), `build()`.
+- `SystemBuilder<I>` — `new(GraphBuilder, inputs, channels node, red_mass node)`, `graph()`, `inputs()`, `channels()`, `asymptotic_term(name, factor node, blocks node)`, `asymptotic_terms(Node<Vec<_>>)`, `radial_term(name, masking node, curve node)`, `radial_terms(Node<Vec<_>>)`, `channel_states(Node<Option<ChannelStates>>)` or `channel_energies(Node<Option<ChannelEnergies>>)` (optional, later call wins; `None` → diagonalised, no names), `build()`.
 - `SystemInputs<'a, I>` — input-only view (`handles()`, `get(Input)`, `set`, `update`); cannot request derived nodes, so changes through it never trigger recomputation in between.
 - `System<I>` (`Clone`) — `inputs()`, `inputs_mut() -> SystemInputs`, `compute_outputs()` (so clones share them), `get`/`set`/`update` (forward to `Graph`), `channels()`, `red_mass()`, `asymptotic_terms()`, `asymptotic()` (zero blocks + Σ nonzero-factor terms), `asymptotic_states()` (cached eigenstates and names), `radial_terms()`, `coupling()` (`Composite` of nonzero maskings, cloned into `Masked`).
 
