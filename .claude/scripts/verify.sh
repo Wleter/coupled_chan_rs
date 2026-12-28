@@ -7,6 +7,7 @@
 # features, `--no-default-features` and `--all-features` (only the default with `--quick`), and
 # `cargo clippy --all-targets --all-features` (skipped with `--no-clippy`). Prints one line per
 # passing step, and the output without build progress for failing steps and clippy warnings.
+# At the end deletes the builds in `target/debug` that no cargo command has used for 2 days.
 # Exits with 1 if any step fails, 2 on wrong usage.
 #
 # `--dir` selects the workspace (default: the current directory), e.g. the testing worktree.
@@ -72,6 +73,41 @@ run() {
     fi
 }
 
+# Prints (NUL-separated) the builds and the incremental data in target/debug without a file read or
+# written in the last 2 days. Cargo never deletes them, and reads those that it reuses without
+# changing them, so the access times count (`relatime` mounts update them once a day).
+unused_builds() {
+    local minutes=$((2 * 24 * 60)) kind
+    local -A depth=([build]=2 [incremental]=1)
+    for kind in build incremental; do
+        [[ -d target/debug/$kind ]] || continue
+        comm -z -23 \
+            <(find "target/debug/$kind" -mindepth "${depth[$kind]}" -maxdepth "${depth[$kind]}" -type d \
+                -mmin +"$minutes" -print0 | sort -z) \
+            <(find "target/debug/$kind" -type f \( -amin -"$minutes" -o -mmin -"$minutes" \) -print0 |
+                cut -z -d / -f "1-$((3 + depth[$kind]))" | sort -zu)
+    done
+}
+
+# Deletes the unused builds and prints their number and size.
+clean() {
+    local builds size errors
+    mapfile -d '' builds < <(unused_builds)
+    if ((${#builds[@]} == 0)); then
+        echo "ok   clean (no old builds)"
+        return
+    fi
+
+    size=$(printf '%s\0' "${builds[@]}" | du -ch --files0-from=- | tail -n 1 | cut -f 1)
+    if errors=$(printf '%s\0' "${builds[@]}" | xargs -0 rm -r -- 2>&1); then
+        echo "ok   clean (deleted ${#builds[@]} old builds, $size)"
+    else
+        failed=true
+        echo "FAIL clean"
+        head -n 20 <<<"$errors"
+    fi
+}
+
 run "fmt" cargo +nightly fmt --all
 
 for target in "${targets[@]}"; do
@@ -90,6 +126,8 @@ for target in "${targets[@]}"; do
         run "clippy $target" cargo clippy "${select[@]}" --all-targets --all-features
     fi
 done
+
+clean
 
 $failed && exit 1
 exit 0
