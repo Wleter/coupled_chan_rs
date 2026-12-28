@@ -121,7 +121,7 @@ use unit_systems::CODATA_2022;
 
 use crate::ExchangeSymmetry;
 use crate::atom::{
-    AtomEigenstate,
+    AtomEigenstates,
     AtomRecipe,
     AtomStructure,
     CoupledAtom,
@@ -354,7 +354,7 @@ impl CoupledSIDiatom {
     pub fn channel_states(
         &self,
         basis: &Basis<u32>,
-        atoms: [&[AtomEigenstate]; 2],
+        atoms: [&AtomEigenstates; 2],
         exchange: ExchangeSymmetry,
         degeneracy: impl Fn(u32) -> u32,
     ) -> ChannelStates {
@@ -379,21 +379,21 @@ impl CoupledSIDiatom {
 
                 let mut columns = vec![];
                 for (m_l, spin_projection) in projections {
-                    for (a, b) in atoms[0].iter().flat_map(|a| atoms[1].iter().map(move |b| (a, b))) {
-                        let is_allowed = !identical
-                            || a.state.labels < b.state.labels
-                            || (a.state.labels == b.state.labels && equal_allowed);
-                        if a.m_f() + b.m_f() != spin_projection || !is_allowed {
+                    for (a, b) in (0..atoms[0].names.len()).flat_map(|a| (0..atoms[1].names.len()).map(move |b| (a, b))) {
+                        let (name_a, name_b) = (&atoms[0].names[a], &atoms[1].names[b]);
+                        let is_allowed =
+                            !identical || name_a.labels < name_b.labels || (name_a.labels == name_b.labels && equal_allowed);
+                        if atoms[0].m_f(a) + atoms[1].m_f(b) != spin_projection || !is_allowed {
                             continue;
                         }
 
                         names.push(ChannelName {
                             relative: vec![QuantumNumber::from(l as i32), m_l],
-                            particles: [a.state.clone(), b.state.clone()],
+                            particles: [name_a.clone(), name_b.clone()],
                             degeneracy: degeneracy(l),
                         });
                         // the part of `|α⟩_a |β⟩_b` with the exchange symmetry has the norm 1/√2
-                        let norm = if identical && a.state.labels != b.state.labels {
+                        let norm = if identical && name_a.labels != name_b.labels {
                             f64::sqrt(2.0)
                         } else {
                             1.0
@@ -412,8 +412,7 @@ impl CoupledSIDiatom {
                     norm * spin_overlap(
                         &s_coefs[state.index_of(self.s_tot)],
                         &i_coefs[state.index_of(self.i_tot)],
-                        a,
-                        b,
+                        [(atoms[0], a), (atoms[1], b)],
                     )
                 })
             })
@@ -463,12 +462,20 @@ impl PairCoefficients {
     }
 }
 
-/// Returns the overlap of `|α⟩_a |β⟩_b`, the states `a` and `b` of the atoms, with the state
-/// `|S M_S⟩|I M_I⟩` of the total spins with the coefficients `s_tot` and `i_tot`.
-fn spin_overlap(s_tot: &PairCoefficients, i_tot: &PairCoefficients, a: &AtomEigenstate, b: &AtomEigenstate) -> f64 {
-    (a.amplitudes.iter())
-        .flat_map(|a| b.amplitudes.iter().map(move |b| (a, b)))
-        .map(|((m_sa, m_ia, a), (m_sb, m_ib, b))| s_tot.value(*m_sa, *m_sb) * i_tot.value(*m_ia, *m_ib) * a * b)
+/// Returns the overlap of `|α⟩_a |β⟩_b`, given by the eigenstates of the atoms and the indices of
+/// `α` and `β`, with the state `|S M_S⟩|I M_I⟩` of the total spins with the coefficients `s_tot`
+/// and `i_tot`.
+fn spin_overlap(s_tot: &PairCoefficients, i_tot: &PairCoefficients, [a, b]: [(&AtomEigenstates, usize); 2]) -> f64 {
+    // the products |s m_s⟩|i m_i⟩ of an atom with their coefficients in the state, without zeros
+    fn components((states, index): (&AtomEigenstates, usize)) -> impl Iterator<Item = (HalfI32, HalfI32, f64)> {
+        (states.products.iter().zip(states.vectors.col(index).iter()))
+            .filter(|(_, coef)| **coef != 0.0)
+            .map(|((s, i), coef)| (s.m, i.m, *coef))
+    }
+
+    components(a)
+        .flat_map(|a| components(b).map(move |b| (a, b)))
+        .map(|((m_sa, m_ia, a), (m_sb, m_ib, b))| s_tot.value(m_sa, m_sb) * i_tot.value(m_ia, m_ib) * a * b)
         .sum()
 }
 
@@ -902,7 +909,7 @@ mod tests {
                         });
                 let energy = |name: &ChannelName| {
                     let [x, y] = &name.particles;
-                    a[x.level as usize].energy + b[y.level as usize].energy
+                    a.energies[x.level as usize] + b.energies[y.level as usize]
                 };
 
                 assert_eq!(channels.names.names().len(), basis.len());

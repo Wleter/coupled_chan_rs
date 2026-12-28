@@ -1,7 +1,7 @@
 //! Helpers shared by the problems, for the terms and states of atoms.
 
 use atomic_systems::atom::{
-    AtomEigenstate,
+    AtomEigenstates,
     AtomFactors,
     AtomRecipe,
     atom_eigenstates,
@@ -48,7 +48,7 @@ pub fn atom_eigenstates_node(
     recipe: Node<AtomRecipe>,
     params: AtomParamsInputs,
     b_field: Input<Scalar<MagneticField>>,
-) -> Node<Vec<AtomEigenstate>> {
+) -> Node<AtomEigenstates> {
     let AtomParamsInputs { a_hifi, g_e, g_n } = params;
 
     derived!(graph, no_eq, |recipe, a_hifi, g_e, g_n, b_field| {
