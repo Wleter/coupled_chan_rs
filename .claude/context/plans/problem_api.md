@@ -1,4 +1,4 @@
-# RM-14: defining a problem with less code
+# RM-14: defining a problem in steps that are easy to follow
 
 Status: in progress (survey at `7c334f7`, code branch `simplifying`). Takes up P1–P6 and C3 of `usability.md`.
 
@@ -6,6 +6,9 @@ Status: in progress (survey at `7c334f7`, code branch `simplifying`). Takes up P
 
 A problem is its physics: a structure, a selection of states, and lists of `factor × operator` and `curve × operator`.
 First for the author's problems in this workspace, later for external users.
+
+"Simple", "complex" and "simplifying" have the author's meaning, see the skill `shared-vocabulary`: the steps to get what I
+want are known, each follows from the previous one. Fewer lines are not the goal.
 
 ## Why (state at `7c334f7`)
 
@@ -41,56 +44,75 @@ The three multi-channel problems have 343–430 lines without tests, 104–129 o
 - An external project does not inherit `opt-level = 3` of the dev profile and `target-cpu=native`; the template has to
   set them (unoptimised multi-channel propagation is 30–70× slower).
 
-## Named channels (agreed by the author, 2026-12-27)
+## Named channels (steps by the author, 2026-12-28)
 
-Now a problem gives `ChannelStates { blocks, names }`, all columns and names written out. In `atomic_systems`:
-`CoupledSIDiatom::channel_states` (79 lines, with `spin_overlap`, `PairCoefficients`), `atom_eigenstates` (49),
-`DressedRotorRotor::channel_states` (47, with `eigenstates_a`, `name_fields`); in the diatom problem also two nodes of atomic
-eigenstates and the rule of `degeneracy`. Only a small part of it is specific to the problem:
+Wanted: the eigenstates of atom + atom with names, and an S matrix whose signs are consistent between partial waves, so that
+differential cross sections can be calculated from it. Names and signs are fixed on the atoms, before the pair:
 
-| Part | Specific? |
-|------|-----------|
-| Hamiltonian of each particle, built a second time and compared with the terms only by the check in `AsymptoticStates::named` | no: it is the sum of the registered terms of that particle |
-| Eigenstates per conserved projection, energies, level numbers | no |
-| Labels `f`, `ñ` | only the rule `(projection, rank) -> label` |
-| Overlaps of `state a × state b × relative` with the propagation basis | no for a basis of the factors of the particles; Clebsch–Gordan coefficients for coupled ones (`S I`, `(n l) N`) |
-| Exchange: label order, forbidden pairs, factor `√2`, sign | no: project the product with ordered labels on the basis, leave out zeros, normalise |
-| Fields with suffixes `_a`, `_b`, `level_a`, `level_b` | only the names of the labels |
-| `degeneracy` | yes |
+1. **Atoms.** Diagonalise `H_a` in `|m_sa m_ia⟩` and `H_b` in `|m_sb m_ib⟩`, separately for every `m_f`. This gives the energies
+   `E_a`, `E_b`, the eigenvectors as columns `v_a`, `v_b`, and a name `(f, m_f)` of each column: `f` by the order of the energies.
+2. **Products.** `V = v_a ⊗ v_b`. The column `(i, j)` has the name `(f_a, m_f_a) + (f_b, m_f_b)` and the threshold `E_a_i + E_b_j`.
+3. **Transformation.** `T = ⟨S M_S, I M_I | m_sa m_ia m_sb m_ib⟩`, only Clebsch–Gordan coefficients. It does not depend on the
+   field or other parameters of the Hamiltonian.
+4. **Channels.** `U = T V` in the basis `|S M_S⟩|I M_I⟩|l m_l⟩`, the same for every `l`, `m_l`; only the columns with the chosen
+   total projection.
+5. **S matrix.** Propagate as now and match in the channels `U`.
 
-Design: the problem declares the separated pair, the library does the rest.
+Consequences:
 
-- Each particle: its factors (`FactorId`s), the conserved projection, the names of its labels and their rule; without
-  a rule the projection and the rank within it (from 0). The relative motion: its factor, by default `l`, `m_l`.
-- `HamiltonianBuilder` knows which asymptotic terms belong to a particle, so its Hamiltonian is their sum times the
-  factors. `FactorSpace::subspace` keeps the handles valid, `Basis::eigenstates` gives energies and vectors by projection.
-- Coupled propagation bases: a structure with only the factors of the particles, with the same relative motion, plus the
-  overlaps of its product states with the propagation basis. Only these overlaps are written by hand.
-- `SystemBuilder::channel_states` stays for everything else. Without a declaration: index only, as now.
+- The Hamiltonian of the pair is not diagonalised. `Uᵀ H U` has to be diagonal with `E_a_i + E_b_j`, which is the check that
+  the atoms and the pair have the same terms.
+- The same `v_a`, `v_b` for all `l`, `m_l` give consistent signs, and equal thresholds need no special treatment: at `B = 0`
+  the names still have definite `m_f`, `m_l`.
+- Identical atoms need one more rule in step 4: only the rows `S`, `I` allowed for `l`; the columns `i ≤ j` in the order of the
+  names, not of the energies; columns with `i < j` times `√2`; columns with `i = j` that vanish are left out.
+- For another pair `H_a`, `H_b`, the names of their levels and `T` change. In a basis of the particles' own states `T = 1`.
+- The diatom stays in `S`, `I`.
 
-Decisions and limits:
+`CoupledSIDiatom::channel_states` already calculates this `U`, but does steps 2–4 at once, element by element, together with the
+names and the exchange rule, so `v_a`, `V` and `T` can't be seen. The mathematics stays; each step becomes an object with a name.
 
-- Label by rank follows a state only if levels of one projection do not cross. More conserved quantities (parity of `n`)
-  go into the block, not into the rank; for `j`, `F1` of the rotor the findings in `named_channels.md` hold.
-- Degenerate levels within a block have arbitrary mixtures. They are named if the problem gives a consistent order: an operator that
-  is diagonalised within equal levels, i.e. the limit of it as a weak coupling. For atoms it is `s · i`, so `A = 0` is as `A > 0`,
-  which `atom_eigenstates` already does (`test_eigenstates_without_hifi`). Without such an operator there are no names: an
-  `entrance` given by name is an error that says why, the index still works. Only labels follow that limit; levels that are
-  equal for different projections are numbered by the projection.
-- The projection on the basis has to give complete channels; in truncated coupled bases (`N`) it does not, there `N`, `M_N`
-  are the relative motion (RM-10) and no names if terms couple it to the spins.
-- `DressedRotorRotor` has dressed states as factors: its Hamiltonian is diagonal there. Whether the common code replaces its
-  own `channel_states` is to be seen in 5b.
-- Signs of channels may differ from the present ones if differential cross sections can still be calculated: every particle
-  state has one sign for all `l`, `m_l`, and the order of identical particles depends on the labels only, not on energies. A
-  sign common to all partial waves of a pair of states cancels in them. To be tested in 5a and 5b.
-  Such a sign can already change between fields: the largest coefficient of an atomic state is made positive, and two can be equal.
-- Without a rule an entrance is given by its index, or by `l`, `m_l` and the projection and rank of each particle.
+Not done anywhere yet: the differential cross section itself (RM-11), the sum over `l m_l`, `l' m_l'` and all total projections
+with spherical harmonics. No step above is needed for integral cross sections except for the names.
+
+Decisions that hold:
+
+- `A = 0` is treated as `A > 0`, which gives a consistent order of the levels. `g_n = 0` alone does not make levels degenerate.
+- If levels of a particle cannot be told apart, an entrance given by name is an error that says why; the index still works.
+- Signs of channels may differ from the present ones if differential cross sections can still be calculated.
+
+### First attempt (subtasks 5a-5c), reverted
+
+It made the names out of constructed channel vectors: `Particle`, `ParticleStates`, `RelativeMotion`, `SeparatedPair` in
+`cc_system`, products of particle states projected on the basis, `particle_term` and `separated_pair` on `HamiltonianBuilder`.
+Reverted at the author's request, because:
+
+- it was chaotic to follow: a user who wants names had to learn overlaps, projections, exchange and signs;
+- only atom + atom used it, which had names already. Molecule shielding and rotor + atom in `(n l) N` did not fit;
+- it moved code into the library and aimed at fewer lines, which was not the goal.
+
+Before it, an attempt to relate the `S I` basis to uncoupled spins by a separate `Recoupling` type was rejected for the same reason.
+
+Findings that stay valid:
+
+- The diatom in uncoupled spins `|s_a m⟩|i_a m⟩|s_b m⟩|i_b m⟩|l m_l⟩`, symmetrised for identical atoms, was chosen by the author
+  over `S I` and worked, then was reverted with the rest. Against `S I` for 6Li2: levels equal within 1e-14, S matrix within
+  2e-11 for `l = 0`; for `l ≤ 4` with spin-spin (35 channels) 4e-7, 3e-11 with finer steps; equal run times (35 and 65 channels).
+- In that basis the occupations and wave functions of bound states are per uncoupled state, so singlet and triplet fractions
+  can't be read from them.
+- `a_bg` of the 891 G resonance in `test_resonances` has a numerical error of about 2e-6 (rms over 12 nearby search settings,
+  worst 4.9e-6) in both bases, as large as the tolerance of the test: any harmless change can make it fail.
+
+### Open questions
+
+1. Does the shielding of molecules follow the same steps? Its basis is made of the dressed states of the molecules, so `T = 1`, but
+   its own `channel_states` is separate code. To be looked at after the diatom.
+2. Apart from names, what is hard to follow in a problem: graph nodes (`derived!`), `HamiltonianBuilder`, spaces and factors,
+   or modifiers? Decides subtask 6.
 
 ## Subtasks
 
-Order: 1, 5, 3, 4: channels before use from outside, as they are part of its API.
-
+Next is 5. 3 and 4 wait until then.
 
 1. Less ceremony (S) — done: `Problem::calculations()` is associated, `ScanProblem` merged into `Problem`
    with defaults of the modifiers (parameters → bound-state searches → levels → none) and `standard_calculations`, problems are
@@ -105,13 +127,17 @@ Order: 1, 5, 3, 4: channels before use from outside, as they are part of its API
      `common`, `spin_spin_term` takes the `HamiltonianBuilder`, `au` moved to `cc_system` (PRB-5, part of PRB-3) — done
      (all three problems bitwise equal to `fc5340c`, with channel states and names). Lines without tests
      since `7c334f7`: diatom 343 → 292, shielding 430 → 380, rotor + atom 421 → 335, `common` 256 → 166.
-3. Modifiers from the derive (M) — todo. The moves above, then `#[parameter(scan)]` with an optional name and a flag for
+3. Modifiers from the derive (M) — on hold. It saves lines by hiding a step, against the goal above; proposed to drop, not
+   confirmed. The moves above, then `#[parameter(scan)]` with an optional name and a flag for
    bound-state searches (D4).
-4. Use from outside (M) — todo. Facade crate with a prelude, `AvailableProblems` out of `cc_problems`, a small tested
+4. Use from outside (M) — on hold. Facade crate with a prelude, `AvailableProblems` out of `cc_problems`, a small tested
    example crate with its own basis.
-5. Named channels (D6) — todo, design above:
-   - 5a. common code for bases of the particles' own factors: projection, exchange, names, fields; tested on two atoms in
-     `|m_s⟩|m_i⟩` factors, homo- and heteronuclear, against `atom_eigenstates` and the diagonalised Hamiltonian.
-   - 5b. coupled bases by overlaps; `CoupledSIDiatom` ported, compared with the present `channel_states`; shielding if it fits.
-   - 5c. particles declared on `HamiltonianBuilder`, `degeneracy` rule; diatom problem ported.
-   RM-10 (rotor + atom) then needs the labels of the rotor and the overlaps of `(n l) N` only.
+5. Named channels (D6), the steps above, one reviewed subtask at a time:
+   - 5a. step 1 — todo. The eigenstates of an atom as energies, a matrix `v` and names, in `|m_s m_i⟩`; replaces the lists of
+     amplitudes of `AtomEigenstate`. Checked against the present `atom_eigenstates`.
+   - 5b. steps 2–4 — todo. `T`, `V` and `U` of the diatom as separate matrices, with the rule of identical atoms on its own;
+     replaces `CoupledSIDiatom::channel_states`. Names, thresholds and `U` have to equal the present ones.
+   - 5c. — todo. `build` of the diatom problem shows the steps in this order; `T` in a node that does not depend on the field.
+   Then open question 1, and RM-10 (rotor + atom).
+6. Read `build` of each problem from top to bottom and fix the places where a step does not follow from the previous one
+   (proposed, not confirmed).

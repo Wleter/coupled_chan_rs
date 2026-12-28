@@ -141,7 +141,7 @@ Each compiles and is reviewed on its own.
 
 ## Rotor + atom (RM-10, idea)
 
-RM-14, subtask 5 (`problem_api.md`) plans common code for particle eigenstates, exchange and names; do it first.
+RM-14, subtask 5 (`problem_api.md`) writes named channels as visible steps (atoms, products, transformation, channels); do it first and follow the same steps.
 Nothing is implemented; the problem has no `channel_states`, so its channels are found by diagonalisation and have
 only an index. Names: table above; labels of the rotor: decision 2. Intended order:
 
