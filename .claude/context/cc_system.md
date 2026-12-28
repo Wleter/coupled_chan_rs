@@ -1,4 +1,4 @@
-<!-- synced: 4daa4e9 -->
+<!-- synced: 61bd06c -->
 # cc_system
 
 Coupled-channel problem systems on an `incremental_graph` graph: parameters become graph inputs,
@@ -31,6 +31,10 @@ External: none.
 
 ### `src/channel_states.rs` (RM-6)
 - `ChannelStates { blocks, names }` — named channels given by a problem: per layout block the channels as columns.
+- `named_channels(&basis, relative(state) -> (numbers, degeneracy), &T, names: [_; 2], vectors: [_; 2], identical, fields) -> ChannelStates`
+  — steps 2–4 of "Named channels" in `plans/problem_api.md` for any pair of particles: `V = v_a ⊗ v_b`, `U = T V` (`T`: a row per
+  basis state, columns = pairs of rows of `v_a`, `v_b`, `b` fastest), identical particles, then a channel per relative motion and pair,
+  without vanishing columns.
 - `AsymptoticStates { eigenstates: Eigenstates, names: Option<ChannelNames> }` — output of the system, ascending thresholds in each block, ties by labels. Private constructors: `unnamed(H)` (diagonalises), `named(H, channels)` (thresholds `diag(UᵀHU)`; panics unless orthonormal eigenstates within 1e-10; `states` = distinct pairs of particle labels, ordered by threshold, then labels).
 
 ### `src/hamiltonian.rs` (RM-14)

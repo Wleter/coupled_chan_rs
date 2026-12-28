@@ -1,4 +1,4 @@
-<!-- synced: 384bac4 -->
+<!-- synced: 61bd06c -->
 # cc_problems
 
 Concrete problem definitions run by the CLI: each implements `cc_calculations::Problem`
@@ -32,7 +32,7 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
 - Modifiers: basis `l`; params `magnetic_field`, `pec_scaling`, `red_mass`; search
   all three; levels `magnetic_field`.
 - `validate` — a curve for every total electronic spin, equal `AtomParams` of identical atoms (errors, not panics).
-- Channels are named (`CoupledSIDiatom::channel_states`); `degeneracy` `2l + 1` without `spin_spin`, `spin_orbit` and with `m_l = 0` only.
+- Channels are named (`cc_system::named_channels` with `CoupledSIDiatom::transformation`); `degeneracy` `2l + 1` without `spin_spin`, `spin_orbit` and with `m_l = 0` only.
 - `build` — nodes: `CoupledSIDiatom` space (from the recipe), basis (identical-atom symmetry if
   homonuclear, projection, `l` parity; blocked by `l`), channels, reduced mass; asymptotic terms
   `atom_{a,b}.{hifi,zeeman_e,zeeman_n}`; radial terms per `S` named `"{S}"` (`radial_family`

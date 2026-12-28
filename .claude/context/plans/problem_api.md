@@ -69,8 +69,8 @@ Consequences:
 - For another pair `H_a`, `H_b`, the names of their levels and `T` change. In a basis of the particles' own states `T = 1`.
 - The diatom stays in `S`, `I`.
 
-`CoupledSIDiatom::channel_states` already calculates this `U`, but does steps 2–4 at once, element by element, together with the
-names and the exchange rule, so `v_a`, `V` and `T` can't be seen. The mathematics stays; each step becomes an object with a name.
+Steps 2–4 are the same for every pair, so they are one general function, `cc_system::named_channels` (asked for by the author): a
+problem gives the names and vectors of both particles and `T`.
 
 Not done anywhere yet: the differential cross section itself (RM-11), the sum over `l m_l`, `l' m_l'` and all total projections
 with spherical harmonics. No step above is needed for integral cross sections except for the names.
@@ -136,8 +136,9 @@ Next is 5. 3 and 4 wait until then.
    - 5a. step 1 — done (`AtomEigenstates`: `products`, `names`, `energies`, `vectors`). Names, levels and order equal to `384bac4`,
      vectors within 2e-15 up to a sign. The sign rule is the former one, largest coefficient in `|(s i) f m_f⟩` positive; nothing
      wanted needs it, so it can be dropped to shorten `atom_eigenstates`, which the author finds a bit long.
-   - 5b. steps 2–4 — todo. `T`, `V` and `U` of the diatom as separate matrices, with the rule of identical atoms on its own;
-     replaces `CoupledSIDiatom::channel_states`. Names, thresholds and `U` have to equal the present ones.
+   - 5b. steps 2–4 — done: `named_channels`, `CoupledSIDiatom::transformation`; replaces
+     `CoupledSIDiatom::channel_states`. Names, levels equal to `c98c064`, S matrix within 1e-12. `T` is calculated for every field
+     until 5c: a scan of levels with 35 channels at 4001 fields takes 1.1 s, before 0.3 s; with `T` calculated once 0.3 s.
    - 5c. — todo. `build` of the diatom problem shows the steps in this order; `T` in a node that does not depend on the field.
    Then open question 1, and RM-10 (rotor + atom).
 6. Read `build` of each problem from top to bottom and fix the places where a step does not follow from the previous one

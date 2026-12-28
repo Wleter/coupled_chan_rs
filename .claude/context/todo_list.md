@@ -48,6 +48,7 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - MATU-2 **cc_matrix_utils** — failed factorisations panic instead of `Result`
 - MATU-3 **cc_matrix_utils** — backend traits and `nalgebra`/`ndarray` modules unused
 - SPIN-1 **spin_algebra** — `From<Spin> for Angular` panics
+- SPIN-2 **spin_algebra** — Wigner symbols slow in parallel scans (one global lock)
 - CC-4 **coupled_chan** — `transform` duplicates `hilbert_space`
 - ATOM-3 **atomic_systems** — `LenardJones` misspelling
 - ATOM-4 **atomic_systems** — `Spline` scaling assert messages swapped
