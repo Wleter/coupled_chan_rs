@@ -1,4 +1,4 @@
-<!-- synced: aa129fd -->
+<!-- synced: ae3cdf2 -->
 # cc_derive
 
 Proc-macro crate providing `#[derive(Parameters)]` (graph input handles for `cc_system::Parameters`), `#[derive(Scan)]` (modifiers of its marked fields, `cc_calculations::Scan`) and
@@ -23,6 +23,6 @@ Proc-macro crate providing `#[derive(Parameters)]` (graph input handles for `cc_
 
 - Only structs with named fields are supported.
 - Plain fields become `Input<T>` via `builder.input(self.field)` (spanned at the field type, so a
-  missing `PartialEq`/`Send`/`Sync` bound points at the field); nested fields call
-  `Parameters::add_inputs`. Fields are moved out of `self` one by one, so the struct must not
+  missing `PartialEq`/`Send`/`Sync` bound points at the field) and are read back by `Clone` (the same span, so all
+  of them have to be `Clone`); nested fields call `Parameters::add_inputs`/`read_inputs`. Fields are moved out of `self` one by one, so the struct must not
   implement `Drop`.

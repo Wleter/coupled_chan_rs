@@ -36,8 +36,9 @@ The three multi-channel problems have 343–430 lines without tests, 104–129 o
 
 - The derive of modifiers generates an impl of `cc_calculations::Scan`, so it works in the problems, but not in `atomic_systems`, on which
   `cc_calculations` depends. For `AtomParams` the trait can be implemented by hand in `cc_calculations`. Nothing has to move to `cc_system`.
-- Scans are opt-in: `Problem::validate` runs once, before the grid, so scanning e.g. `atom_a.a_hifi` of identical atoms
-  would break its checks silently. Such parameters are left out until `validate` runs at every point (4e-2).
+- Scans are opt-in. `Problem::validate` runs on the file and at every grid point, so parameters that can make the inputs invalid,
+  e.g. `atom_a.a_hifi` of identical atoms, can be scanned in grids. It does not run after changes inside a calculation, so
+  such parameters must not be in `bound_search_mods`.
 - The derives find `cc_system` and `cc_calculations` as direct dependencies or in the facade `coupled_chan_rs`
   (`cc_derive::crate_path`), so the facade has to keep the names of the crates for its modules.
 - An external project does not inherit `opt-level = 3` of the dev profile and `target-cpu=native`; the README of
@@ -112,7 +113,7 @@ Findings that stay valid:
 
 ## Subtasks
 
-5 is done and 6 dropped. 4 is in progress and includes 3.
+4 (which includes 3) and 5 are done, 6 is dropped.
 
 1. Less ceremony (S) — done: `Problem::calculations()` is associated, `ScanProblem` merged into `Problem`
    with defaults of the modifiers (parameters → bound-state searches → levels → none) and `standard_calculations`, problems are
@@ -127,8 +128,8 @@ Findings that stay valid:
      `common`, `spin_spin_term` takes the `HamiltonianBuilder`, `au` moved to `cc_system` (PRB-5, part of PRB-3) — done
      (all three problems bitwise equal to `fc5340c`, with channel states and names). Lines without tests
      since `7c334f7`: diatom 343 → 292, shielding 430 → 380, rotor + atom 421 → 335, `common` 256 → 166.
-3. Modifiers from the derive (M) — resumed as 4e (2026-12-29).
-4. Use from outside — in progress (branch `experimental`), one reviewed subtask at a time (split agreed 2026-12-29). Tried with a
+3. Modifiers from the derive (M) — done as 4e (2026-12-29).
+4. Use from outside — done (branch `experimental`), one reviewed subtask at a time (split agreed 2026-12-29). Tried with a
    crate outside the workspace: it builds and runs, but `derive(Parameters)` fails without `cc_system` as a direct dependency.
    - 4a. Helpers out of `cc_problems` (S): `spin_spin_term`, `atom_eigenstates_node` to `atomic_systems`, `AvailableProblems` to
      `cc_calculations`; `available_problems()` stays. The CLI commands do not change (PRB-3, P1) — done.
@@ -151,8 +152,11 @@ Findings that stay valid:
        hand-written recipe used by two of them is a function of its own. Fields marked inside a `nested` one are not scannable. Names and quantities
        of the modifiers of all four functions and the schemas identical to `4dd8630` (four problems and the example). Lines of modifier code (functions and
        attributes): diatom 23 → 22, rotor + atom 37 → 36, shielding 34 → 21, single channel 16 → 11, example 20 → 4.
-     - 4e-2. Planned: `validate` at every grid point, with its error in the row of the point; then scannable fields of `AtomParams`, with names like
-       `atom_a.a_hifi`, with `Scan` implemented in `cc_calculations`, because `atomic_systems` cannot depend on it.
+     - 4e-2. `validate` at every grid point, with its error in the row of the point — done: `Parameters::read_inputs`, `SystemInputs::read`,
+       `validate_inputs`. Cost on 6Li2 (`levels scan`, sequential): 123 → 126 µs per point. Decision of the author: the fields of `AtomParams`
+       (`a_hifi`, `g_e`, `g_n`) are not scannable until this is needed. Then: `Scan` for `AtomParams` implemented in
+       `cc_calculations`, because `atomic_systems` cannot depend on it, with names like `atom_a.a_hifi`;
+       `problems/diatom_in_b_field/tests/atom_scans.rs` shows that such scans are safe.
    - 4f. Each problem as a crate of its own (M, idea of the author, 2026-12-29) — done: `problems/{diatom_in_b_field, molecule_shielding,
      rotor_atom_in_b_field, single_channel_problem}`, which depend only on `coupled_chan_rs`. `cc_problems` is removed altogether (decision of the
      author); `coupled_chan_cli` has a feature for each problem, all default, and `available_problems()`. The crate of "single channel" is

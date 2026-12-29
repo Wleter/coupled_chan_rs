@@ -1,4 +1,4 @@
-<!-- synced: cf7ad56 -->
+<!-- synced: ae3cdf2 -->
 # problems (`problems/*`)
 
 Concrete problems run by the CLI, each a workspace member of its own, written like a crate outside the workspace: `src/lib.rs`
@@ -6,7 +6,7 @@ implements `cc_calculations::Problem` (input types, system construction from `at
 calculation map with allowed grid modifiers) for a unit struct. `coupled_chan_cli::available_problems` registers them, each
 behind the feature with the name of its crate.
 
-**Depends on (internal):** `coupled_chan_rs` only; dev: `cc_math_utils` (diatom, shielding) · **Used by:** `coupled_chan_cli`
+**Depends on (internal):** `coupled_chan_rs` only; dev: `cc_math_utils` (diatom, shielding), external `arrow-ipc` (diatom) · **Used by:** `coupled_chan_cli`
 (optional dependencies).
 
 ## Crates
@@ -18,6 +18,8 @@ behind the feature with the name of its crate.
 - Modifiers: basis `l`; params `magnetic_field`, `pec_scaling`, `red_mass`; search
   all three; levels `magnetic_field`.
 - `validate` — a curve for every total electronic spin, equal `AtomParams` of identical atoms (errors, not panics).
+- `tests/atom_scans.rs` — a problem of the test only, with levels scans over `atom_a.a_hifi` and `atom_b.a_hifi`: results equal to single runs, an error
+  in the rows where identical atoms differ. The problem itself does not offer them (4e-2 of `plans/problem_api.md`).
 - Channels are named (`cc_system::named_channels` with `CoupledSIDiatom::transformation`, which has a node of its own that does not depend on the field, see SPIN-2); `degeneracy` `2l + 1` without `spin_spin`, `spin_orbit` and with `m_l = 0` only.
 - `build` — nodes: `CoupledSIDiatom` space (from the recipe), basis (identical-atom symmetry if
   homonuclear, projection, `l` parity; blocked by `l`), channels, reduced mass; asymptotic terms

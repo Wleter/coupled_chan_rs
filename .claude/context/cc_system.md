@@ -1,4 +1,4 @@
-<!-- synced: 1123b72 -->
+<!-- synced: ae3cdf2 -->
 # cc_system
 
 Coupled-channel problem systems on an `incremental_graph` graph: parameters become graph inputs,
@@ -23,7 +23,7 @@ External: none.
 - `extern crate self as cc_system` — lets `cc_derive` output use `::cc_system` inside the crate and its doctests.
 
 ### `src/parameters.rs`
-- `Parameters` (trait) — `Inputs: Copy + Send + Sync + 'static`, `add_inputs(self, &mut GraphBuilder)` moves values into graph inputs; implemented by the derive (`NameInputs` handle struct, nested via `#[parameter(nested)]`).
+- `Parameters` (trait) — `Inputs: Copy + Send + Sync + 'static`, `add_inputs(self, &mut GraphBuilder)` moves values into graph inputs, `read_inputs(inputs, &mut Graph) -> Self` returns copies of their current values; implemented by the derive (`NameInputs` handle struct, nested via `#[parameter(nested)]`; other field types `Clone`).
 
 ### `src/channel_names.rs` (RM-6)
 - `QuantumNumber = HalfI32`; `ParticleState { level, labels }`, `ChannelName { relative, particles: [_; 2], degeneracy }` (`numbers(form)`), `NameForm` (`Labels`, `Levels`), `NameFields { relative, labels, levels }`.
@@ -47,7 +47,7 @@ External: none.
 - `Channels` (`PartialEq`) — channel layout: `l` and size per block; `of_basis(basis, l_of_key)`, `l()`, `sizes()`, `size()`, `angular_blocks(Vec<Matrix>)` (attaches `l`, checks shapes), `zero_blocks()`.
 - `AsymptoticTerm { name, factor, blocks: Arc<AngularBlocks> }`, `RadialTerm { name, masking: Arc<Matrix>, curve: DynInteraction }`.
 - `SystemBuilder<I>` — `new(GraphBuilder, inputs, channels node, red_mass node)`, `graph()`, `inputs()`, `channels()`, `asymptotic_term(name, factor node, blocks node)`, `asymptotic_terms(Node<Vec<_>>)`, `radial_term(name, masking node, curve node)`, `radial_terms(Node<Vec<_>>)`, `channel_states(Node<Option<ChannelStates>>)` or `channel_energies(Node<Option<ChannelEnergies>>)` (optional, later call wins; `None` → diagonalised, no names), `build()`.
-- `SystemInputs<'a, I>` — input-only view (`handles()`, `get(Input)`, `set`, `update`); cannot request derived nodes, so changes through it never trigger recomputation in between.
+- `SystemInputs<'a, I>` — input-only view (`handles()`, `get(Input)`, `read(P::Inputs) -> P`, `set`, `update`); cannot request derived nodes, so changes through it never trigger recomputation in between.
 - `System<I>` (`Clone`) — `inputs()`, `inputs_mut() -> SystemInputs`, `compute_outputs()` (so clones share them), `get`/`set`/`update` (forward to `Graph`), `channels()`, `red_mass()`, `asymptotic_terms()`, `asymptotic()` (zero blocks + Σ nonzero-factor terms), `asymptotic_states()` (cached eigenstates and names), `radial_terms()`, `coupling()` (`Composite` of nonzero maskings, cloned into `Masked`).
 
 ## Conventions and invariants

@@ -4,7 +4,7 @@ Obstacles to adding problems and calculations and to reading results, in this wo
 of it, with possible improvements (survey at `f9d4f93`). Not plans yet: an item that is taken up
 becomes a plan (`RM-<n>`) or a todo entry, and its row is removed once done. Sizes: S, M, L.
 
-Suggested order: less boilerplate: P4 and P3; RM-6 on its own.
+Suggested order: less boilerplate: P3; RM-6 on its own.
 
 ## Problem creation
 
@@ -13,7 +13,6 @@ Taken up by RM-14 (`problem_api.md`).
 | ID | Pitfall | Improvement | Size |
 |----|---------|-------------|------|
 | P3 | Repeated graph code: structure → basis → channels, and lists of curves × maskings (diatom, rotor–atom) | Helpers such as `radial_operator_term` and `radial_term_family(keys, operator, curve)` | M |
-| P4 | Each scannable parameter needs a hand-written modifier, so most cannot be scanned (`a_hifi`, `dipole`, `rot_const`) | Modifiers from the derive, e.g. `#[parameter(scan)]`; only special ones by hand | M |
 
 ## Calculation creation
 

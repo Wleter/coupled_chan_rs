@@ -1,4 +1,4 @@
-<!-- synced: aa129fd -->
+<!-- synced: ae3cdf2 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -41,7 +41,8 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 - `Inputs<B, P> { basis, params }` (Copy), `ProblemInputs<P>`.
 - `Problem` (trait) — `BasisRecipe`/`Params: InputData + Scan`, `NAME`, `DESCRIPTION`,
   provided `validate(basis, params) -> Result` (called by `run` before the calculation,
-  "invalid problem input"), `build(GraphBuilder, ProblemInputs) -> System`,
+  "invalid problem input", and by `DependenceCalc` at every grid point through the `pub(crate)` `validate_inputs::<P>(&mut SystemInputs)`;
+  not after changes by a calculation, e.g. bound-state searches), `build(GraphBuilder, ProblemInputs) -> System`,
   provided modifiers `basis_mods<C>`, `params_mods<C>` (`ScanKind::Grid`), `bound_search_mods<C>` (parameters with monotonic phase integrals),
   `levels_mods<C>` — independent of each other, by default the attributes of the fields (the last two of basis and params, private `attribute_mods`); an override starts
   from `<Params>::scan_mods(kind, |i| i.params)` and adds hand-written recipes, see "Modifiers" in its docs; provided `calculations() -> Calculations<Self>`
@@ -70,8 +71,9 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   `Float64` column per grid parameter (atomic units), the record, `error`; a row per result, one of
   nulls for a point without results. Rows are written directly from the calculating threads under a
   mutex. Private `write_part` is generic over the output (tests: `Vec`), `scan` is the grid loop
-  (failed results are printed and counted; an invalid point or a failed write stops it), `evaluate`
-  copies the system and calc input per point, applies all modifiers, then calculates; `validate`
+  (failed results and rejected inputs are printed and counted; an invalid grid value or a failed write stops it), `evaluate`
+  copies the system and calc input per point, applies all modifiers, checks the inputs with the `validate` function
+  passed down from `run` (only with modifiers; an error is the only result of the point), then calculates; the method `validate`
   rejects a `.jsonl` `save_filepath`. With `ProblemInput::replace`, `run` lists the parts present at its start and
   removes them after a run without failures (single worker only).
 - `Execution { parallelism, worker, workers }`, `check_failed(n)` (error if any failed).
