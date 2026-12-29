@@ -101,7 +101,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   (creates the modifier of every leaf value; Linear/Log limits must name the same modifier);
   generic over `ModifierLookup`. Private `interval`.
 - `GridPoint<M: ?Sized> { names, numbers, modifiers: SmallVec<Box<M>> }`; `num_linspace`, `num_logspace`.
-- `NamedValue` — single-key object `{name: value}`. Test with a mock lookup.
+- `NamedValue` — single-key object `{name: value}` (also in its schema, which the CLI merge uses). Test with a mock lookup.
 
 ### `src/modifier.rs`
 - `GridModifier` (trait) — `as_number() -> Result<Number>`, `set_number(Number) -> Result`.

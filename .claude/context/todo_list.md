@@ -51,7 +51,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - ATOM-3 **atomic_systems** — `LenardJones` misspelling
 - ATOM-4 **atomic_systems** — `Spline` scaling assert messages swapped
 - CALC-8 **cc_calculations** — resonances dependant only for `System` changes (by design), `energy` registered needlessly
-- CLI-4 **coupled_chan_cli** — an enum value of `defaults` cannot be overridden by another variant
 - CALC-18 **cc_calculations** — `RegularSolutionInit` allocates an `N×N` matrix per step
 - CALC-19 **cc_calculations** — `regular_solutions` duplicates `TwoSegmentPropagator::propagate_to`
 - CALC-20 **cc_calculations** — reactive scattering small style issues (wrapper, fmt, dead code)

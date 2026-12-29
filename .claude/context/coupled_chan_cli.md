@@ -1,4 +1,4 @@
-<!-- synced: 931dd3b -->
+<!-- synced: 03aae29 -->
 # coupled_chan_cli
 
 Command-line front end (`clap`): reads a problem input file (JSON/JSONC/JSON5/TOML, with optional
@@ -30,28 +30,30 @@ problems uses.
 
 ### `src/problem.rs`
 - `ProblemArgs { input, workers, worker, replace }` — `run_problems`.
-- `load_input(path)` — the input merged over its `defaults`, recursively (`load_nested`, private: paths relative to the listing file, error for a cycle).
+- `read_files(path)` — the file and its `defaults`, recursively, as a list in override order (`push_files`, private: paths relative to the listing file, error for a cycle).
 - `parse_input(path)` — parses one file by its extension, without `defaults`.
-- `merge` (private) — key by key; does not know enums (CLI-4).
-- `into_problem_input(value, worker, workers, replace)` — drops `$schema`, adds the worker fields, rejects unknown keys.
+- `into_problem_input(input, worker, workers, replace)` — drops `$schema`, adds the worker fields, rejects unknown keys.
+
+### `src/merge.rs`
+- `merge_files(files, schema)` — merges in order, key by key; by the problem schema (`scheme_for`) another enum variant (tag `type` or single key) or another key of a `maxProperties: 1` object replaces the whole value. `calculation_parameters` use the schema of the last `calculation` and always merge.
+- `Schemas` (private) — follows `$ref`, `oneOf`/`anyOf`; relies on the `if`/`then` layout of `cc_calculations::problem::problem_schema`.
 
 ### `src/scheme.rs`
-- `SchemeArgs { problem_name, save_path }` — `generate_scheme` writes the pretty JSON schema.
+- `SchemeArgs { problem_name, save_path }` — `generate_scheme` writes the pretty JSON schema. It describes a whole input: fields that are only in `defaults` are reported as missing by editors, wanted by the author (2026-12-29) over a schema without required fields.
 
 ### `tests/li2.rs`, `tests/li2_inputs/`
 - Needs the feature `diatom_in_b_field` (`required-features`); the shielding schema is checked only with `molecule_shielding`.
 - Runs of the program on a few points of `example_inputs/2li6` (the test inputs list them as `defaults`): scattering
   lengths, bound states, resonances against converged values, levels against Breit-Rabi, workers against a single run,
-  the tracked schemas of `example_inputs/schemes` (both problems) against the `scheme` command. ~1 s.
+  the tracked schemas of `example_inputs/schemes` (both problems) against the `scheme` command; overriding by other enum variants. ~1 s.
 
 ### `tests/defaults.rs`
-- `load_input` on small files (order, nesting, shared and circular defaults, errors) and the fields of `into_problem_input`.
+- `read_files` with `merge_files` on small files (order, nesting, shared and circular defaults, errors) and the fields of `into_problem_input`.
 
 ## Conventions and invariants
 
 - `--replace` (`-r`) removes the older files of the dataset after a successful run; an error with `-W` > 1.
 - Input top-level keys: `problem_name`, `basis_recipe`, `parameters`, `calculation`,
-  `calculation_parameters`, optional `defaults` and `$schema`; others are an error. Later defaults override earlier ones, also with
-  the values from their own `defaults`; the input overrides all.
+  `calculation_parameters`, optional `defaults` and `$schema`; others are an error. Later defaults override earlier ones, each after its own `defaults`; the input overrides all.
 - Distributed runs: same input with `-W N -w i` for `i in 0..N`; the grid is split by index
   modulo `N` in `cc_calculations::DependenceCalc`.
