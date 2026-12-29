@@ -3,6 +3,11 @@ members = [
     "benches",
     "example_problem",
 
+    "problems/diatom_in_b_field",
+    "problems/molecule_shielding",
+    "problems/rotor_atom_in_b_field",
+    "problems/single_channel_problem",
+
     "crates/cc_dataset",
     "crates/incremental_graph",
     "crates/cc_math_utils",
@@ -13,7 +18,6 @@ members = [
     "crates/cc_propagator",
     "crates/single_chan",
     "crates/coupled_chan",
-    "crates/cc_problems",
     "crates/coupled_chan_cli",
     "crates/cc_derive",
     "crates/cc_system",

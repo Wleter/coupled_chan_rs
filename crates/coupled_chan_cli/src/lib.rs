@@ -55,9 +55,31 @@ impl CoupledChanCli {
     }
 }
 
+/// Returns the problems of the enabled features.
+///
+/// Each problem is a crate with a feature of the same name, all enabled by default:
+/// `diatom_in_b_field`, `molecule_shielding`, `rotor_atom_in_b_field` and
+/// `single_channel_problem`. Without any of them the result is empty. A program with problems of
+/// its own can add them to the result, or disable the default features and start from
+/// [`AvailableProblems::default`].
+pub fn available_problems() -> AvailableProblems {
+    // not mutated without features of problems
+    #[allow(unused_mut)]
+    let mut problems = AvailableProblems::default();
+    #[cfg(feature = "diatom_in_b_field")]
+    problems.insert(diatom_in_b_field::DiatomInBFieldProblem);
+    #[cfg(feature = "molecule_shielding")]
+    problems.insert(molecule_shielding::MoleculeShieldingProblem);
+    #[cfg(feature = "rotor_atom_in_b_field")]
+    problems.insert(rotor_atom_in_b_field::RotorAtomInBFieldProblem);
+    #[cfg(feature = "single_channel_problem")]
+    problems.insert(single_channel_problem::SingleChanProblem);
+
+    problems
+}
+
 #[cfg(test)]
 mod tests {
-    use cc_problems::problems::available_problems;
     use hilbert_space::faer::get_global_parallelism;
 
     use super::*;

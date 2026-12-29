@@ -46,10 +46,11 @@ A copy outside this repository needs two changes. Build settings are not taken f
 
 1. `Cargo.toml`: the name of the package, the repository instead of the two paths, and optimisation of the dev profile.
    Without it the calculations of `cargo run` and `cargo test` are 30–70 times slower.
+   The default features of `coupled_chan_cli` are the problems of the repository, which your program does not need.
 
        [dependencies]
        coupled_chan_rs = { git = "https://github.com/wleter/coupled_chan_rs" }
-       coupled_chan_cli = { git = "https://github.com/wleter/coupled_chan_rs" }
+       coupled_chan_cli = { git = "https://github.com/wleter/coupled_chan_rs", default-features = false }
 
        [profile.dev]
        opt-level = 3

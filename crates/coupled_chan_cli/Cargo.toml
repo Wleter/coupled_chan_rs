@@ -12,11 +12,28 @@ toml = "1.2"
 json5 = "1.3"
 anyhow = {workspace = true}
 # libloading = "0.9"
-cc_problems = {path = "../cc_problems"}
 cc_calculations = {path = "../cc_calculations"}
 hilbert_space = {path = "../hilbert_space"}
+
+diatom_in_b_field = { path = "../../problems/diatom_in_b_field", optional = true }
+molecule_shielding = { path = "../../problems/molecule_shielding", optional = true }
+rotor_atom_in_b_field = { path = "../../problems/rotor_atom_in_b_field", optional = true }
+single_channel_problem = { path = "../../problems/single_channel_problem", optional = true }
+
+# one feature per problem in `available_problems`
+[features]
+default = ["diatom_in_b_field", "molecule_shielding", "rotor_atom_in_b_field", "single_channel_problem"]
+diatom_in_b_field = ["dep:diatom_in_b_field"]
+molecule_shielding = ["dep:molecule_shielding"]
+rotor_atom_in_b_field = ["dep:rotor_atom_in_b_field"]
+single_channel_problem = ["dep:single_channel_problem"]
 
 [dev-dependencies]
 arrow-ipc = {workspace = true}
 cc_dataset = {path = "../cc_dataset"}
 cc_math_utils = {path = "../cc_math_utils"}
+unit_systems = {workspace = true}
+
+[[test]]
+name = "li2"
+required-features = ["diatom_in_b_field"]

@@ -28,18 +28,18 @@ use cc_dataset::arrow_array::types::{
     UInt64Type,
 };
 use cc_math_utils::assert_approx_eq;
-use cc_problems::hilbert_space::faer::c64;
-use cc_problems::unit_systems::atomic_units;
-use cc_problems::unit_systems::quantities::Scalar;
-use cc_problems::unit_systems::quantities::phys_quantities::{
-    Energy,
-    MagneticDipole,
-    MagneticField,
-};
+use hilbert_space::faer::c64;
 use serde_json::{
     Value,
     from_value,
     json,
+};
+use unit_systems::atomic_units;
+use unit_systems::quantities::Scalar;
+use unit_systems::quantities::phys_quantities::{
+    Energy,
+    MagneticDipole,
+    MagneticField,
 };
 
 /// Returns an empty directory for the files of the test `name`.
@@ -335,6 +335,7 @@ fn test_example_schemas() {
 
     for (problem, file) in [
         ("diatom in B field", "diatom_in_b_field_scheme.json"),
+        #[cfg(feature = "molecule_shielding")]
         ("molecule shielding", "molecule_shielding_scheme.json"),
     ] {
         run(&dir, &["scheme", "-p", problem, "-s", file]);

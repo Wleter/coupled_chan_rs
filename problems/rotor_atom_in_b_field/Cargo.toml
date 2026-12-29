@@ -1,0 +1,14 @@
+[package]
+name = "rotor_atom_in_b_field"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+coupled_chan_rs = { path = "../../crates/coupled_chan_rs" }
+
+anyhow = { workspace = true }
+serde = { workspace = true }
+schemars = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

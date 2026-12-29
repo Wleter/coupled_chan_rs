@@ -401,24 +401,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cc_problems"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "atomic_systems",
- "cc_calculations",
- "cc_math_utils",
- "cc_system",
- "coupled_chan",
- "hilbert_space",
- "schemars",
- "serde",
- "serde_json",
- "spin_algebra",
- "unit_systems",
-]
-
-[[package]]
 name = "cc_propagator"
 version = "0.1.0"
 dependencies = [
@@ -586,14 +568,18 @@ dependencies = [
  "cc_calculations",
  "cc_dataset",
  "cc_math_utils",
- "cc_problems",
  "clap",
+ "diatom_in_b_field",
  "hilbert_space",
  "json5",
  "json_comments",
+ "molecule_shielding",
+ "rotor_atom_in_b_field",
  "serde",
  "serde_json",
+ "single_channel_problem",
  "toml 1.2.3+spec-1.1.0",
+ "unit_systems",
 ]
 
 [[package]]
@@ -693,6 +679,18 @@ name = "defer"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "930c7171c8df9fb1782bdf9b918ed9ed2d33d1d22300abb754f9085bc48bf8e8"
+
+[[package]]
+name = "diatom_in_b_field"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cc_math_utils",
+ "coupled_chan_rs",
+ "schemars",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "diol"
@@ -1513,6 +1511,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a86d3146ed3995b5913c414f6664344b9617457320782e64f0bb44afd49d74"
 
 [[package]]
+name = "molecule_shielding"
+version = "0.1.0"
+dependencies = [
+ "cc_math_utils",
+ "coupled_chan_rs",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nalgebra"
 version = "0.35.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2269,6 +2278,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
+name = "rotor_atom_in_b_field"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "coupled_chan_rs",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "rustc_version"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2448,6 +2468,16 @@ dependencies = [
  "cc_propagator",
  "num-complex 0.4.6",
  "spline-interpolation",
+]
+
+[[package]]
+name = "single_channel_problem"
+version = "0.1.0"
+dependencies = [
+ "coupled_chan_rs",
+ "schemars",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

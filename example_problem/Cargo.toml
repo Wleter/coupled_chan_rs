@@ -6,7 +6,8 @@ edition = "2024"
 [dependencies]
 # a project outside this repository depends on the repository instead of the paths, see README.md
 coupled_chan_rs = { path = "../crates/coupled_chan_rs" }
-coupled_chan_cli = { path = "../crates/coupled_chan_cli" }
+# without the default features, which are the problems of the repository: this program has its own
+coupled_chan_cli = { path = "../crates/coupled_chan_cli", default-features = false }
 
 anyhow = "1.0"
 # derives of the input types

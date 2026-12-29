@@ -28,57 +28,44 @@
 //! dipole–dipole coupling is small compared to the gaps between the channels and `Q`; it panics
 //! at fields where a pair energy of `Q` equals one of the channels.
 //!
-//! [`RotorRotation::dressing`]: atomic_systems::rotor::RotorRotation::dressing
+//! [`RotorRotation::dressing`]: coupled_chan_rs::atomic_systems::rotor::RotorRotation::dressing
 
 use std::sync::Arc;
 
-use atomic_systems::interactions::Interactions;
-use atomic_systems::orbital::OrbitalRecipe;
-use atomic_systems::rotor::{
+use coupled_chan_rs::atomic_systems::interactions::Interactions;
+use coupled_chan_rs::atomic_systems::orbital::OrbitalRecipe;
+use coupled_chan_rs::atomic_systems::rotor::{
     RotorRecipe,
     RotorRotation,
 };
-use atomic_systems::rotor_rotor::{
+use coupled_chan_rs::atomic_systems::rotor_rotor::{
     DressedRotorRotor,
     RotorRotor,
     RotorRotorRecipe,
 };
-use atomic_systems::selection::StateSelection;
-use cc_calculations::{
-    Inputs,
-    ModifierRecipe,
-    ModifierRegistry,
-    Problem,
-    ProblemInputs,
-};
-use cc_system::{
-    GraphBuilder,
-    HamiltonianBuilder,
-    Parameters,
+use coupled_chan_rs::atomic_systems::selection::StateSelection;
+use coupled_chan_rs::cc_system::{
     RadialTerm,
     ScalarSource,
-    System,
     au,
-    derived,
-    structure_node,
 };
-use coupled_chan::DynInteraction;
-use coupled_chan::dispersion::PowerLaw;
-use coupled_chan::multi_channel::Matrix;
-use hilbert_space::factor_operator::FactorOperator;
-use hilbert_space::factor_space::{
+use coupled_chan_rs::coupled_chan::DynInteraction;
+use coupled_chan_rs::coupled_chan::dispersion::PowerLaw;
+use coupled_chan_rs::coupled_chan::multi_channel::Matrix;
+use coupled_chan_rs::hilbert_space::factor_operator::FactorOperator;
+use coupled_chan_rs::hilbert_space::factor_space::{
     Basis,
     ProductState,
 };
-use hilbert_space::perturbation::van_vleck_in_eigenbases;
-use serde::Deserialize;
-use unit_systems::quantities::Scalar;
-use unit_systems::quantities::phys_quantities::{
+use coupled_chan_rs::hilbert_space::perturbation::van_vleck_in_eigenbases;
+use coupled_chan_rs::prelude::*;
+use coupled_chan_rs::unit_systems::quantities::phys_quantities::{
     ElectricDipole,
     ElectricField,
     Energy,
     Mass,
 };
+use serde::Deserialize;
 
 /// The basis recipe: the molecule, its dressed states, the partial waves and the selected states.
 #[derive(Clone, Debug, Deserialize, Parameters, schemars::JsonSchema)]
@@ -350,18 +337,18 @@ impl Problem for MoleculeShieldingProblem {
 
 #[cfg(test)]
 mod tests {
-    use cc_calculations::calculations::adiabats::AdiabatsInput;
-    use cc_calculations::dependence::SingleCalc;
-    use cc_calculations::modifier::ModifierLookup;
-    use cc_calculations::{
+    use cc_math_utils::assert_approx_eq;
+    use coupled_chan_rs::cc_calculations::calculations::adiabats::AdiabatsInput;
+    use coupled_chan_rs::cc_calculations::dependence::SingleCalc;
+    use coupled_chan_rs::cc_calculations::modifier::ModifierLookup;
+    use coupled_chan_rs::cc_calculations::{
         AdiabatsCalc,
         Entrance,
         collision_w_matrix,
     };
-    use cc_math_utils::assert_approx_eq;
-    use coupled_chan::asymptotic::AsymptoticChannels;
-    use hilbert_space::factor_space::FactorSpace;
-    use hilbert_space::faer::Side;
+    use coupled_chan_rs::coupled_chan::asymptotic::AsymptoticChannels;
+    use coupled_chan_rs::hilbert_space::factor_space::FactorSpace;
+    use coupled_chan_rs::hilbert_space::faer::Side;
     use serde_json::json;
 
     use super::*;

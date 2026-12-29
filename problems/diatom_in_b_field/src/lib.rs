@@ -11,62 +11,49 @@ use anyhow::{
     Result,
     ensure,
 };
-use atomic_systems::atom::{
+use coupled_chan_rs::atomic_systems::atom::{
     atom_eigenstates_node,
     atom_products,
 };
-use atomic_systems::atom_operators::{
+use coupled_chan_rs::atomic_systems::atom_operators::{
     AtomParams,
     AtomParamsInputs,
 };
-use atomic_systems::diatom::{
+use coupled_chan_rs::atomic_systems::diatom::{
     Atom,
     CoupledSIDiatom,
     DiatomRecipe,
     DiatomStructure,
     spin_spin_term,
 };
-use atomic_systems::interactions::pec::{
+use coupled_chan_rs::atomic_systems::interactions::pec::{
     PecPolarizationScalings,
     PecPolarizations,
 };
-use atomic_systems::interactions::{
+use coupled_chan_rs::atomic_systems::interactions::{
     Interactions,
     SpinConfiguration,
 };
-use atomic_systems::orbital::OrbitalRecipe;
-use atomic_systems::selection::StateSelection;
-use cc_calculations::{
-    Inputs,
-    ModifierRecipe,
-    ModifierRegistry,
-    Problem,
-    ProblemInputs,
-    pec_scaling_recipe,
-};
-use cc_system::{
-    GraphBuilder,
-    HamiltonianBuilder,
+use coupled_chan_rs::atomic_systems::orbital::OrbitalRecipe;
+use coupled_chan_rs::atomic_systems::selection::StateSelection;
+use coupled_chan_rs::cc_calculations::pec_scaling_recipe;
+use coupled_chan_rs::cc_system::{
     Input,
     NameFields,
-    Parameters,
     QuantumNumber,
-    System,
-    derived,
     named_channels,
-    structure_node,
 };
-use serde::Deserialize;
-use spin_algebra::half_integer::HalfU32;
-use spin_algebra::{
+use coupled_chan_rs::prelude::*;
+use coupled_chan_rs::spin_algebra::half_integer::HalfU32;
+use coupled_chan_rs::spin_algebra::{
     SpinMagLike,
     get_spin_pair_magnitudes,
 };
-use unit_systems::quantities::Scalar;
-use unit_systems::quantities::phys_quantities::{
+use coupled_chan_rs::unit_systems::quantities::phys_quantities::{
     MagneticField,
     Mass,
 };
+use serde::Deserialize;
 
 /// The basis recipe: the atoms, the orbital angular momenta and the selected states.
 #[derive(Clone, Debug, Deserialize, Parameters, schemars::JsonSchema)]
@@ -297,14 +284,14 @@ impl Problem for DiatomInBFieldProblem {
 
 #[cfg(test)]
 mod tests {
-    use cc_calculations::Entrance;
-    use cc_calculations::modifier::ModifierLookup;
     use cc_math_utils::assert_approx_eq;
-    use cc_system::au;
-    use coupled_chan::Interaction;
+    use coupled_chan_rs::cc_calculations::Entrance;
+    use coupled_chan_rs::cc_calculations::modifier::ModifierLookup;
+    use coupled_chan_rs::cc_system::au;
+    use coupled_chan_rs::coupled_chan::Interaction;
+    use coupled_chan_rs::unit_systems::CODATA_2022;
+    use coupled_chan_rs::unit_systems::quantities::phys_quantities::Energy;
     use serde_json::json;
-    use unit_systems::CODATA_2022;
-    use unit_systems::quantities::phys_quantities::Energy;
 
     use super::*;
 

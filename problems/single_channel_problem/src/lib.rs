@@ -1,17 +1,19 @@
 //! `single channel`: one channel of orbital angular momentum `l` with the potential curve `pec`.
 //!
 //! The system has the single state `|l⟩` and the radial term `pec` (masking `[[1]]`), so the
-//! calculations are those of [`cc_calculations::calculations::single_channel`].
+//! calculations are those of [`single_channel`].
+//!
+//! [`single_channel`]: coupled_chan_rs::cc_calculations::calculations::single_channel
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use atomic_systems::interactions::Interactions;
-use atomic_systems::interactions::pec::{
+use coupled_chan_rs::atomic_systems::interactions::Interactions;
+use coupled_chan_rs::atomic_systems::interactions::pec::{
     PecScaling,
     PecScalingChange,
 };
-use cc_calculations::calculations::single_channel::{
+use coupled_chan_rs::cc_calculations::calculations::single_channel::{
     PotentialValuesCalc,
     SingleChanBoundInput,
     SingleChanBoundStatesCalc,
@@ -21,29 +23,20 @@ use cc_calculations::calculations::single_channel::{
     single_chan_bound_states_search_mods,
     single_chan_scattering_mods,
 };
-use cc_calculations::{
+use coupled_chan_rs::cc_calculations::{
     Calculations,
     DependenceCalc,
-    Inputs,
-    ModifierRecipe,
-    ModifierRegistry,
-    Problem,
-    ProblemInputs,
 };
-use cc_system::{
+use coupled_chan_rs::cc_system::{
     Channels,
-    GraphBuilder,
-    Parameters,
     ScalarSource,
-    System,
     SystemBuilder,
-    derived,
 };
-use coupled_chan::multi_channel::Matrix;
-use hilbert_space::factor_space::FactorSpace;
+use coupled_chan_rs::coupled_chan::multi_channel::Matrix;
+use coupled_chan_rs::hilbert_space::factor_space::FactorSpace;
+use coupled_chan_rs::prelude::*;
+use coupled_chan_rs::unit_systems::quantities::phys_quantities::Mass;
 use serde::Deserialize;
-use unit_systems::quantities::Scalar;
-use unit_systems::quantities::phys_quantities::Mass;
 
 /// The basis recipe: the orbital angular momentum of the channel.
 #[derive(Clone, Debug, Deserialize, Parameters, schemars::JsonSchema)]
@@ -160,10 +153,10 @@ impl Problem for SingleChanProblem {
 
 #[cfg(test)]
 mod tests {
-    use atomic_systems::interactions::pec::PecScalingType;
-    use cc_calculations::modifier::ModifierLookup;
-    use cc_system::au;
-    use coupled_chan::Interaction;
+    use coupled_chan_rs::atomic_systems::interactions::pec::PecScalingType;
+    use coupled_chan_rs::cc_calculations::modifier::ModifierLookup;
+    use coupled_chan_rs::cc_system::au;
+    use coupled_chan_rs::coupled_chan::Interaction;
     use serde_json::json;
 
     use super::*;

@@ -9,57 +9,42 @@ use anyhow::{
     Result,
     ensure,
 };
-use atomic_systems::atom::AtomStructure;
-use atomic_systems::atom_operators::{
+use coupled_chan_rs::atomic_systems::atom::AtomStructure;
+use coupled_chan_rs::atomic_systems::atom_operators::{
     AtomParams,
     electron_g_e,
 };
-use atomic_systems::diatom::{
+use coupled_chan_rs::atomic_systems::diatom::{
     Atom,
     spin_spin_term,
 };
-use atomic_systems::interactions::Interactions;
-use atomic_systems::interactions::pes::{
+use coupled_chan_rs::atomic_systems::interactions::Interactions;
+use coupled_chan_rs::atomic_systems::interactions::pes::{
     PesPolarizationScalings,
     PesPolarizations,
 };
-use atomic_systems::rotor_atom::{
+use coupled_chan_rs::atomic_systems::rotor_atom::{
     RotorAtom,
     RotorAtomRecipe,
 };
-use atomic_systems::selection::StateSelection;
-use atomic_systems::tram::TotalRotationRecipe;
-use cc_calculations::{
-    Inputs,
-    ModifierRecipe,
-    ModifierRegistry,
-    Problem,
-    ProblemInputs,
-    pes_scaling_recipe,
-};
-use cc_system::{
-    GraphBuilder,
-    HamiltonianBuilder,
-    Parameters,
-    System,
-    derived,
-    structure_node,
-};
-use serde::{
-    Deserialize,
-    Serialize,
-};
-use spin_algebra::half_integer::HalfU32;
-use spin_algebra::{
+use coupled_chan_rs::atomic_systems::selection::StateSelection;
+use coupled_chan_rs::atomic_systems::tram::TotalRotationRecipe;
+use coupled_chan_rs::cc_calculations::pes_scaling_recipe;
+use coupled_chan_rs::prelude::*;
+use coupled_chan_rs::spin_algebra::half_integer::HalfU32;
+use coupled_chan_rs::spin_algebra::{
     SpinMagLike,
     get_spin_pair_magnitudes,
 };
-use unit_systems::quantities::Scalar;
-use unit_systems::quantities::phys_quantities::{
+use coupled_chan_rs::unit_systems::quantities::phys_quantities::{
     Energy,
     MagneticDipole,
     MagneticField,
     Mass,
+};
+use serde::{
+    Deserialize,
+    Serialize,
 };
 
 /// The basis recipe: the rotor, the atom, their rotation and the selected states.
@@ -307,8 +292,8 @@ impl Problem for RotorAtomInBFieldProblem {
 
 #[cfg(test)]
 mod tests {
-    use atomic_systems::interactions::SpinConfiguration;
-    use cc_calculations::modifier::ModifierLookup;
+    use coupled_chan_rs::atomic_systems::interactions::SpinConfiguration;
+    use coupled_chan_rs::cc_calculations::modifier::ModifierLookup;
     use serde_json::json;
 
     use super::*;
