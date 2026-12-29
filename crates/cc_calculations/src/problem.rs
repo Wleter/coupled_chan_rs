@@ -93,7 +93,7 @@ pub trait DynProblem {
 
 /// The problems that can be selected by name, e.g. those offered by a program.
 #[derive(Default)]
-pub struct AvailableProblems(HashMap<Box<str>, Box<dyn DynProblem>>);
+pub struct AvailableProblems(BTreeMap<Box<str>, Box<dyn DynProblem>>);
 
 impl AvailableProblems {
     /// Adds `problem` under its [`name`](DynProblem::name), replacing a problem with the same name.
@@ -120,7 +120,7 @@ impl AvailableProblems {
             .and_then(|s| s.run(problem_input))
     }
 
-    /// Returns the names of the problems, in arbitrary order.
+    /// Returns the names of the problems, in alphabetical order.
     pub fn problems(&self) -> impl Iterator<Item = &str> {
         self.0.keys().map(|x| x.as_ref())
     }
@@ -605,6 +605,33 @@ mod tests {
     use super::*;
     use crate::calculations::scattering::LinearRefStep;
     use crate::grid::GridParams;
+
+    /// The names do not depend on the order in which the problems are added.
+    #[test]
+    fn test_available_problems_sorted() {
+        struct Named(&'static str);
+
+        impl DynProblem for Named {
+            fn name(&self) -> &str {
+                self.0
+            }
+
+            fn schema(&self) -> Schema {
+                Schema::default()
+            }
+
+            fn run(&self, _problem_input: ProblemInput) -> Result<()> {
+                Ok(())
+            }
+        }
+
+        let mut available = AvailableProblems::default();
+        for name in ["d", "b", "e", "a", "c"] {
+            available.insert(Named(name));
+        }
+
+        assert!(available.problems().eq(["a", "b", "c", "d", "e"]));
+    }
 
     /// Returns the paths and messages of the problems of `value` as a `T`.
     fn problems<T: JsonSchema>(value: Value) -> Vec<(String, String)> {
