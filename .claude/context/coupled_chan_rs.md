@@ -1,4 +1,4 @@
-<!-- synced: 4dd8630 -->
+<!-- synced: aa129fd -->
 # coupled_chan_rs
 
 Facade for crates outside the workspace that define problems: re-exports the library crates, so that one
@@ -15,7 +15,7 @@ dependency is enough. No items of its own.
 
 ### `src/prelude.rs`
 - `prelude` — what nearly every `Problem` needs: `Inputs`, `ModifierRecipe`, `ModifierRegistry`, `Problem`,
-  `ProblemInputs`; `GraphBuilder`, `HamiltonianBuilder`, `Parameters` (trait and derive), `System`, `derived!`,
+  `ProblemInputs`, `Scan` (trait and derive), `ScanKind`; `GraphBuilder`, `HamiltonianBuilder`, `Parameters` (trait and derive), `System`, `derived!`,
   `structure_node`; `Interactions`; `Scalar` and all of `phys_quantities`.
 
 ### `tests/own_calc.rs`
@@ -39,7 +39,7 @@ build settings and git dependencies of a copy outside the workspace (as such bui
 
 - `coupled_chan_cli` without its default features, which are the problems of the repository.
 - `src/problem.rs` — `FineStructureProblem` ("atom with fine structure"): `|L m_L⟩|S m_S⟩`, one `l`, terms `spin_orbit`, `zeeman_l`,
-  `zeeman_s` (energy `+g B m`), isotropic `potential`; modifiers `magnetic_field` (levels), `red_mass` (searches, scattering), `l` (basis). No channel names. `calculations`: the standard ones and `excitation scan`.
+  `zeeman_s` (energy `+g B m`), isotropic `potential`; modifiers `magnetic_field` (all scans), `red_mass` (searches, scattering), `l` (basis), all from attributes. No channel names. `calculations`: the standard ones and `excitation scan`.
 - `src/excitation.rs` — `ExcitationCalc`, a calculation of its own as an example of `SingleCalc`: energies relative to the state
   `reference` (index; missing → error in the row), modifiers `excitation_mods` (`reference`) and `levels_mods`.
 - `input/` — `boron_helium` (defaults), `levels`, `excitation`, `scattering`; not named `inputs`, which the root `.gitignore` ignores.

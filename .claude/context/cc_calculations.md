@@ -1,4 +1,4 @@
-<!-- synced: 4dd8630 -->
+<!-- synced: aa129fd -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -24,11 +24,11 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 - Crate doc (framework overview); `InputData` (trait, blanket) — `DeserializeOwned + Clone +
   JsonSchema + Send + Sync`.
 - Public modules `calculations`, `dependence`, `grid`, `modifier`, `problem`, `record`; private
-  `potential_scalings`, `toy` (`cfg(test)`). Root re-exports: the calcs and registries of
+  `potential_scalings`, `scan`, `toy` (`cfg(test)`). Root re-exports: the calcs and registries of
   `calculations::*`, `collision_w_matrix`, `Record`, `DependenceCalc`, `SingleCalc`, `GridValue`,
   `ModifierRecipe`, `ModifierRegistry`, `Modify`, `pec_scaling_recipe`, `pes_scaling_recipe`,
   `AvailableProblems`, `Calc`, `Calculations`, `DynCalc`, `DynProblem`, `Inputs`, `Problem`, `ProblemInput`,
-  `ProblemInputs`, `TypedProblemInput`.
+  `ProblemInputs`, `TypedProblemInput`, `Scan` (trait and derive), `ScanKind`.
 
 ### `src/calculations/standard.rs`
 - `standard_calculations::<P>()` — terms, levels, adiabats, scattering, reactive scattering, bound states, resonances as
@@ -39,11 +39,12 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   `calculation_parameters`, `worker`, `workers`, `replace`); `TypedProblemInput<B, P, I>` — deserialized,
   with the raw input (`source`), `execution(parallelism)` and `header()` (of the part: `input`, `worker`, `workers`, `code_version`, `units`).
 - `Inputs<B, P> { basis, params }` (Copy), `ProblemInputs<P>`.
-- `Problem` (trait) — `BasisRecipe`/`Params: InputData + Parameters`, `NAME`, `DESCRIPTION`,
+- `Problem` (trait) — `BasisRecipe`/`Params: InputData + Scan`, `NAME`, `DESCRIPTION`,
   provided `validate(basis, params) -> Result` (called by `run` before the calculation,
   "invalid problem input"), `build(GraphBuilder, ProblemInputs) -> System`,
-  provided modifiers `basis_mods<C>`, `params_mods<C>` (default: `bound_search_mods`), `bound_search_mods<C>` (parameters with
-  monotonic phase integrals, default: `levels_mods`), `levels_mods<C>` (default: none), provided `calculations() -> Calculations<Self>`
+  provided modifiers `basis_mods<C>`, `params_mods<C>` (`ScanKind::Grid`), `bound_search_mods<C>` (parameters with monotonic phase integrals),
+  `levels_mods<C>` — independent of each other, by default the attributes of the fields (the last two of basis and params, private `attribute_mods`); an override starts
+  from `<Params>::scan_mods(kind, |i| i.params)` and adds hand-written recipes, see "Modifiers" in its docs; provided `calculations() -> Calculations<Self>`
   (`BTreeMap` name → `Box<dyn DynCalc>`, default `standard_calculations`), provided `system(basis, params)`.
 - `DynProblem` (trait) — `name`, `schema()`, `run(ProblemInput)`; blanket impl for every
   `P: Problem`.
@@ -111,6 +112,11 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   `set_calc(set)`; `ModifierRegistry<I, C>` (`BTreeMap`) — `new`, `with` (panics on duplicate), `quantity(name)`,
   `extend`; `ModifierLookup` impl (invalid value → "invalid value of {name}").
 
+### `src/scan.rs`
+- `Scan: Parameters` (trait and derive) — `scan_mods::<I, C>(ScanKind, inputs: Fn(&I) -> Self::Inputs) -> ModifierRegistry<I, C>`: modifiers that set
+  the fields marked `#[parameter(scan(levels, bound_search), name = "…")]`; unmarked fields and those inside `nested` ones are not scannable.
+- `ScanKind` — `Grid` (scattering, bound states, resonances; every `scan`), `Levels`, `BoundSearch`.
+
 ### `src/potential_scalings.rs`
 - `GridValue` for `PecScalingChange`, `PecPolarizationScaling` and `PesPolarizationScaling`
   (number = scaling); `pec_scaling_recipe` / `pes_scaling_recipe` (`select` gives the (curves,
@@ -119,7 +125,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 ### `src/toy.rs` (`cfg(test)`)
 - Toy system (`|l m⟩`, blocked by `l`; asymptotic `rotation`, `mixing`; radial `well` with a
   constant curve; basis build counter); `default_toy()`, `single()` (one state), `THRESHOLD`,
-  `effective_hamiltonian(toy, r)` (dense reference for `W`/adiabats); `Params::named` gives its channels names.
+  `system_of_inputs(graph, inputs)` (one channel, no terms, for tests of modifiers), `effective_hamiltonian(toy, r)` (dense reference for `W`/adiabats); `Params::named` gives its channels names.
 
 ### `src/calculations.rs`
 - `collision_w_matrix(system, energy_au, &Entrance) -> Result` (asymptote from `system.asymptotic()` and the cached `system.asymptotic_states()`, mass

@@ -1,4 +1,4 @@
-<!-- synced: 7307a85 -->
+<!-- synced: aa129fd -->
 # problems (`problems/*`)
 
 Concrete problems run by the CLI, each a workspace member of its own, written like a crate outside the workspace: `src/lib.rs`
@@ -64,12 +64,14 @@ behind the feature with the name of its crate.
   (masking `[[1]]`, `pec.scaled_interactions(pec_scaling)`).
 - Calculations from `cc_calculations::calculations::single_channel`: `pec scan` (`distance`),
   `scattering scan`, `bound states scan` (grid: basis + params + calc mods; search: params +
-  `energy`). `basis_mods` (`l`), `params_mods` (`mass`, `pec_scaling` as
+  `energy`; so `bound_search_mods` is empty and unused). `basis_mods` (`l`), `params_mods` (`mass`, `pec_scaling` as
   `PecScalingChange` via `update_input`).
 
 ## Conventions and invariants
 
 - No dependency on `cc_system` or `cc_calculations`, not even as a dev-dependency: the derives would find it before the facade.
+- Modifiers that set a field come from `#[parameter(scan…)]` on it (`b_field` is named `magnetic_field`); only scalings and changes of a part of a recipe or
+  of an `Option` are written by hand, in overrides that start from `scan_mods` (from an empty registry where no field has `scan`: basis of diatom, rotor + atom). `pec_scaling`/`pes_scaling` are private functions used by `params_mods` and `bound_search_mods`.
 - Calculation and modifier names are the user-facing strings in input JSON; `schema()`
   advertises them.
 - All problems are graph `Problem`s implemented for unit structs, the multi-channel ones built with `cc_system::HamiltonianBuilder`: they build once; changes go through inputs.

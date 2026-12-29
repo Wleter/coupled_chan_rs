@@ -1,11 +1,11 @@
-<!-- synced: 1123b72 -->
+<!-- synced: aa129fd -->
 # cc_derive
 
-Proc-macro crate providing `#[derive(Parameters)]` (graph input handles for `cc_system::Parameters`) and
+Proc-macro crate providing `#[derive(Parameters)]` (graph input handles for `cc_system::Parameters`), `#[derive(Scan)]` (modifiers of its marked fields, `cc_calculations::Scan`) and
 `#[derive(Record)]` (columns of a dataset, `cc_calculations::Record`).
 
 **Depends on (internal):** none (generated code refers to `cc_system` or `cc_calculations`, directly or through `coupled_chan_rs`) · **Used by:**
-`cc_calculations` (re-exports `Record`), `cc_system` (re-exports `Parameters`), and through it `atomic_systems`, `cc_calculations`,
+`cc_calculations` (re-exports `Record`, `Scan`), `cc_system` (re-exports `Parameters`), and through it `atomic_systems`, `cc_calculations`,
 `problems/*` (through `coupled_chan_rs`).
 
 ## Files
@@ -15,7 +15,8 @@ Proc-macro crate providing `#[derive(Parameters)]` (graph input handles for `cc_
 - `derive_record` (attribute `record`: `quantity = <expr>`, `flatten`; generic structs allowed), private `record_column`
   → `RecordColumn`.
 - `named_fields` (private fn) — named fields of a struct or an error naming the derive.
-- `is_nested` (private fn) — `#[parameter(nested)]`; any other key is a compile error.
+- `derive_scan` (same attribute `parameter`) — `impl Scan`: `ModifierRecipe::set_input` for each field with `scan`, spanned at the field type; registered for `Grid` and the kinds given.
+- `parameter_kind` (private fn, used by both derives) → `ParameterKind` (`Nested`, `Input { scan: Option<ScanAttribute> }`): keys `nested`, `scan`, `scan(levels, bound_search)`, `name`; unknown keys, `scan` with `nested` and `name` without `scan` are errors (unit-tested).
 - `crate_path(name)` (private fn) — `::name` of the direct dependency (also for `FoundCrate::Itself`, relying on `extern crate self as name` in that crate, so doctests work), otherwise `::coupled_chan_rs::name` (`FACADE`); follows renamed dependencies; an error naming both crates if neither is found.
 
 ## Conventions and invariants

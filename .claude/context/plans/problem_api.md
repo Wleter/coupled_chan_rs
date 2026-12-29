@@ -34,11 +34,10 @@ The three multi-channel problems have 343–430 lines without tests, 104–129 o
 
 ## Constraints
 
-- A derive of modifiers cannot use a trait of `cc_calculations`: `AtomParams` is in `atomic_systems`, on which
-  `cc_calculations` depends. So `modifier.rs` moves to `cc_system`, `GridValue for OrbitalRecipe` and
-  `potential_scalings.rs` to `atomic_systems`.
+- The derive of modifiers generates an impl of `cc_calculations::Scan`, so it works in the problems, but not in `atomic_systems`, on which
+  `cc_calculations` depends. For `AtomParams` the trait can be implemented by hand in `cc_calculations`. Nothing has to move to `cc_system`.
 - Scans are opt-in: `Problem::validate` runs once, before the grid, so scanning e.g. `atom_a.a_hifi` of identical atoms
-  would break its checks silently. Either such parameters are left out or `validate` runs at every point (open).
+  would break its checks silently. Such parameters are left out until `validate` runs at every point (4e-2).
 - The derives find `cc_system` and `cc_calculations` as direct dependencies or in the facade `coupled_chan_rs`
   (`cc_derive::crate_path`), so the facade has to keep the names of the crates for its modules.
 - An external project does not inherit `opt-level = 3` of the dev profile and `target-cpu=native`; the README of
@@ -142,12 +141,18 @@ Findings that stay valid:
      (CALC-24, C1, C3) — done: steps in the docs of `SingleCalc`, `excitation scan` in `example_problem/src/excitation.rs`. No
      builder of calculations, the map of `standard_calculations()` is changed directly. `Calc` is not sealed (decision
      of the author): it is needed to connect grid points or control the output, so `TypedProblemInput` is public.
-   - 4e. Modifiers from the derive (M, P4): less verbose, but explicit for every parameter. The author's reason for the present
-     explicit lists: some parameters are not suitable for bound-state searches, and some are useless for levels scans
-     (e.g. scalings of the potentials). So the attribute has to say which scans a parameter is for. Needs the moves
-     under "Constraints". Agreed syntax: `#[parameter(scan(levels, bound_search), name = "magnetic_field")]`; `scan` alone is for the
-     grids of scattering, bound states and resonances, `levels` and `bound_search` are added independently, no attribute: not
-     scannable. Modifiers that do more than set a field stay written by hand. `validate` runs at every grid point.
+   - 4e. Modifiers from the derive (M, P4): less verbose, but explicit for every parameter. The author's reason for explicit
+     lists: some parameters are not suitable for bound-state searches, and some are useless for levels scans
+     (e.g. scalings of the potentials). Agreed syntax: `#[parameter(scan(levels, bound_search), name = "magnetic_field")]`; `scan` alone is for
+     the grids of scattering, bound states and resonances, `levels` and `bound_search` are added independently, no attribute: not
+     scannable. Modifiers that do more than set a field stay written by hand.
+     - 4e-1. The attribute — done: trait and derive `Scan` with `ScanKind` in `cc_calculations`, required of `BasisRecipe` and `Params`. The
+       modifiers do not move to `cc_system`, which gets no new dependencies. The four functions of `Problem` no longer default to each other; a
+       hand-written recipe used by two of them is a function of its own. Fields marked inside a `nested` one are not scannable. Names and quantities
+       of the modifiers of all four functions and the schemas identical to `4dd8630` (four problems and the example). Lines of modifier code (functions and
+       attributes): diatom 23 → 22, rotor + atom 37 → 36, shielding 34 → 21, single channel 16 → 11, example 20 → 4.
+     - 4e-2. Planned: `validate` at every grid point, with its error in the row of the point; then scannable fields of `AtomParams`, with names like
+       `atom_a.a_hifi`, with `Scan` implemented in `cc_calculations`, because `atomic_systems` cannot depend on it.
    - 4f. Each problem as a crate of its own (M, idea of the author, 2026-12-29) — done: `problems/{diatom_in_b_field, molecule_shielding,
      rotor_atom_in_b_field, single_channel_problem}`, which depend only on `coupled_chan_rs`. `cc_problems` is removed altogether (decision of the
      author); `coupled_chan_cli` has a feature for each problem, all default, and `available_problems()`. The crate of "single channel" is
