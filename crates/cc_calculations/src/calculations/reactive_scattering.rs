@@ -49,10 +49,15 @@ use crate::{
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct ReactiveScatteringCalcInput {
+    /// The channel in which the particles collide.
     pub entrance: Entrance,
+    /// The collision energy above the threshold of the entrance channel.
     pub energy: Scalar<Energy>,
 
+    /// The distance of the absorbing boundary condition; no outward flux in open channels is present at this position.
     pub r_min: Scalar<Length>,
+    /// The distance where the solution is matched to that of free particles, where the potential is
+    /// negligible.
     pub r_max: Scalar<Length>,
 
     /// Whether to save also the S matrix between the channels open at `r_min`, `s_00_matrix`, from

@@ -47,11 +47,16 @@ use crate::modifier::{
 };
 use crate::record::Record;
 
+/// The range of the parameter in which bound states are searched for. All fields have to name the
+/// same parameter.
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct RegionParams {
+    /// The lower limit of the range, e.g. `{ "energy": [-2, "GHz"] }`.
     pub min: NamedValue,
+    /// The upper limit of the range.
     pub max: NamedValue,
+    /// The accuracy to which the parameter is found.
     pub err: NamedValue,
 }
 
@@ -65,30 +70,39 @@ impl RegionParams {
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct BoundStateCalcInput {
+    /// The channel whose threshold is the zero of `energy`.
     #[serde(default)]
     #[schemars(extend("default" = 0))]
     pub entrance: Entrance,
+    /// The energy relative to the threshold of the entrance channel, negative below it. A search
+    /// over the energy replaces it.
     #[serde(default)]
     pub energy: Scalar<Energy>,
 
+    /// The parameter whose values with a bound state are searched for, e.g. the energy or a
+    /// magnetic field.
     pub dependant: RegionParams,
 
+    /// The boundary conditions at `r_min` and at `r_max`.
     #[serde(default)]
     pub boundaries: (Boundary, Boundary),
+    /// The distance where the outward propagation starts.
     pub r_min: Scalar<Length>,
+    /// The distance where the outward and the inward solution are matched.
     pub r_match: Scalar<Length>,
+    /// The distance where the inward propagation starts.
     pub r_max: Scalar<Length>,
 
-    /// Coupled channel propagator to use,
-    /// inwards propagation can be overridden by
-    /// optional `propagator_in` field.
+    /// The propagator outwards, and inwards unless `propagator_in` is given.
     pub propagator: CoupledChanPropagator,
+    /// The propagator inwards.
     #[serde(default)]
-    /// Optional overwrite of coupled channel propagator for inwards propagation
     pub propagator_in: Option<CoupledChanPropagator>,
 
+    /// Whether to save the part of each channel in the norm of the states.
     #[serde(default)]
     pub get_occupations: bool,
+    /// Whether to save the wave functions of the states.
     #[serde(default)]
     pub get_wave_function: bool,
 
@@ -127,10 +141,14 @@ pub fn bound_region(radii: [&Scalar<Length>; 3], boundaries: &(Boundary, Boundar
 /// The input settings of a bound-state search, see [`BoundSearch`].
 #[derive(Clone, Debug, Default, Deserialize, schemars::JsonSchema)]
 pub struct BoundSearchSettings {
+    /// The order in which the states are searched for.
     #[serde(default)]
     pub node_monotony: NodeMonotony,
+    /// The states to search for by their number of nodes, by default all in the range of
+    /// `dependant`.
     #[serde(default)]
     pub node_range: Option<NodeRangeTarget>,
+    /// How a state is located, by default with `Brent` in at most 30 iterations.
     #[serde(default)]
     pub search_method: BoundSearchMethod,
 }
@@ -157,7 +175,9 @@ impl BoundSearchSettings {
 #[derive(Debug, Default, Clone, Copy, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub enum NodeMonotony {
+    /// From the most nodes to the fewest.
     Decreasing,
+    /// From the fewest nodes to the most.
     #[default]
     Increasing,
 }
@@ -171,11 +191,14 @@ impl From<NodeMonotony> for StateOrder {
     }
 }
 
-/// The search method, see [`SearchMethod`]; `Brent` holds the iteration limit.
+/// The search method, see [`SearchMethod`].
 #[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub enum BoundSearchMethod {
+    /// Bisection by the number of nodes, then Brent's method with at most the given number of
+    /// iterations. Needs fewer propagations than `Bisection`.
     Brent(u32),
+    /// Bisection by the number of nodes alone.
     Bisection,
 }
 
@@ -198,8 +221,11 @@ impl From<BoundSearchMethod> for SearchMethod {
 #[derive(Clone, Debug, Copy, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub enum NodeRangeTarget {
+    /// The states with numbers of nodes from the first to the second one, inclusive.
     Range(u64, u64),
+    /// The given number of states with the fewest nodes.
     BottomRange(u64),
+    /// The given number of states with the most nodes.
     TopRange(u64),
 }
 

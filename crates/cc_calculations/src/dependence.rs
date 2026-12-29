@@ -71,9 +71,11 @@ pub struct DependenceCalcInput<C> {
 
     #[serde(flatten)]
     pub calc: C,
+    /// The points at which the calculation is repeated; without a grid it runs once.
     #[serde(default)]
     pub grid: Option<GridParams>,
 
+    /// How the points of the grid are divided over threads, by default over all of the processor.
     #[serde(default)]
     pub parallelism: Parallelism,
 }
@@ -82,7 +84,9 @@ pub struct DependenceCalcInput<C> {
 #[serde(rename_all = "snake_case")]
 #[schemars(deny_unknown_fields)]
 pub enum Parallelism {
+    /// The given number of threads.
     Rayon(usize),
+    /// One point after another.
     Seq,
 }
 

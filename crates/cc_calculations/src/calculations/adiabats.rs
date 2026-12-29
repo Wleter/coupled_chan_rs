@@ -19,7 +19,9 @@ use crate::modifier::{
 #[serde(default)]
 #[schemars(deny_unknown_fields)]
 pub struct AdiabatsInput {
+    /// The distance at which the adiabats are calculated, usually set by the grid.
     pub distance: Scalar<Length>,
+    /// The channel whose threshold is the zero of energy; without it the energies are absolute.
     pub entrance: Option<Entrance>,
 }
 

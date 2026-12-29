@@ -86,12 +86,19 @@ use crate::record::{
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct ScatteringCalcInput {
+    /// The channel in which the particles collide.
     pub entrance: Entrance,
+    /// The collision energy above the threshold of the entrance channel.
     pub energy: Scalar<Energy>,
 
+    /// The boundary condition at `r_min`.
     #[serde(default)]
     pub boundary: Boundary,
+    /// The distance where the propagation starts; all channels have to be classically forbidden
+    /// there.
     pub r_min: Scalar<Length>,
+    /// The distance where the solution is matched to that of free particles, where the potential is
+    /// negligible.
     pub r_max: Scalar<Length>,
 
     #[serde(flatten)]
@@ -325,10 +332,27 @@ impl Record for ScatteringData {
 #[serde(tag = "type")]
 #[schemars(deny_unknown_fields)]
 pub enum CoupledChanPropagator {
-    JohnsonLogDeriv { step: ConstRefStep },
-    ManolopoulosLogDeriv { step: ConstRefStep },
-    QuasiAdiabaticLogDeriv { step: ConstRefStep },
-    AiryLogDeriv { step: LinearRefStep },
+    /// The log-derivative method of Johnson.
+    JohnsonLogDeriv {
+        /// How the step length is chosen.
+        step: ConstRefStep,
+    },
+    /// The log-derivative method of Manolopoulos with a diabatic reference potential.
+    ManolopoulosLogDeriv {
+        /// How the step length is chosen.
+        step: ConstRefStep,
+    },
+    /// The log-derivative method with a quasi-adiabatic reference potential.
+    QuasiAdiabaticLogDeriv {
+        /// How the step length is chosen.
+        step: ConstRefStep,
+    },
+    /// The log-derivative method with a linear reference potential, suited for long steps at long
+    /// range.
+    AiryLogDeriv {
+        /// How the step length is chosen.
+        step: LinearRefStep,
+    },
 }
 
 impl LogDerivMethod for CoupledChanPropagator {
@@ -396,10 +420,14 @@ impl CoupledChanPropagator {
 #[serde(tag = "type")]
 #[schemars(deny_unknown_fields)]
 pub struct TwoSegmentPropagator {
+    /// The propagator, below `segment_change` if there are two segments.
     pub propagator: CoupledChanPropagator,
 
+    /// The distance above which `long_range_propagator` is used; has an effect only if both are
+    /// given.
     #[serde(default)]
     pub segment_change: Option<Scalar<Length>>,
+    /// The propagator above `segment_change`; has an effect only if both are given.
     #[serde(default)]
     pub long_range_propagator: Option<CoupledChanPropagator>,
 }
@@ -457,22 +485,34 @@ impl TwoSegmentPropagator {
     }
 }
 
+/// The choice of the step for methods with a constant reference potential.
 #[derive(Clone, Debug, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(tag = "type")]
 #[serde(rename_all = "snake_case")]
 #[schemars(deny_unknown_fields)]
 pub enum ConstRefStep {
+    /// Steps of the same length.
     Fixed {
+        /// The length of a step.
         dr: Scalar<Length>,
     },
+    /// Steps that are a fraction of the local wavelength; a step is at most twice as long as the
+    /// previous one.
     LocalWavelength {
+        /// The shortest step, also the first one.
         dr_min: Scalar<Length>,
+        /// The longest step.
         dr_max: Scalar<Length>,
+        /// The number of steps per local wavelength.
         wave_ratio: f64,
     },
+    /// Different steps below and above a distance.
     Transitioned {
+        /// The distance where the choice of the step changes.
         transition_point: Scalar<Length>,
+        /// The steps at distances below `transition_point`.
         before: Box<ConstRefStep>,
+        /// The steps at distances from `transition_point` on.
         after: Box<ConstRefStep>,
     },
 }
@@ -543,27 +583,39 @@ impl ConstRefStep {
     }
 }
 
+/// The choice of the step for methods with a linear reference potential.
 #[derive(Clone, Debug, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(tag = "type")]
 #[serde(rename_all = "snake_case")]
 #[schemars(deny_unknown_fields)]
 pub enum LinearRefStep {
+    /// Steps of the same length.
     Fixed {
+        /// The length of a step.
         dr: Scalar<Length>,
     },
+    /// The longest steps with an estimated error within `tolerance`; a step is at most twice as
+    /// long as the previous one.
     ErrorEstimated {
+        /// The shortest step, also the first one.
         dr_min: Scalar<Length>,
+        /// The longest step.
         dr_max: Scalar<Length>,
-        /// See `LinearRefStepStrat::ErrorEstimated`.
+        /// The allowed phase error per radian of phase.
         #[serde(default = "default_tolerance_linear_ref")]
         tolerance: f64,
-        /// See `LinearRefStepStrat::ErrorEstimated`.
+        /// Whether to shorten the steps towards short distances, where the potential steepens
+        /// faster than the error estimate, taken from the previous step, can follow.
         #[serde(default = "default_damp_towards_origin")]
         damp_towards_origin: bool,
     },
+    /// Different steps below and above a distance.
     Transitioned {
+        /// The distance where the choice of the step changes.
         transition_point: Scalar<Length>,
+        /// The steps at distances below `transition_point`.
         before: Box<LinearRefStep>,
+        /// The steps at distances from `transition_point` on.
         after: Box<LinearRefStep>,
     },
 }
@@ -648,15 +700,21 @@ impl LinearRefStep {
     }
 }
 
+/// The condition on the solution where a propagation starts.
 #[derive(Clone, Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[serde(tag = "type")]
 #[schemars(deny_unknown_fields)]
 pub enum Boundary {
+    /// The solution that vanishes in the classically forbidden region where the propagation starts,
+    /// by the WKB approximation.
     #[default]
     VanishingWkb,
+    /// Given values, the same for all channels.
     Set {
+        /// The value of the solution.
         value: Scalar<Power<Length, -1, 2>>,
+        /// The radial derivative of the solution.
         derivative: Scalar<Power<Length, -3, 2>>,
     },
 }

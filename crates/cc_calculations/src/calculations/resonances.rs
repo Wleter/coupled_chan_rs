@@ -40,21 +40,30 @@ impl ResonancesData {
     }
 }
 
+/// The input of a resonance calculation, see [`refine_resonance`] for the fit.
 #[derive(Clone, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct ResonancesInput {
+    /// The scattering calculation that gives the scattering length near a resonance.
     pub scattering_input: ScatteringCalcInput,
+    /// The search of the bound states from which the resonances are located, over a parameter of
+    /// the problem, e.g. a magnetic field.
     pub bound_input: BoundStateCalcInput,
 
+    /// The distance of the middle point of the fit from the resonance is one to two times `t_min`,
+    /// in units of the width.
     #[serde(default = "default_t_min")]
     pub t_min: f64,
+    /// The distance of the farthest point of the fit from the resonance is one to two times
+    /// `t_max`, in units of the width.
     #[serde(default = "default_t_max")]
     pub t_max: f64,
 
+    /// The accuracy of the resonance position, in units of `err` of the bound-state search.
     #[serde(default = "default_eps")]
-    /// resolution of eps * bound_input.p_err
     eps: f64,
 
+    /// The largest number of iterations of the fit.
     #[serde(default = "default_max_iter")]
     max_iter: usize,
 }

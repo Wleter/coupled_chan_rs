@@ -102,8 +102,17 @@ pub fn collision_w_function<I>(system: &mut System<I>, energy: f64) -> Result<Co
 #[serde(rename_all = "snake_case")]
 #[serde(tag = "type")]
 pub enum SingleChanPropagator {
-    JohnsonLogDeriv { step: ConstRefStep },
-    AiryLogDeriv { step: LinearRefStep },
+    /// The log-derivative method of Johnson.
+    JohnsonLogDeriv {
+        /// How the step length is chosen.
+        step: ConstRefStep,
+    },
+    /// The log-derivative method with a linear reference potential, suited for long steps at long
+    /// range.
+    AiryLogDeriv {
+        /// How the step length is chosen.
+        step: LinearRefStep,
+    },
 }
 
 impl SingleChanLogDerivMethod for SingleChanPropagator {
@@ -136,6 +145,7 @@ impl SingleChanPropagator {
 #[schemars(deny_unknown_fields)]
 #[serde(default)]
 pub struct PotentialInput {
+    /// The distance at which the potential is calculated, usually set by the grid.
     pub distance: Scalar<Length>,
 }
 
@@ -169,13 +179,19 @@ pub fn potential_mods<I: 'static>() -> ModifierRegistry<I, PotentialInput> {
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct SingleChanScatteringInput {
+    /// The collision energy above the threshold of the channel.
     pub energy: Scalar<Energy>,
 
+    /// The distance where the propagation starts.
     pub r_min: Scalar<Length>,
+    /// The distance where the solution is matched to that of free particles, where the potential is
+    /// negligible.
     pub r_max: Scalar<Length>,
+    /// The boundary condition at `r_min`.
     #[serde(default)]
     pub boundary: Boundary,
 
+    /// The propagator from `r_min` to `r_max`.
     pub propagator: SingleChanPropagator,
 }
 
@@ -248,23 +264,32 @@ pub fn single_chan_scattering_mods<I: 'static>() -> ModifierRegistry<I, SingleCh
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct SingleChanBoundInput {
+    /// The energy relative to the threshold of the channel, negative below it. A search over the
+    /// energy replaces it.
     #[serde(default)]
     pub energy: Scalar<Energy>,
 
+    /// The parameter whose values with a bound state are searched for, e.g. the energy or a
+    /// magnetic field.
     pub dependant: RegionParams,
 
+    /// The boundary conditions at `r_min` and at `r_max`.
     #[serde(default)]
     pub boundaries: (Boundary, Boundary),
+    /// The distance where the outward propagation starts.
     pub r_min: Scalar<Length>,
+    /// The distance where the outward and the inward solution are matched.
     pub r_match: Scalar<Length>,
+    /// The distance where the inward propagation starts.
     pub r_max: Scalar<Length>,
 
-    /// propagator outwards, and inwards unless `propagator_in` is given
+    /// The propagator outwards, and inwards unless `propagator_in` is given.
     pub propagator: SingleChanPropagator,
-    /// propagator inwards
+    /// The propagator inwards.
     #[serde(default)]
     pub propagator_in: Option<SingleChanPropagator>,
 
+    /// Whether to save the wave functions of the states.
     #[serde(default)]
     pub get_wave_function: bool,
 

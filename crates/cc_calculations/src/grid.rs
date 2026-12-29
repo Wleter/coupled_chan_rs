@@ -14,17 +14,54 @@ use crate::modifier::{
     ModifierLookup,
 };
 
+/// The points at which a calculation is repeated, with the parameters that they set.
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type")]
 #[serde(rename_all = "snake_case")]
 #[schemars(deny_unknown_fields)]
 pub enum GridParams {
-    Cartesian { components: Vec<GridParams> },
-    Line { components: Vec<GridParams> },
-    Linear { start: NamedValue, end: NamedValue, n: usize },
-    Log { start: NamedValue, end: NamedValue, n: usize },
-    Points { name: Box<str>, values: Vec<Value> },
-    Sum { components: Vec<GridParams> },
+    /// All combinations of the points of the components, those of the last component change
+    /// fastest.
+    Cartesian {
+        /// Grids of different parameters.
+        components: Vec<GridParams>,
+    },
+    /// The points of all components side by side: the first point of each, then the second of each,
+    /// and so on.
+    Line {
+        /// Grids of different parameters with equal numbers of points.
+        components: Vec<GridParams>,
+    },
+    /// Equally spaced values of a parameter.
+    Linear {
+        /// The first value, e.g. `{ "magnetic_field": [0, "Gauss"] }`.
+        start: NamedValue,
+        /// The last value, of the same parameter.
+        end: NamedValue,
+        /// The number of points, with both limits.
+        n: usize,
+    },
+    /// Values of a parameter with a constant ratio of neighbouring ones.
+    Log {
+        /// The first value, positive, e.g. `{ "magnetic_field": [0, "Gauss"] }`.
+        start: NamedValue,
+        /// The last value, of the same parameter.
+        end: NamedValue,
+        /// The number of points, with both limits.
+        n: usize,
+    },
+    /// Given values of a parameter.
+    Points {
+        /// The name of the parameter.
+        name: Box<str>,
+        /// The values, e.g. `[[0, "Gauss"], [100, "Gauss"]]`.
+        values: Vec<Value>,
+    },
+    /// The points of all components one after another.
+    Sum {
+        /// Grids, usually of the same parameter in different ranges.
+        components: Vec<GridParams>,
+    },
 }
 
 impl GridParams {

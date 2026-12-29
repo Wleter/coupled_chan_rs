@@ -24,7 +24,10 @@ use crate::record::{
 #[serde(default)]
 #[schemars(deny_unknown_fields)]
 pub struct HamiltonianTermsInput {
+    /// The name of the only term to save; without it all terms are saved.
     pub term_name: Option<Box<str>>,
+    /// The distance at which the radial terms are calculated; without it the terms are those of
+    /// separated particles.
     pub distance: Option<Scalar<Length>>,
 }
 
