@@ -84,4 +84,4 @@ Each compiles and is reviewed on its own.
 
 - Product channels: one function that gives `ChannelStates` from the eigenstates of both particles and an overlap, in place of
   the `channel_states` of `CoupledSIDiatom` and `DressedRotorRotor`; best before RM-10.
-- Helpers for `build` (P3, P5 in `usability.md`).
+- Helpers for `build` (P3 in `usability.md`).

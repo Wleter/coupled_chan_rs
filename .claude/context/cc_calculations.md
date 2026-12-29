@@ -1,4 +1,4 @@
-<!-- synced: 7307a85 -->
+<!-- synced: 4dd8630 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -28,7 +28,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   `calculations::*`, `collision_w_matrix`, `Record`, `DependenceCalc`, `SingleCalc`, `GridValue`,
   `ModifierRecipe`, `ModifierRegistry`, `Modify`, `pec_scaling_recipe`, `pes_scaling_recipe`,
   `AvailableProblems`, `Calc`, `Calculations`, `DynCalc`, `DynProblem`, `Inputs`, `Problem`, `ProblemInput`,
-  `ProblemInputs`.
+  `ProblemInputs`, `TypedProblemInput`.
 
 ### `src/calculations/standard.rs`
 - `standard_calculations::<P>()` — terms, levels, adiabats, scattering, reactive scattering, bound states, resonances as
@@ -49,8 +49,10 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   `P: Problem`.
 - `AvailableProblems` (`Default`: empty) — name (sorted) → `Box<dyn DynProblem>`; `insert(impl DynProblem)`, `run`,
   `problems`, `scheme_for`.
-- `Calc<P>` (trait: `Input`, `subschema`, `schema`, `validate_input`, `run(TypedProblemInput)`),
-  `DynCalc<P>` (blanket, JSON calc parameters).
+- `TypedProblemInput` — public fields, `header()` for a dataset with the problem input.
+- `Calc<P>` (trait: `Input`, `subschema`, `schema`, `validate_input`, `run(TypedProblemInput)`) — implemented by `DependenceCalc`;
+  outside only for calculations that connect grid points or control their output (`coupled_chan_rs/tests/own_calc.rs`).
+  `DynCalc<P>` (blanket over `Calc`, JSON calc parameters).
 - Private helpers: `problem_schema`, `parse_input` (validate with `jsonschema` + deserialize
   basis and params), `validate_calc_parameters`, `unknown_calculation` (sorted names),
   `schema_validate`. `ValidationError`/`ValidationErrors` — readable `path: message` list.
@@ -61,7 +63,8 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 
 ### `src/dependence.rs`
 - `SingleCalc<I>` (trait: `Input`, `Data: Record`, `validate_input`, `calculate(&mut System<I>, &mut
-  Input)`); `DependenceCalc<I, S>` (`new(single, registry)`, panics if a modifier has the name of a
+  Input)`) — the extension point for calculations; its docs have the steps of adding one, up to `Problem::calculations`, and a
+  doctest (other docs point there); `DependenceCalc<I, S>` (`new(single, registry)`, panics if a modifier has the name of a
   result column; `Calc<P>` for `I = ProblemInputs<P>`) — writes one part of a `cc_dataset` per run: a
   `Float64` column per grid parameter (atomic units), the record, `error`; a row per result, one of
   nulls for a point without results. Rows are written directly from the calculating threads under a

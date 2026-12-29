@@ -138,12 +138,16 @@ Findings that stay valid:
    - 4c. Example project (S–M): workspace member that depends on the library only through the facade, with its own basis, `main.rs`,
      inputs and tests (P6) — done: `example_problem/`, atom with fine structure + structureless atom. First a project outside the
      workspace built by nested cargo in a test: dropped (first build 5 min, 2.2 GB, a second `Cargo.lock`).
-   - 4d. Extending calculations (S): `SingleCalc` documented as the extension point and shown in the example, `Calc` sealed
-     (CALC-24, C1, C3).
+   - 4d. Extending calculations (S): `SingleCalc` documented as the extension point and shown in the example
+     (CALC-24, C1, C3) — done: steps in the docs of `SingleCalc`, `excitation scan` in `example_problem/src/excitation.rs`. No
+     builder of calculations, the map of `standard_calculations()` is changed directly. `Calc` is not sealed (decision
+     of the author): it is needed to connect grid points or control the output, so `TypedProblemInput` is public.
    - 4e. Modifiers from the derive (M, P4): less verbose, but explicit for every parameter. The author's reason for the present
      explicit lists: some parameters are not suitable for bound-state searches, and some are useless for levels scans
      (e.g. scalings of the potentials). So the attribute has to say which scans a parameter is for. Needs the moves
-     under "Constraints"; the syntax is to be agreed first.
+     under "Constraints". Agreed syntax: `#[parameter(scan(levels, bound_search), name = "magnetic_field")]`; `scan` alone is for the
+     grids of scattering, bound states and resonances, `levels` and `bound_search` are added independently, no attribute: not
+     scannable. Modifiers that do more than set a field stay written by hand. `validate` runs at every grid point.
    - 4f. Each problem as a crate of its own (M, idea of the author, 2026-12-29) — done: `problems/{diatom_in_b_field, molecule_shielding,
      rotor_atom_in_b_field, single_channel_problem}`, which depend only on `coupled_chan_rs`. `cc_problems` is removed altogether (decision of the
      author); `coupled_chan_cli` has a feature for each problem, all default, and `available_problems()`. The crate of "single channel" is

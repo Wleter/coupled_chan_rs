@@ -4,25 +4,22 @@ Obstacles to adding problems and calculations and to reading results, in this wo
 of it, with possible improvements (survey at `f9d4f93`). Not plans yet: an item that is taken up
 becomes a plan (`RM-<n>`) or a todo entry, and its row is removed once done. Sizes: S, M, L.
 
-Suggested order: use from outside: C1, C3; less boilerplate: P4 and P3; RM-6 on its own.
+Suggested order: less boilerplate: P4 and P3; RM-6 on its own.
 
 ## Problem creation
 
-Taken up by RM-14 (`problem_api.md`), with C3.
+Taken up by RM-14 (`problem_api.md`).
 
 | ID | Pitfall | Improvement | Size |
 |----|---------|-------------|------|
 | P3 | Repeated graph code: structure → basis → channels, and lists of curves × maskings (diatom, rotor–atom) | Helpers such as `radial_operator_term` and `radial_term_family(keys, operator, curve)` | M |
 | P4 | Each scannable parameter needs a hand-written modifier, so most cannot be scanned (`a_hifi`, `dipole`, `rot_const`) | Modifiers from the derive, e.g. `#[parameter(scan)]`; only special ones by hand | M |
-| P5 | Every problem needs a struct, `Default`, `new` and a `calculations` field only to store the map | `Problem::calculations()` as an associated function | S |
 
 ## Calculation creation
 
 | ID | Pitfall | Improvement | Size |
 |----|---------|-------------|------|
-| C1 | `Calc` is public, but its input has only private fields (CALC-24) | Public accessors, or seal `Calc` and document `SingleCalc` as the extension point | S |
 | C2 | Scans can only write files, the grid loop is private | Public `scan` returning results in memory, for tests, optimisation and scripts | M |
-| C3 | `scan_calculations` is a fixed list, unclear how to add or drop a calculation | A builder, e.g. `Calculations::standard().with("my calc", …)` | S |
 | C5 | Inputs and modifiers of scattering and reactive scattering are duplicated and differ: only the reactive one scans `entrance` | A shared `CollisionInput` with one set of modifiers | S |
 | C6 | Units are converted inside calculations, where bad compound units panic (WS-2) | Convert and check once, when the input is read | M |
 | C7 | The toy system is `cfg(test)`, not usable in tests of external calculations | Expose it behind a feature `test-utils` | S |
