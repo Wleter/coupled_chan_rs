@@ -148,7 +148,7 @@ Findings that stay valid:
      rotor_atom_in_b_field, single_channel_problem}`, which depend only on `coupled_chan_rs`. `cc_problems` is removed altogether (decision of the
      author); `coupled_chan_cli` has a feature for each problem, all default, and `available_problems()`. The crate of "single channel" is
      not called `single_chan`, because the library crate has this name and cargo rejects two packages of one name in a workspace. Schemas identical to `7b3e956`. Imported outside the prelude by all four problems
-     and the example: only `Interactions` and `Mass`; adding them is open.
+     and the example: only `Interactions` and `Mass`. `Interactions` and all physical quantities were then added to the prelude.
 5. Named channels (D6), the steps above, one reviewed subtask at a time:
    - 5a. step 1 — done (`AtomEigenstates`: `products`, `names`, `energies`, `vectors`). Names, levels and order equal to `384bac4`,
      vectors within 2e-15 up to a sign. The sign rule is the former one, largest coefficient in `|(s i) f m_f⟩` positive; nothing

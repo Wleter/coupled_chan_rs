@@ -1,4 +1,4 @@
-<!-- synced: 1123b72 -->
+<!-- synced: 7307a85 -->
 # coupled_chan_rs
 
 Facade for crates outside the workspace that define problems: re-exports the library crates, so that one
@@ -15,7 +15,7 @@ dependency is enough. No items of its own.
 ### `src/prelude.rs`
 - `prelude` — what nearly every `Problem` needs: `Inputs`, `ModifierRecipe`, `ModifierRegistry`, `Problem`,
   `ProblemInputs`; `GraphBuilder`, `HamiltonianBuilder`, `Parameters` (trait and derive), `System`, `derived!`,
-  `structure_node`; `Scalar`.
+  `structure_node`; `Interactions`; `Scalar` and all of `phys_quantities`.
 
 ## Conventions and invariants
 

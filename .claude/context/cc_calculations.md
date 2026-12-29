@@ -1,4 +1,4 @@
-<!-- synced: 1123b72 -->
+<!-- synced: 7307a85 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -47,7 +47,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   (`BTreeMap` name → `Box<dyn DynCalc>`, default `standard_calculations`), provided `system(basis, params)`.
 - `DynProblem` (trait) — `name`, `schema()`, `run(ProblemInput)`; blanket impl for every
   `P: Problem`.
-- `AvailableProblems` (`Default`: empty) — name → `Box<dyn DynProblem>`; `insert(impl DynProblem)`, `run`,
+- `AvailableProblems` (`Default`: empty) — name (sorted) → `Box<dyn DynProblem>`; `insert(impl DynProblem)`, `run`,
   `problems`, `scheme_for`.
 - `Calc<P>` (trait: `Input`, `subschema`, `schema`, `validate_input`, `run(TypedProblemInput)`),
   `DynCalc<P>` (blanket, JSON calc parameters).

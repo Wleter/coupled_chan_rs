@@ -1,4 +1,4 @@
-<!-- synced: 1123b72 -->
+<!-- synced: 7307a85 -->
 # problems (`problems/*`)
 
 Concrete problems run by the CLI, each a workspace member of its own, written like a crate outside the workspace: `src/lib.rs`
