@@ -1,4 +1,4 @@
-<!-- synced: 49bd8f7 -->
+<!-- synced: 5a1c45d -->
 # Workspace overview
 
 Rust workspace for solving the coupled-channel Schrödinger equation for atomic and molecular
@@ -14,7 +14,7 @@ Edition 2024, resolver 3. Formatting requires nightly rustfmt (`cargo +nightly f
 Per-crate maps are `<crate>.md` in this directory.
 
 **Reusability goal.** A new problem that needs a new basis should be doable in a small separate
-project (by anyone, not only the author) that depends on the workspace crates. So everything a
+project (by anyone, not only the author) that depends on the facade `coupled_chan_rs`. So everything a
 problem commonly needs — bases and operators, graph/system building helpers, calculations,
 modifier recipes — must be public and usable from outside the workspace, not hidden as
 crate-private helpers of `cc_problems`. For the same reason `coupled_chan_cli` has a library that
@@ -41,6 +41,7 @@ where a helper lives and what its visibility is.
 | cc_calculations | crates/cc_calculations | `Problem`/`DynProblem` traits with schema-validated input, the `AvailableProblems` registry, and calculations: scattering, bound states, levels, adiabats, resonances, parameter dependence grids, Hamiltonian terms, potential scalings. |
 | cc_problems | crates/cc_problems | Concrete problems (diatom in B field, rotor–atom in B field, molecule shielding, single channel) and `available_problems()`, which registers them; re-exports the core crates. |
 | coupled_chan_cli | crates/coupled_chan_cli | clap CLI: run problems from input files (JSON/JSON5/TOML), list problems, print input JSON schema. |
+| coupled_chan_rs | crates/coupled_chan_rs | Facade for problems outside the workspace: re-exports the library crates as modules, with a small `prelude`. |
 | benches | benches | `diol` benchmarks of operator creation (`hilbert_space`, `spin_algebra`) and the propagators (`cc_propagator`). |
 
 `coupled_chan_py/` is a Python package for analysing results (numpy/pandas/pyarrow; `cc_analysis.dataset` reads
@@ -72,6 +73,8 @@ Bottom-up; internal dependencies only (dev-deps in parentheses).
    `unit_systems`, `cc_math_utils` (tests only), `cc_dataset`, `cc_derive`.
 8. **Applications**: `cc_problems` ← everything above; `coupled_chan_cli` ← `cc_calculations`,
    `hilbert_space`, `cc_problems` (only its `main.rs` and tests; dev: `cc_dataset`, `cc_math_utils`).
+9. **Facade**: `coupled_chan_rs` ← `atomic_systems`, `cc_calculations`, `cc_system`, `coupled_chan`, `hilbert_space`,
+   `spin_algebra`, `unit_systems`; used by crates outside the workspace only.
 
 ## Cross-cutting conventions
 

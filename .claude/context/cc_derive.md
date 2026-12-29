@@ -1,10 +1,10 @@
-<!-- synced: 7c334f7 -->
+<!-- synced: 5a1c45d -->
 # cc_derive
 
 Proc-macro crate providing `#[derive(Parameters)]` (graph input handles for `cc_system::Parameters`) and
 `#[derive(Record)]` (columns of a dataset, `cc_calculations::Record`).
 
-**Depends on (internal):** none (generated code refers to `cc_system` or `cc_calculations`) · **Used by:**
+**Depends on (internal):** none (generated code refers to `cc_system` or `cc_calculations`, directly or through `coupled_chan_rs`) · **Used by:**
 `cc_calculations` (re-exports `Record`), `cc_system` (re-exports `Parameters`), and through it `atomic_systems`, `cc_calculations`,
 `cc_problems`.
 
@@ -16,7 +16,7 @@ Proc-macro crate providing `#[derive(Parameters)]` (graph input handles for `cc_
   → `RecordColumn`.
 - `named_fields` (private fn) — named fields of a struct or an error naming the derive.
 - `is_nested` (private fn) — `#[parameter(nested)]`; any other key is a compile error.
-- `crate_path(name)` (private fn) — `::name` (also for `FoundCrate::Itself`, relying on `extern crate self as name` in that crate, so doctests work); missing crate is a compile error.
+- `crate_path(name)` (private fn) — `::name` of the direct dependency (also for `FoundCrate::Itself`, relying on `extern crate self as name` in that crate, so doctests work), otherwise `::coupled_chan_rs::name` (`FACADE`); follows renamed dependencies; an error naming both crates if neither is found.
 
 ## Conventions and invariants
 

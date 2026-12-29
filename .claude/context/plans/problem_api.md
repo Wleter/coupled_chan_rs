@@ -39,8 +39,8 @@ The three multi-channel problems have 343–430 lines without tests, 104–129 o
   `potential_scalings.rs` to `atomic_systems`.
 - Scans are opt-in: `Problem::validate` runs once, before the grid, so scanning e.g. `atom_a.a_hifi` of identical atoms
   would break its checks silently. Either such parameters are left out or `validate` runs at every point (open).
-- The derives find `cc_system` and `cc_calculations` only as direct dependencies (`cc_derive::crate_path`): a facade
-  needs a fallback to its own path.
+- The derives find `cc_system` and `cc_calculations` as direct dependencies or in the facade `coupled_chan_rs`
+  (`cc_derive::crate_path`), so the facade has to keep the names of the crates for its modules.
 - An external project does not inherit `opt-level = 3` of the dev profile and `target-cpu=native`; the template has to
   set them (unoptimised multi-channel propagation is 30–70× slower).
 
@@ -134,7 +134,7 @@ Findings that stay valid:
    - 4a. Helpers out of `cc_problems` (S): `spin_spin_term`, `atom_eigenstates_node` to `atomic_systems`, `AvailableProblems` to
      `cc_calculations`; `available_problems()` stays. The CLI commands do not change (PRB-3, P1) — done.
    - 4b. Facade crate `coupled_chan_rs` (S): re-exports the library crates, small `prelude`; the derives look for the direct
-     dependency first, then for the facade (P2).
+     dependency first, then for the facade (P2) — done.
    - 4c. Example project (S–M): standalone crate, not a workspace member, with its own basis, `main.rs`, input and build
      settings, built and run by a test (P6).
    - 4d. Extending calculations (S): `SingleCalc` documented as the extension point and shown in the example, `Calc` sealed
