@@ -1,4 +1,4 @@
-<!-- synced: aa129fd -->
+<!-- synced: cf7ad56 -->
 # problems (`problems/*`)
 
 Concrete problems run by the CLI, each a workspace member of its own, written like a crate outside the workspace: `src/lib.rs`
@@ -63,8 +63,8 @@ behind the feature with the name of its crate.
 - `build` — one channel `|l⟩` (one-factor space), reduced mass `mass`, radial term `pec`
   (masking `[[1]]`, `pec.scaled_interactions(pec_scaling)`).
 - Calculations from `cc_calculations::calculations::single_channel`: `pec scan` (`distance`),
-  `scattering scan`, `bound states scan` (grid: basis + params + calc mods; search: params +
-  `energy`; so `bound_search_mods` is empty and unused). `basis_mods` (`l`), `params_mods` (`mass`, `pec_scaling` as
+  `scattering scan`, `bound states scan` (grid: basis + params + calc mods; search:
+  `bound_search_mods` + `energy`). `basis_mods` (`l`); `params_mods` and `bound_search_mods` (`mass`, `pec_scaling` as
   `PecScalingChange` via `update_input`).
 
 ## Conventions and invariants
