@@ -16,11 +16,14 @@ use incremental_graph::{
     Node,
 };
 
-use crate::Coupling;
 use crate::channel_states::{
     AsymptoticStates,
     ChannelEnergies,
     ChannelStates,
+};
+use crate::{
+    Coupling,
+    Parameters,
 };
 
 /// The layout of the channels: consecutive blocks of channels, each with one partial wave `l`.
@@ -449,6 +452,12 @@ impl<I> SystemInputs<'_, I> {
         self.graph.get(input)
     }
 
+    /// Returns copies of the current values of the parameters with the handles `inputs`; see
+    /// [`Parameters::read_inputs`].
+    pub fn read<P: Parameters>(&mut self, inputs: P::Inputs) -> P {
+        P::read_inputs(inputs, self.graph)
+    }
+
     /// Sets the value of `input`; see [`Graph::set`].
     pub fn set<T: PartialEq + Send + Sync + 'static>(&mut self, input: Input<T>, value: T) {
         self.graph.set(input, value)
@@ -483,10 +492,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::{
-        Parameters,
-        derived,
-    };
+    use crate::derived;
 
     #[derive(Parameters)]
     struct Params {

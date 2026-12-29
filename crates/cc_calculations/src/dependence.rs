@@ -30,7 +30,10 @@ use cc_dataset::{
     create_part,
     list_parts,
 };
-use cc_system::System;
+use cc_system::{
+    System,
+    SystemInputs,
+};
 use indicatif::{
     ProgressBar,
     ProgressStyle,
@@ -52,6 +55,7 @@ use crate::problem::{
     Problem,
     ProblemInputs,
     TypedProblemInput,
+    validate_inputs,
 };
 use crate::record::{
     ColumnValue,
@@ -208,6 +212,11 @@ pub trait SingleCalc<I>: Send + Sync {
 /// modifiers are then applied to copies of both. Points are therefore independent of each other
 /// and of their order, and a copy shares every value its modifiers do not affect.
 ///
+/// The changed inputs of the problem are checked by [`Problem::validate`] before the calculation of
+/// the point. If they are invalid, the error is the only result of the point, and the other points
+/// are calculated. Changes of the inputs by the calculation itself, e.g. by a search over a
+/// parameter, are not checked.
+///
 /// The results are written to a dataset, to which any number of runs can add at the same time.
 /// Every run writes one part with a row per result, as soon as it is calculated, and one row for a
 /// point without results. The columns are:
@@ -215,7 +224,7 @@ pub trait SingleCalc<I>: Send + Sync {
 /// - the parameters of the grid by name, in atomic units, marked with their quantity (null at
 ///   points of a [`GridParams::Sum`] whose component does not set the parameter);
 /// - the columns of the [`Record`], null if the calculation failed or found nothing;
-/// - `error`, the message of a failed calculation.
+/// - `error`, the message of a failed calculation or of the check of the inputs.
 ///
 /// The header has the problem input (`input`, JSON), the `worker` and number of `workers`, the
 /// version of this crate (`code_version`) and the `units` of all numbers outside `input`.
@@ -250,6 +259,9 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
     /// Evaluates the single calculation on copies of `system` and `input` with `modifiers`
     /// applied, passing each result to `save`, or `None` once if there are none.
     ///
+    /// Inputs changed by modifiers are first checked by `validate`, whose error is passed to `save`
+    /// as the only result. Without modifiers they are those of `system`, which have to be valid.
+    ///
     /// # Errors
     ///
     /// Returns the first error of `save`, after which no further result is calculated.
@@ -258,6 +270,7 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
         system: &System<I>,
         input: &S::Input,
         modifiers: &[Box<dyn Modify<I, S::Input>>],
+        validate: impl Fn(&mut SystemInputs<I>) -> Result<()>,
         mut save: impl FnMut(Result<Option<S::Data>>) -> Result<()>,
     ) -> Result<()> {
         let mut system = system.clone();
@@ -266,6 +279,11 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
         let mut inputs = system.inputs_mut();
         for modifier in modifiers {
             modifier.apply(&mut inputs, &mut input);
+        }
+        if !modifiers.is_empty()
+            && let Err(error) = validate(&mut inputs)
+        {
+            return save(Err(error));
         }
 
         let mut is_empty = true;
@@ -282,13 +300,15 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
 
     /// Runs the calculation at the points of `grid` that belong to the worker, or once without a
     /// grid, and passes the point and each of its results to `save`, in arbitrary order. A point
-    /// without results is passed once, with `None`.
+    /// without results is passed once, with `None`, and one with inputs rejected by `validate`
+    /// once, with the error.
     ///
-    /// Errors of single results are also printed, and do not stop the others. Returns their number.
+    /// These errors and those of single results are also printed, and do not stop the others.
+    /// Returns their number.
     ///
     /// # Errors
     ///
-    /// Returns an error if a grid point is invalid or `save` fails, without calculating the
+    /// Returns an error if a value of the grid is invalid or `save` fails, without calculating the
     /// remaining points.
     fn scan(
         &self,
@@ -296,6 +316,7 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
         calc: &S::Input,
         grid: Option<&GridParams>,
         execution: Execution,
+        validate: impl Fn(&mut SystemInputs<I>) -> Result<()> + Sync,
         save: impl Fn(&GridPoint<dyn Modify<I, S::Input>>, Result<Option<S::Data>, &Error>) -> Result<()> + Sync,
     ) -> Result<usize>
     where
@@ -305,7 +326,7 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
 
         let failed = AtomicUsize::new(0);
         let evaluate = |system: &System<I>, index, point: &GridPoint<_>| {
-            self.evaluate(system, calc, &point.modifiers, |result| match result {
+            self.evaluate(system, calc, &point.modifiers, &validate, |result| match result {
                 Ok(data) => save(point, Ok(data)),
                 Err(error) => {
                     eprintln!("error at point {index} {:?}: {error:#}", point.numbers);
@@ -355,14 +376,16 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
         self.single_calc.validate_input(&input.calc)
     }
 
-    /// Runs the calculation, writing the results to the part created by `create` from the columns,
-    /// and returns the output of the finished part and the number of failed calculations.
+    /// Runs the calculation, with the inputs of the grid points checked by `validate`, writing the
+    /// results to the part created by `create` from the columns, and returns the output of the
+    /// finished part and the number of failed calculations.
     fn write_part<W: Write + Send>(
         &self,
         system: System<I>,
         calc: &S::Input,
         grid: Option<&GridParams>,
         execution: Execution,
+        validate: impl Fn(&mut SystemInputs<I>) -> Result<()> + Sync,
         create: impl FnOnce(Vec<Field>) -> Result<PartWriter<W>>,
     ) -> Result<(W, usize)>
     where
@@ -383,7 +406,7 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
         let part = Mutex::new(create(columns.clone())?);
         let schema = Arc::new(Schema::new(columns));
 
-        let failed = self.scan(system, calc, grid, execution, |point, result| {
+        let failed = self.scan(system, calc, grid, execution, validate, |point, result| {
             let parameter = |name: &&str| {
                 let i = point.names.iter().position(|x| **x == **name)?;
                 point.numbers[i].as_f64()
@@ -449,9 +472,10 @@ where
         };
 
         let system = P::system(input.basis_recipe, input.parameters);
-        let (mut file, failed) = self.write_part(system, &calc, grid.as_ref(), execution, |columns| {
-            Ok(create_part(&save_filepath, columns, header)?)
-        })?;
+        let (mut file, failed) =
+            self.write_part(system, &calc, grid.as_ref(), execution, validate_inputs::<P>, |columns| {
+                Ok(create_part(&save_filepath, columns, header)?)
+            })?;
         file.sync()
             .with_context(|| format!("could not write to {}", save_filepath.display()))?;
         println!("Successfully saved to {}", save_filepath.display());
@@ -657,10 +681,16 @@ mod tests {
             .collect();
 
         let mut results = Vec::new();
-        calc.evaluate(system, &TraceInput::default(), &modifiers, |data| {
-            results.extend(data?);
-            Ok(())
-        })
+        calc.evaluate(
+            system,
+            &TraceInput::default(),
+            &modifiers,
+            |_| Ok(()),
+            |data| {
+                results.extend(data?);
+                Ok(())
+            },
+        )
         .unwrap();
 
         results
@@ -814,6 +844,7 @@ mod tests {
                 &RootInput { x: 9.0, scale: 1.0 },
                 grid.as_ref(),
                 execution,
+                |_| Ok(()),
                 |columns| Ok(PartWriter::new(Vec::new(), columns, HashMap::new())?),
             )
             .unwrap();
@@ -837,7 +868,7 @@ mod tests {
         (rows, failed)
     }
 
-    fn points(name: &str, values: &[f64]) -> serde_json::Value {
+    fn points(name: &str, values: &[impl serde::Serialize]) -> serde_json::Value {
         json!({ "type": "points", "name": name, "values": values })
     }
 
@@ -876,6 +907,83 @@ mod tests {
         );
     }
 
+    /// Inputs rejected at a point give only an error there, before anything is calculated.
+    #[test]
+    fn test_invalid_points() {
+        let builds = Arc::new(AtomicUsize::new(0));
+        let validate = |inputs: &mut SystemInputs<ParamsInputs>| {
+            let ParamsInputs { l_max, m_max, .. } = *inputs.handles();
+            let (l_max, m_max) = (*inputs.get(l_max), *inputs.get(m_max));
+            anyhow::ensure!(l_max as i32 == m_max, "l_max = {l_max}, but m_max = {m_max}");
+
+            Ok(())
+        };
+        let grid = json!({ "type": "cartesian", "components": [points("l_max", &[0, 1]), points("m_max", &[0, 1])] });
+        let grid: GridParams = serde_json::from_value(grid).unwrap();
+        let execution = Execution {
+            parallelism: Parallelism::Rayon(2),
+            worker: 0,
+            workers: 1,
+        };
+        let (part, failed) = trace_dependence()
+            .write_part(
+                toy(Arc::clone(&builds)),
+                &TraceInput::default(),
+                Some(&grid),
+                execution,
+                validate,
+                |columns| Ok(PartWriter::new(Vec::new(), columns, HashMap::new())?),
+            )
+            .unwrap();
+
+        let mut rows: Vec<_> = StreamReader::try_new(part.as_slice(), None)
+            .unwrap()
+            .map(|row| {
+                let row = row.unwrap();
+                let [l_max, m_max, trace] =
+                    ["l_max", "m_max", "trace"].map(|name| row[name].as_primitive::<Float64Type>().iter().next().unwrap());
+                let error = row["error"].as_string::<i32>().iter().next().unwrap();
+
+                (l_max, m_max, trace, error.map(String::from))
+            })
+            .collect();
+        rows.sort_by(|a, b| a.partial_cmp(b).unwrap());
+
+        // B Σ (l + 1) with B = 2, as in `test_point_modifiers`
+        let expected = [
+            (Some(0.0), Some(0.0), Some(2.0), None),
+            (Some(0.0), Some(1.0), None, Some("l_max = 0, but m_max = 1".into())),
+            (Some(1.0), Some(0.0), None, Some("l_max = 1, but m_max = 0".into())),
+            (Some(1.0), Some(1.0), Some(18.0), None),
+        ];
+        assert_eq!(rows, expected);
+        assert_eq!(failed, 2);
+        // the bases of the built system, which is that of the last point, and of the first point
+        assert_eq!(builds.load(Ordering::Relaxed), 2);
+    }
+
+    /// Without a grid the inputs are those of the file, which are checked before the run.
+    #[test]
+    fn test_no_check_without_grid() {
+        let execution = Execution {
+            parallelism: Parallelism::Seq,
+            worker: 0,
+            workers: 1,
+        };
+        let (_, failed) = trace_dependence()
+            .write_part(
+                default_toy().system,
+                &TraceInput::default(),
+                None,
+                execution,
+                |_| bail!("checked again"),
+                |columns| Ok(PartWriter::new(Vec::new(), columns, HashMap::new())?),
+            )
+            .unwrap();
+
+        assert_eq!(failed, 0);
+    }
+
     /// The columns of parameters with a unit have their quantity.
     #[test]
     fn test_parameter_quantities() {
@@ -895,7 +1003,7 @@ mod tests {
         let input = RootInput { x: 0.0, scale: 1.0 };
         let create = |columns| Ok(PartWriter::new(Vec::new(), columns, HashMap::new())?);
         let (part, _) = calc
-            .write_part(default_toy().system, &input, Some(&grid), execution, create)
+            .write_part(default_toy().system, &input, Some(&grid), execution, |_| Ok(()), create)
             .unwrap();
 
         let schema = StreamReader::try_new(part.as_slice(), None).unwrap().schema();

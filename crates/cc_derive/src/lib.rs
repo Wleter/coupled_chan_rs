@@ -30,8 +30,9 @@ const FACADE: &str = "coupled_chan_rs";
 /// For a struct `Name` with named fields, generates a struct `NameInputs` with the same
 /// visibility holding one graph handle per field: an `Input<T>` for a field of type `T`, or
 /// `<T as Parameters>::Inputs` for a field marked `#[parameter(nested)]`. Field types other
-/// than nested ones must satisfy the bounds of `GraphBuilder::input`. The keys `scan` and `name` of
-/// the attribute are for [`derive@Scan`] and have no effect here, except that misuse is an error.
+/// than nested ones must be `Clone`, to be read back, and satisfy the bounds of
+/// `GraphBuilder::input`. The keys `scan` and `name` of the attribute are for [`derive@Scan`] and
+/// have no effect here, except that misuse is an error.
 ///
 /// The deriving crate has to depend on `cc_system` or on `coupled_chan_rs`, which re-exports it.
 #[proc_macro_derive(Parameters, attributes(parameter))]
@@ -60,6 +61,7 @@ fn expand_parameters(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStrea
 
     let mut input_fields = Vec::new();
     let mut input_values = Vec::new();
+    let mut read_values = Vec::new();
 
     for field in fields {
         let ident = field.ident.as_ref().unwrap();
@@ -72,14 +74,20 @@ fn expand_parameters(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStrea
             input_values.push(quote_spanned! {ty.span()=>
                 #ident: #cc_path::Parameters::add_inputs(self.#ident, builder)
             });
+            read_values.push(quote_spanned! {ty.span()=>
+                #ident: <#ty as #cc_path::Parameters>::read_inputs(inputs.#ident, graph)
+            });
         } else {
             input_fields.push(quote! {
                 #vis #ident: #cc_path::Input<#ty>
             });
-            // Spanned at the field type, so an unsatisfied `GraphBuilder::input` bound points
-            // at the field.
+            // Spanned at the field type, so an unsatisfied bound of `GraphBuilder::input` or
+            // `Clone` points at the field.
             input_values.push(quote_spanned! {ty.span()=>
                 #ident: builder.input(self.#ident)
+            });
+            read_values.push(quote_spanned! {ty.span()=>
+                #ident: ::std::sync::Arc::<#ty>::unwrap_or_clone(graph.get(inputs.#ident))
             });
         }
     }
@@ -99,6 +107,12 @@ fn expand_parameters(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStrea
             fn add_inputs(self, builder: &mut #cc_path::GraphBuilder) -> Self::Inputs {
                 #inputs_name {
                     #(#input_values,)*
+                }
+            }
+
+            fn read_inputs(inputs: Self::Inputs, graph: &mut #cc_path::Graph) -> Self {
+                Self {
+                    #(#read_values,)*
                 }
             }
         }

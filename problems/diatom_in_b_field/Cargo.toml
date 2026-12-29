@@ -13,3 +13,4 @@ schemars = { workspace = true }
 [dev-dependencies]
 cc_math_utils = { path = "../../crates/cc_math_utils" }
 serde_json = { workspace = true }
+arrow-ipc = { workspace = true }

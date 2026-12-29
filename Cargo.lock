@@ -688,6 +688,7 @@ name = "diatom_in_b_field"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "arrow-ipc",
  "cc_math_utils",
  "coupled_chan_rs",
  "schemars",

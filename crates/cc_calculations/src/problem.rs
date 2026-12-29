@@ -13,6 +13,7 @@ use cc_system::{
     GraphBuilder,
     Parameters,
     System,
+    SystemInputs,
 };
 use jsonschema::error::ValidationErrorKind;
 use schemars::{
@@ -211,10 +212,17 @@ pub trait Problem: Send + Sync + Sized + 'static {
     const NAME: &str;
     const DESCRIPTION: &str;
 
-    /// Checks the basis recipe and the parameters beyond their schemas, before any calculation.
+    /// Checks the basis recipe and the parameters beyond their schemas.
     ///
-    /// [`build`](Problem::build) may rely on these checks; modifiers must not be able to make the
-    /// inputs invalid again.
+    /// Runs on the inputs of the file, where an error stops the run before any calculation, and at
+    /// every grid point of a [`DependenceCalc`](crate::DependenceCalc) on the inputs changed by
+    /// the modifiers of the point, where an error is the result of this point. What
+    /// [`build`](Problem::build) derives from the inputs is calculated only after the check and may
+    /// rely on it.
+    ///
+    /// Inputs that a calculation changes itself, e.g. in a search of bound states over a parameter,
+    /// are not checked. Modifiers in [`bound_search_mods`](Problem::bound_search_mods) must therefore
+    /// not be able to make valid inputs invalid.
     fn validate(_basis_recipe: &Self::BasisRecipe, _params: &Self::Params) -> Result<()> {
         Ok(())
     }
@@ -240,6 +248,7 @@ pub trait Problem: Send + Sync + Sized + 'static {
     ///
     /// A search brackets states by their node count, so it needs parameters on which the phase
     /// integrals depend monotonically, e.g. a magnetic field or a full scaling of the potentials.
+    /// The values it sets are not checked by [`validate`](Problem::validate).
     fn bound_search_mods<C: 'static>() -> ModifierRegistry<ProblemInputs<Self>, C> {
         attribute_mods::<Self, C>(ScanKind::BoundSearch)
     }
@@ -271,6 +280,13 @@ pub trait Problem: Send + Sync + Sized + 'static {
     }
 }
 
+/// Checks the current values of `inputs` with [`Problem::validate`].
+pub(crate) fn validate_inputs<P: Problem>(inputs: &mut SystemInputs<'_, ProblemInputs<P>>) -> Result<()> {
+    let Inputs { basis, params } = *inputs.handles();
+
+    P::validate(&inputs.read(basis), &inputs.read(params))
+}
+
 /// Returns the modifiers of the fields of the basis recipe and the parameters of `P` marked for
 /// `scan`.
 fn attribute_mods<P: Problem, C: 'static>(scan: ScanKind) -> ModifierRegistry<ProblemInputs<P>, C> {
@@ -289,8 +305,9 @@ fn attribute_mods<P: Problem, C: 'static>(scan: ScanKind) -> ModifierRegistry<Pr
 /// - controls its output, e.g. writes several datasets.
 ///
 /// Its [`run`](Self::run) then has to do what `DependenceCalc` does otherwise: go over the points,
-/// take the share of this worker, or reject more than one worker, save the results, and follow or
-/// reject `replace`. The system is built by [`Problem::system`]. A dataset with the
+/// take the share of this worker, or reject more than one worker, check changed inputs of the
+/// problem with [`Problem::validate`], save the results, and follow or reject `replace`. The system
+/// is built by [`Problem::system`]. A dataset with the
 /// [`header`](TypedProblemInput::header) of the input can be read like those of the other
 /// calculations.
 pub trait Calc<P: Problem>: Send + Sync {
