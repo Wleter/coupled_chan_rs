@@ -49,7 +49,7 @@ pub struct SingleChanBasis {
 #[schemars(deny_unknown_fields)]
 pub struct SingleChanParams {
     /// reduced mass
-    #[parameter(scan)]
+    #[parameter(scan(bound_search))]
     pub mass: Scalar<Mass>,
     pub pec: Interactions,
 
@@ -64,6 +64,14 @@ type SingleChanInputs = ProblemInputs<SingleChanProblem>;
 /// Basis modifier `l`; parameter modifiers `mass` and `pec_scaling` (changes one scaling type of
 /// the curve).
 pub struct SingleChanProblem;
+
+/// Returns the recipe of the modifier `pec_scaling`, which changes one scaling type of the curve.
+fn pec_scaling<C: 'static>() -> ModifierRecipe<SingleChanInputs, C> {
+    ModifierRecipe::update_input(
+        |i: &SingleChanInputs| i.params.pec_scaling,
+        |scaling: &mut PecScaling, change: &PecScalingChange| scaling.modify(change.scaling, change.scaling_type),
+    )
+}
 
 impl Problem for SingleChanProblem {
     type BasisRecipe = SingleChanBasis;
@@ -96,13 +104,12 @@ impl Problem for SingleChanProblem {
     }
 
     fn params_mods<C: 'static>() -> ModifierRegistry<SingleChanInputs, C> {
-        SingleChanParams::scan_mods(ScanKind::Grid, |i: &SingleChanInputs| i.params).with(
-            "pec_scaling",
-            ModifierRecipe::update_input(
-                |i: &SingleChanInputs| i.params.pec_scaling,
-                |scaling: &mut PecScaling, change: &PecScalingChange| scaling.modify(change.scaling, change.scaling_type),
-            ),
-        )
+        SingleChanParams::scan_mods(ScanKind::Grid, |i: &SingleChanInputs| i.params).with("pec_scaling", pec_scaling())
+    }
+
+    fn bound_search_mods<C: 'static>() -> ModifierRegistry<SingleChanInputs, C> {
+        SingleChanParams::scan_mods(ScanKind::BoundSearch, |i: &SingleChanInputs| i.params)
+            .with("pec_scaling", pec_scaling())
     }
 
     /// Returns the calculations:
@@ -111,10 +118,10 @@ impl Problem for SingleChanProblem {
     /// - `scattering scan`, `bound states scan`: over the basis, the parameters and their
     ///   calculation inputs.
     ///
-    /// Bound states search over [`params_mods`](Problem::params_mods) and the energy.
+    /// Bound states search over [`bound_search_mods`](Problem::bound_search_mods) and the energy.
     fn calculations() -> Calculations<Self> {
         let bound_states =
-            SingleChanBoundStatesCalc::new(Self::params_mods().extend(single_chan_bound_states_search_mods()));
+            SingleChanBoundStatesCalc::new(Self::bound_search_mods().extend(single_chan_bound_states_search_mods()));
 
         BTreeMap::from([
             (
@@ -184,6 +191,10 @@ mod tests {
         assert_eq!(*terms[0].masking, Matrix::identity(1, 1));
         for r in [5.0, 7.0, 20.0] {
             assert_eq!(terms[0].curve.value(r), expected.value(r));
+        }
+
+        for name in ["mass", "pec_scaling"] {
+            assert!(SingleChanProblem::bound_search_mods::<()>().contains(name));
         }
 
         let modifiers = SingleChanProblem::basis_mods::<()>().extend(SingleChanProblem::params_mods());
