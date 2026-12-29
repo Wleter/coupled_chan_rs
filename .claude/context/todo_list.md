@@ -50,6 +50,8 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - CC-4 **coupled_chan** — `transform` duplicates `hilbert_space`
 - ATOM-3 **atomic_systems** — `LenardJones` misspelling
 - ATOM-4 **atomic_systems** — `Spline` scaling assert messages swapped
+- ATOM-6 **atomic_systems** — `MorseLongRange` without `p`, `q` or `r_ref` panics, although the schema has them optional
+- ATOM-7 **atomic_systems** (possible) — `Spline` data resampled by the spacing of the first two points
 - CALC-8 **cc_calculations** — resonances dependant only for `System` changes (by design), `energy` registered needlessly
 - CALC-18 **cc_calculations** — `RegularSolutionInit` allocates an `N×N` matrix per step
 - CALC-19 **cc_calculations** — `regular_solutions` duplicates `TwoSegmentPropagator::propagate_to`
