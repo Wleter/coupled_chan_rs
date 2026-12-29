@@ -588,6 +588,7 @@ dependencies = [
  "cc_math_utils",
  "cc_problems",
  "clap",
+ "hilbert_space",
  "json5",
  "json_comments",
  "serde",

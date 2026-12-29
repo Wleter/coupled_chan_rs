@@ -3,7 +3,7 @@ use std::io::BufWriter;
 use std::path::PathBuf;
 
 use anyhow::Result;
-use cc_problems::problems::AvailableProblems;
+use cc_calculations::AvailableProblems;
 
 #[derive(clap::Args, Debug)]
 pub struct SchemeArgs {

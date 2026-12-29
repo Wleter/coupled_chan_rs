@@ -11,7 +11,10 @@ use anyhow::{
     Result,
     ensure,
 };
-use atomic_systems::atom::atom_products;
+use atomic_systems::atom::{
+    atom_eigenstates_node,
+    atom_products,
+};
 use atomic_systems::atom_operators::{
     AtomParams,
     AtomParamsInputs,
@@ -21,6 +24,7 @@ use atomic_systems::diatom::{
     CoupledSIDiatom,
     DiatomRecipe,
     DiatomStructure,
+    spin_spin_term,
 };
 use atomic_systems::interactions::pec::{
     PecPolarizationScalings,
@@ -62,11 +66,6 @@ use unit_systems::quantities::Scalar;
 use unit_systems::quantities::phys_quantities::{
     MagneticField,
     Mass,
-};
-
-use crate::problems::common::{
-    atom_eigenstates_node,
-    spin_spin_term,
 };
 
 /// The basis recipe: the atoms, the orbital angular momenta and the selected states.

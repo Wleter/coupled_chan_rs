@@ -14,7 +14,10 @@ use atomic_systems::atom_operators::{
     AtomParams,
     electron_g_e,
 };
-use atomic_systems::diatom::Atom;
+use atomic_systems::diatom::{
+    Atom,
+    spin_spin_term,
+};
 use atomic_systems::interactions::Interactions;
 use atomic_systems::interactions::pes::{
     PesPolarizationScalings,
@@ -58,8 +61,6 @@ use unit_systems::quantities::phys_quantities::{
     MagneticField,
     Mass,
 };
-
-use crate::problems::common::spin_spin_term;
 
 /// The basis recipe: the rotor, the atom, their rotation and the selected states.
 #[derive(Clone, Debug, Deserialize, Parameters, schemars::JsonSchema)]

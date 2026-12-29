@@ -61,6 +61,12 @@
 //! assert_eq!(blocks[0].nrows(), 4);
 //! ```
 
+use cc_system::{
+    HamiltonianBuilder,
+    Input,
+    Node,
+    derived,
+};
 use coupled_chan::dispersion::PowerLaw;
 use coupled_chan::{
     DynInteraction,
@@ -530,6 +536,27 @@ pub fn spin_spin_curve(dipole: bool, second_order_so: Option<&Interactions>) -> 
         Some(second_order_so) => DynInteraction::new(Pair::new(dipole_term, second_order_so)),
         None => DynInteraction::new(dipole_term),
     })
+}
+
+/// Registers the radial term `spin_rot_coupling`, the operator `operator` (`second_order_so` of the
+/// structure) times [`spin_spin_curve`] of the inputs `spin_spin` and `spin_orbit`.
+///
+/// Returns the node of whether the system has the term, i.e. at least one of its two parts.
+pub fn spin_spin_term<I, S: Send + Sync + 'static>(
+    builder: &mut HamiltonianBuilder<I, S>,
+    (spin_spin, spin_orbit): (Input<bool>, Input<Option<Interactions>>),
+    operator: impl Fn(&S) -> FactorOperator + Send + Sync + 'static,
+) -> Node<bool> {
+    let graph = builder.graph();
+    let included = derived!(graph, |spin_spin, spin_orbit| *spin_spin || spin_orbit.is_some());
+    // a family of one term or none
+    let terms = derived!(graph, |included| vec![(); usize::from(*included)]);
+    let curves = derived!(graph, no_eq, |spin_spin, spin_orbit| {
+        Vec::from_iter(spin_spin_curve(*spin_spin, Option::as_ref(&spin_orbit)))
+    });
+    builder.radial_family(terms, |()| "spin_rot_coupling".into(), curves, move |s, ()| operator(s));
+
+    included
 }
 
 /// Returns whether the state with total spins `s_tot`, `i_tot` and orbital angular momentum `l`

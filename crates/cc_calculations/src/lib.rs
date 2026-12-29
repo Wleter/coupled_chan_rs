@@ -2,11 +2,11 @@
 //!
 //! A [`Problem`] builds a [`System`](cc_system::System) from its basis recipe and
 //! parameters, both graph inputs, and lists its calculations; every problem is a [`DynProblem`]
-//! for the problem selection, which runs it from a JSON [`ProblemInput`]. A [`SingleCalc`]
-//! evaluates once on a system, and [`DependenceCalc`] runs it once or over a grid of values set by
-//! named modifiers ([`ModifierRegistry`]), writing the results, each a [`Record`], to a dataset.
-//! Modifiers only change inputs of the system or of the calculation, so a grid point applies all of
-//! them before anything is recomputed.
+//! for the problem selection ([`AvailableProblems`]), which runs it from a JSON [`ProblemInput`]. A
+//! [`SingleCalc`] evaluates once on a system, and [`DependenceCalc`] runs it once or over a grid of
+//! values set by named modifiers ([`ModifierRegistry`]), writing the results, each a [`Record`], to
+//! a dataset. Modifiers only change inputs of the system or of the calculation, so a grid point
+//! applies all of them before anything is recomputed.
 
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
@@ -62,6 +62,7 @@ pub use potential_scalings::{
     pes_scaling_recipe,
 };
 pub use problem::{
+    AvailableProblems,
     Calc,
     Calculations,
     DynCalc,

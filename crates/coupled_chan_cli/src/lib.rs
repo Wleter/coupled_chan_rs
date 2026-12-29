@@ -2,12 +2,12 @@ pub mod problem;
 pub mod scheme;
 
 use anyhow::Result;
-use cc_problems::hilbert_space::faer::{
+use cc_calculations::AvailableProblems;
+use clap::Parser;
+use hilbert_space::faer::{
     Par,
     set_global_parallelism,
 };
-use cc_problems::problems::AvailableProblems;
-use clap::Parser;
 
 use crate::problem::ProblemArgs;
 use crate::scheme::SchemeArgs;
@@ -57,8 +57,8 @@ impl CoupledChanCli {
 
 #[cfg(test)]
 mod tests {
-    use cc_problems::hilbert_space::faer::get_global_parallelism;
     use cc_problems::problems::available_problems;
+    use hilbert_space::faer::get_global_parallelism;
 
     use super::*;
 

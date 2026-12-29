@@ -91,6 +91,53 @@ pub trait DynProblem {
     fn run(&self, problem_input: ProblemInput) -> Result<()>;
 }
 
+/// The problems that can be selected by name, e.g. those offered by a program.
+#[derive(Default)]
+pub struct AvailableProblems(HashMap<Box<str>, Box<dyn DynProblem>>);
+
+impl AvailableProblems {
+    /// Adds `problem` under its [`name`](DynProblem::name), replacing a problem with the same name.
+    pub fn insert(&mut self, problem: impl DynProblem + 'static) -> &mut Self {
+        self.0.insert(problem.name().into(), Box::new(problem));
+
+        self
+    }
+
+    /// Runs the calculation of `problem_input` on the problem that it names.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if there is no problem with this name, or if its
+    /// [`run`](DynProblem::run) fails.
+    pub fn run(&self, problem_input: ProblemInput) -> Result<()> {
+        self.0
+            .get(&problem_input.problem_name)
+            .ok_or(anyhow::anyhow!(
+                "problem {} not found in {:?}",
+                problem_input.problem_name,
+                self.0.keys()
+            ))
+            .and_then(|s| s.run(problem_input))
+    }
+
+    /// Returns the names of the problems, in arbitrary order.
+    pub fn problems(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().map(|x| x.as_ref())
+    }
+
+    /// Returns the JSON schema of the input of the problem named `problem`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if there is no problem with this name.
+    pub fn scheme_for(&self, problem: &str) -> Result<Value> {
+        self.0
+            .get(problem)
+            .ok_or(anyhow::anyhow!("problem {problem} not found in {:?}", self.0.keys()))
+            .map(|s| s.schema().to_value())
+    }
+}
+
 /// The input handles of a problem system: those of the basis recipe and those of the parameters.
 #[derive(Clone, Copy, Debug)]
 pub struct Inputs<B, P> {

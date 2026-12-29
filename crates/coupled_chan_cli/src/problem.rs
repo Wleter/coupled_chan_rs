@@ -3,8 +3,10 @@ use anyhow::{
     Result,
     bail,
 };
-use cc_calculations::ProblemInput;
-use cc_problems::problems::AvailableProblems;
+use cc_calculations::{
+    AvailableProblems,
+    ProblemInput,
+};
 use json_comments::StripComments;
 use serde::Deserialize;
 use serde_json::Value;

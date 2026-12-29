@@ -15,7 +15,14 @@
 
 use std::sync::Arc;
 
-use cc_system::ParticleState;
+use cc_system::{
+    GraphBuilder,
+    Input,
+    Node,
+    ParticleState,
+    au,
+    derived,
+};
 use hilbert_space::factor_operator::FactorOperator;
 use hilbert_space::factor_space::{
     Basis,
@@ -51,7 +58,10 @@ use spin_algebra::{
     get_spin_pair_magnitudes,
     spin,
 };
+use unit_systems::quantities::Scalar;
+use unit_systems::quantities::phys_quantities::MagneticField;
 
+use crate::atom_operators::AtomParamsInputs;
 use crate::operator_mel::dot_coupled;
 use crate::particle::{
     ParticleEigenstate,
@@ -268,6 +278,27 @@ pub fn atom_eigenstates(recipe: &AtomRecipe, factors: AtomFactors) -> AtomEigens
         vectors: Mat::from_fn(vectors.nrows(), columns.len(), |row, column| vectors[(row, columns[column])]),
         names,
     }
+}
+
+/// Returns the node of the eigenstates of the separated atom `recipe` with parameters `params`.
+pub fn atom_eigenstates_node(
+    graph: &mut GraphBuilder,
+    recipe: Node<AtomRecipe>,
+    params: AtomParamsInputs,
+    b_field: Input<Scalar<MagneticField>>,
+) -> Node<AtomEigenstates> {
+    let AtomParamsInputs { a_hifi, g_e, g_n } = params;
+
+    derived!(graph, no_eq, |recipe, a_hifi, g_e, g_n, b_field| {
+        let b_field = au(&b_field);
+        let factors = AtomFactors {
+            hifi: au(&a_hifi),
+            zeeman_e: b_field * au(&g_e),
+            zeeman_n: b_field * au(&g_n),
+        };
+
+        atom_eigenstates(&recipe, factors)
+    })
 }
 
 /// Returns the Clebsch–Gordan coefficients `⟨s m_s i m_i|f m_f⟩` with `products` as rows and the
