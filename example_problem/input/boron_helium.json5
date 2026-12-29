@@ -1,0 +1,17 @@
+// B(2P) + He, used by the other inputs as `defaults`. The numbers are rounded and the potential only
+// has a realistic size, it is not fitted to boron and helium.
+{
+  problem_name: "atom with fine structure",
+  basis_recipe: {
+    atom: { orbital: 1, spin: 0.5 },
+    l: 0,
+  },
+  parameters: {
+    red_mass: [2.935, "u"],
+    magnetic_field: [0, "Tesla"],
+    a_so: [10, "cm_inv"],
+    g_l: [1, "mu_bohr"],
+    g_s: [2.00231930436092, "mu_bohr"],
+    potential: { lenard_jones: { d_e: [10, "cm_inv"], r_e: [7, "bohr"] } },
+  },
+}

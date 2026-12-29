@@ -1,0 +1,77 @@
+# Example problem
+
+A project that defines its own coupled-channel problem with the library `coupled_chan_rs` and runs it with the command
+line program of `coupled_chan_cli`. Copy this directory to start your own project, see [below](#your-own-project).
+
+The problem is an atom with fine structure (`L = 1`, `S = 1/2`) and an atom without internal structure in a magnetic
+field, with an isotropic potential between them.
+
+| File | Content |
+|------|---------|
+| `src/problem.rs` | The problem in steps: inputs, states and operators, Hamiltonian, scannable parameters; tests against exact energies |
+| `src/main.rs` | The program, with the list of its problems |
+| `input/boron_helium.json5` | Basis and parameters, shared by the inputs below as `defaults` |
+| `input/levels.json5` | Energy levels of the atom over the magnetic field |
+| `input/scattering.json5` | S matrix over the collision energy |
+| `tests/inputs.rs` | Runs the inputs and checks the results against exact ones |
+| `Cargo.toml` | Dependencies |
+
+## Running
+
+Run the commands in this directory, as the paths in `save_filepath` are relative to it. The first
+build takes a few minutes, the calculations less than a second.
+
+    cargo test
+    cargo run -- problem -i input/levels.json5
+    cargo run -- problem -i input/scattering.json5
+
+Each calculation writes the dataset `outputs/<name>`. Running it again adds a file to the dataset; after changing
+anything but the grid, add `--replace` to remove the files of earlier runs. The Python package `coupled_chan_py` of the
+repository reads the datasets:
+
+    from cc_analysis.dataset import read
+
+    levels = read("outputs/levels")
+    levels.plot("energies", "magnetic_field")
+
+Two more commands list the problems of the program, and write the JSON schema of an input file, which describes all
+calculations with their parameters and lets an editor check and complete the file:
+
+    cargo run -- available-problems
+    cargo run -- scheme -p "atom with fine structure" -s scheme.json
+
+## Your own project
+
+A copy outside this repository needs two changes. Build settings are not taken from the libraries, so it needs its own.
+
+1. `Cargo.toml`: the name of the package, the repository instead of the two paths, and optimisation of the dev profile.
+   Without it the calculations of `cargo run` and `cargo test` are 30–70 times slower.
+
+       [dependencies]
+       coupled_chan_rs = { git = "https://github.com/wleter/coupled_chan_rs" }
+       coupled_chan_cli = { git = "https://github.com/wleter/coupled_chan_rs" }
+
+       [profile.dev]
+       opt-level = 3
+
+2. A new file `.cargo/config.toml`, so that the matrix operations use the widest vector instructions of the processor.
+   Compile the program on the computer that runs it.
+
+       [build]
+       rustflags = ["-C", "target-cpu=native"]
+
+Then define your problem:
+
+1. In `src/problem.rs` follow the steps of the file:
+   - the fields of the basis recipe and of the parameters, `NAME` and `DESCRIPTION`;
+   - the factors of the states and an operator for each term, checked by a test against energies you know;
+   - `build`: the selected states, then one `asymptotic_term` for each term of the separated atoms and one `radial_term`
+     for each potential;
+   - the modifiers, a line for each parameter you want to scan.
+2. In `input/` change `problem_name`, `basis_recipe` and `parameters`.
+3. In `tests/inputs.rs` replace the checks with those of your problem, and the name of the package in
+   `CARGO_BIN_EXE_example_problem`.
+
+More problems go to files of their own and are added in `src/main.rs`. Structures of atoms and molecules that already
+exist, with their operators, are in `coupled_chan_rs::atomic_systems`. An example of a potential that couples the
+channels is `spin_projector` of its `diatom` module.

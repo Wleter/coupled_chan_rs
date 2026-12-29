@@ -1,0 +1,14 @@
+// Energies of all six states of the atom over the magnetic field.
+{
+  defaults: "boron_helium.json5",
+  calculation: "levels scan",
+  calculation_parameters: {
+    grid: {
+      type: "linear",
+      start: { magnetic_field: [0, "Tesla"] },
+      end: { magnetic_field: [20, "Tesla"] },
+      n: 41,
+    },
+    save_filepath: "outputs/levels",
+  },
+}

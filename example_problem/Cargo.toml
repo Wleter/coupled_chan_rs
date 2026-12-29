@@ -1,0 +1,18 @@
+[package]
+name = "example_problem"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# a project outside this repository depends on the repository instead of the paths, see README.md
+coupled_chan_rs = { path = "../crates/coupled_chan_rs" }
+coupled_chan_cli = { path = "../crates/coupled_chan_cli" }
+
+anyhow = "1.0"
+# derives of the input types
+serde = { version = "1.0", features = ["derive"] }
+schemars = "1.2"
+
+[dev-dependencies]
+# reads the results in the test of the inputs
+arrow-ipc = "60.2"

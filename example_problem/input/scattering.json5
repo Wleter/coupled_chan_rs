@@ -1,0 +1,36 @@
+// Scattering of an atom in its lowest state, J = 1/2, over the collision energy. The two states of
+// projection 1/2 are the channels; the one with J = 3/2 opens at 3/2 a_so = 15 cm^-1.
+{
+  defaults: "boron_helium.json5",
+  basis_recipe: { projection: 0.5 },
+  calculation: "scattering scan",
+  calculation_parameters: {
+    // channels are numbered from the lowest energy
+    entrance: 0,
+    // collision energy in the entrance channel, set by the grid
+    energy: [1, "cm_inv"],
+    grid: {
+      type: "linear",
+      start: { energy: [0.25, "cm_inv"] },
+      end: { energy: [39.75, "cm_inv"] },
+      n: 80,
+    },
+
+    // from inside the repulsive wall to where the potential is negligible
+    r_min: [4, "bohr"],
+    r_max: [500, "bohr"],
+    boundary: { type: "vanishing_wkb" },
+
+    // propagation with short steps up to `segment_change`, then with long ones
+    propagator: {
+      type: "quasi_adiabatic_log_deriv",
+      step: { type: "local_wavelength", dr_min: [1e-4, "bohr"], dr_max: [10, "bohr"], wave_ratio: 200 },
+    },
+    segment_change: [20, "bohr"],
+    long_range_propagator: {
+      type: "airy_log_deriv",
+      step: { type: "error_estimated", dr_min: [1e-2, "bohr"], dr_max: [100, "bohr"], tolerance: 1e-7 },
+    },
+    save_filepath: "outputs/scattering",
+  },
+}

@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "benches",
+    "example_problem",
 
     "crates/cc_dataset",
     "crates/incremental_graph",
