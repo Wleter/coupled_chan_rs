@@ -1,4 +1,4 @@
-<!-- synced: edc5c4a -->
+<!-- synced: d19a6f5 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -23,7 +23,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 ### `src/lib.rs`
 - Crate doc (framework overview); `InputData` (trait, blanket) — `DeserializeOwned + Clone +
   JsonSchema + Send + Sync`.
-- Public modules `calculations`, `dependence`, `grid`, `modifier`, `problem`, `record`; private
+- Public modules `calculations`, `dependence`, `grid`, `modifier`, `parameter_schema`, `problem`, `record`; private
   `potential_scalings`, `scan`, `toy` (`cfg(test)`). Root re-exports: the calcs and registries of
   `calculations::*`, `collision_w_matrix`, `Record`, `DependenceCalc`, `SingleCalc`, `GridValue`,
   `ModifierRecipe`, `ModifierRegistry`, `Modify`, `pec_scaling_recipe`, `pes_scaling_recipe`,
@@ -55,16 +55,16 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 - `Calc<P>` (trait: `Input`, `subschema`, `schema`, `validate_input`, `run(TypedProblemInput)`) — implemented by `DependenceCalc`;
   outside only for calculations that connect grid points or control their output (`coupled_chan_rs/tests/own_calc.rs`).
   `DynCalc<P>` (blanket over `Calc`, JSON calc parameters).
-- Private helpers: `problem_schema`, `parse_input` (validate with `jsonschema` + deserialize
+- Private helpers: `problem_schema` (without unused definitions), `parse_input` (validate with `jsonschema` + deserialize
   basis and params), `validate_calc_parameters`, `unknown_calculation` (sorted names),
   `schema_validate`. `ValidationError`/`ValidationErrors` — readable `path: message` list.
   `push_error` flattens errors of enums and `Option`s (`oneOf`/`anyOf`): those of the variant the value
   was meant to be (`intended_variant`, by `VariantFit`), else a list of the allowed variants. The
   schemas are therefore strict at every level (`schemars(deny_unknown_fields)`, exact unit names);
-  grid values are only deserialized, so modifier value structs need `serde(deny_unknown_fields)`.
+  this includes the names and values of grid parameters and `dependant` (`src/parameter_schema.rs`). `schema_validate` is `pub(crate)`.
 
 ### `src/dependence.rs`
-- `SingleCalc<I>` (trait: `Input`, `Data: Record`, `validate_input`, `calculate(&mut System<I>, &mut
+- `SingleCalc<I>` (trait: `Input`, `Data: Record`, `input_schema(&self, generator)` (default: schema of `Input`; overridden by the searches to name their parameters), `validate_input`, `calculate(&mut System<I>, &mut
   Input)`) — the extension point for calculations; its docs have the steps of adding one, up to `Problem::calculations`, and a
   doctest (other docs point there); `DependenceCalc<I, S>` (`new(single, registry)`, panics if a modifier has the name of a
   result column; `Calc<P>` for `I = ProblemInputs<P>`) — writes one part of a `cc_dataset` per run: a
@@ -103,6 +103,15 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 - `GridPoint<M: ?Sized> { names, numbers, modifiers: SmallVec<Box<M>> }`; `num_linspace`, `num_logspace`.
 - `NamedValue` — single-key object `{name: value}` (also in its schema, which the CLI merge uses). Test with a mock lookup.
 
+### `src/parameter_schema.rs`
+- Schemas of named parameters written from a `ModifierRegistry`, so the schema lists exactly the parameters that the run accepts:
+  `name_grid_parameters` (grid of a `DependenceCalc`), `name_searched_parameters` (`dependant` of a search), `set_property_type`,
+  `remove_unused_definitions`, `definition_name` (name in a `$ref`, also used by the CLI merge).
+- `GridParams` is one shared definition with the structure (the CLI merge reads only this one). The `grid` of a calculation also has to match (`allOf`)
+  `GridParameters(n)`: the names and value types at `start`, `end`, `name`/`values` and, recursively, `components`; `null` without modifiers.
+- `GridParameters`, `NamedValue`, `RegionParams` get a number per set of parameters; equal ones are shared. Errors found by both schemas of a
+  grid are reported once (`schema_validate`).
+
 ### `src/modifier.rs`
 - `GridModifier` (trait) — `as_number() -> Result<Number>`, `set_number(Number) -> Result`.
 - `ModifierLookup` (trait) — `Modifier: GridModifier + ?Sized`, `create(name, value) -> Result<Box<_>>`.
@@ -111,7 +120,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   unit, nonzero with unresolvable unit → error), `f64`, `u32`/`u64`/`usize`/`i32`/`i64`,
   `OrbitalRecipe` (l, keeps variant)); private `Modifier<V, I, C>` (value + `Arc` apply fn);
   `ModifierRecipe<I, C>` — `new(apply)`, `set_input(select)`, `update_input(select, update)`,
-  `set_calc(set)`; `ModifierRegistry<I, C>` (`BTreeMap`) — `new`, `with` (panics on duplicate), `quantity(name)`,
+  `set_calc(set)` (value types need `JsonSchema`); `ModifierRegistry<I, C>` (`BTreeMap`) — `new`, `with` (panics on duplicate), `quantity(name)`, `value_schemas(generator)`,
   `extend`; `ModifierLookup` impl (invalid value → "invalid value of {name}").
 
 ### `src/scan.rs`

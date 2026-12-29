@@ -1,4 +1,4 @@
-<!-- synced: edc5c4a -->
+<!-- synced: d19a6f5 -->
 # coupled_chan_cli
 
 Command-line front end (`clap`): reads a problem input file (JSON/JSONC/JSON5/TOML, with optional
@@ -36,7 +36,7 @@ problems uses.
 
 ### `src/merge.rs`
 - `merge_files(files, schema)` — merges in order, key by key; by the problem schema (`scheme_for`) another enum variant (tag `type` or single key) or another key of a `maxProperties: 1` object replaces the whole value. `calculation_parameters` use the schema of the last `calculation` and always merge.
-- `Schemas` (private) — follows `$ref`, `oneOf`/`anyOf`; relies on the `if`/`then` layout of `cc_calculations::problem::problem_schema`.
+- `Schemas` (private) — follows `$ref` (`cc_calculations::parameter_schema::definition_name`), `oneOf`/`anyOf`; relies on the `if`/`then` layout of `cc_calculations::problem::problem_schema`.
 
 ### `src/scheme.rs`
 - `SchemeArgs { problem_name, save_path }` — `generate_scheme` writes the JSON schema with `format_json` (private; objects and arrays that fit in 125 characters on one line). It describes a whole input: fields that are only in `defaults` are reported as missing by editors, wanted by the author (2026-12-29) over a schema without required fields.
