@@ -61,7 +61,7 @@ use coupled_chan_rs::prelude::*;
 use serde::Deserialize;
 
 /// The basis recipe: the molecule, its dressed states, the partial waves and the selected states.
-#[derive(Clone, Debug, Deserialize, Parameters, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, Parameters, Scan, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct MoleculeShieldingBasis {
     /// the molecule, the same for both of the pair
@@ -69,6 +69,7 @@ pub struct MoleculeShieldingBasis {
     pub rotor: RotorRecipe,
     /// largest rotational quantum number `n` of the field-free states the dressed states are made
     /// of
+    #[parameter(scan)]
     pub n_max: u32,
     /// largest `ñ` of the dressed states of each molecule in the channels, all `ñ ≤ n_max` if
     /// absent
@@ -79,17 +80,20 @@ pub struct MoleculeShieldingBasis {
     #[serde(default)]
     pub n_tilde_max_q: Option<u32>,
     /// partial waves of the relative motion
+    #[parameter(scan)]
     pub l: OrbitalRecipe,
     #[serde(flatten)]
     pub selection: StateSelection,
 }
 
 /// The parameters of the Hamiltonian.
-#[derive(Debug, Clone, Deserialize, Parameters, schemars::JsonSchema)]
+#[derive(Debug, Clone, Deserialize, Parameters, Scan, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct MoleculeShieldingParams {
+    #[parameter(scan(levels, bound_search))]
     #[serde(default)]
     pub electric_field: Scalar<ElectricField>,
+    #[parameter(scan(bound_search))]
     pub red_mass: Scalar<Mass>,
 
     /// rotational constant `B` of the molecule
@@ -291,12 +295,7 @@ impl Problem for MoleculeShieldingProblem {
     }
 
     fn basis_mods<C: 'static>() -> ModifierRegistry<MoleculeShieldingInputs, C> {
-        ModifierRegistry::new()
-            .with("l", ModifierRecipe::set_input(|i: &MoleculeShieldingInputs| i.basis.l))
-            .with(
-                "n_max",
-                ModifierRecipe::set_input(|i: &MoleculeShieldingInputs| i.basis.n_max),
-            )
+        MoleculeShieldingBasis::scan_mods(ScanKind::Grid, |i: &MoleculeShieldingInputs| i.basis)
             .with(
                 "n_tilde_max_p",
                 ModifierRecipe::update_input(
@@ -311,20 +310,6 @@ impl Problem for MoleculeShieldingProblem {
                     |n_tilde_max: &mut Option<u32>, n: &u32| *n_tilde_max = Some(*n),
                 ),
             )
-    }
-
-    fn bound_search_mods<C: 'static>() -> ModifierRegistry<MoleculeShieldingInputs, C> {
-        Self::levels_mods().with(
-            "red_mass",
-            ModifierRecipe::set_input(|i: &MoleculeShieldingInputs| i.params.red_mass),
-        )
-    }
-
-    fn levels_mods<C: 'static>() -> ModifierRegistry<MoleculeShieldingInputs, C> {
-        ModifierRegistry::new().with(
-            "electric_field",
-            ModifierRecipe::set_input(|i: &MoleculeShieldingInputs| i.params.electric_field),
-        )
     }
 }
 

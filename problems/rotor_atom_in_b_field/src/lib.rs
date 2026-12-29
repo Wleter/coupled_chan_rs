@@ -41,7 +41,7 @@ use serde::{
 };
 
 /// The basis recipe: the rotor, the atom, their rotation and the selected states.
-#[derive(Clone, Debug, Deserialize, Parameters, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, Parameters, Scan, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct RotorAtomInBFieldBasis {
     #[serde(flatten)]
@@ -98,11 +98,13 @@ pub struct RotorParams {
 }
 
 /// The parameters of the Hamiltonian.
-#[derive(Debug, Clone, Deserialize, Parameters, schemars::JsonSchema)]
+#[derive(Debug, Clone, Deserialize, Parameters, Scan, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct RotorAtomInBFieldParams {
+    #[parameter(scan(levels, bound_search), name = "magnetic_field")]
     #[serde(default)]
     pub b_field: Scalar<MagneticField>,
+    #[parameter(scan(bound_search))]
     pub red_mass: Scalar<Mass>,
 
     #[parameter(nested)]
@@ -144,6 +146,11 @@ fn total_spins(recipe: &RotorAtomRecipe) -> Vec<HalfU32> {
         .into_iter()
         .map(|s_tot| s_tot.s())
         .collect()
+}
+
+/// Returns the recipe of the modifier `pes_scaling`, which scales the potential surfaces.
+fn pes_scaling<C: 'static>() -> ModifierRecipe<RotorAtomInputs, C> {
+    pes_scaling_recipe(|i: &RotorAtomInputs| (i.params.pes, i.params.scalings))
 }
 
 impl Problem for RotorAtomInBFieldProblem {
@@ -266,20 +273,13 @@ impl Problem for RotorAtomInBFieldProblem {
             )
     }
 
-    fn bound_search_mods<C: 'static>() -> ModifierRegistry<RotorAtomInputs, C> {
-        Self::levels_mods()
-            .with(
-                "pes_scaling",
-                pes_scaling_recipe(|i: &RotorAtomInputs| (i.params.pes, i.params.scalings)),
-            )
-            .with("red_mass", ModifierRecipe::set_input(|i: &RotorAtomInputs| i.params.red_mass))
+    fn params_mods<C: 'static>() -> ModifierRegistry<RotorAtomInputs, C> {
+        RotorAtomInBFieldParams::scan_mods(ScanKind::Grid, |i: &RotorAtomInputs| i.params).with("pes_scaling", pes_scaling())
     }
 
-    fn levels_mods<C: 'static>() -> ModifierRegistry<RotorAtomInputs, C> {
-        ModifierRegistry::new().with(
-            "magnetic_field",
-            ModifierRecipe::set_input(|i: &RotorAtomInputs| i.params.b_field),
-        )
+    fn bound_search_mods<C: 'static>() -> ModifierRegistry<RotorAtomInputs, C> {
+        RotorAtomInBFieldParams::scan_mods(ScanKind::BoundSearch, |i: &RotorAtomInputs| i.params)
+            .with("pes_scaling", pes_scaling())
     }
 }
 

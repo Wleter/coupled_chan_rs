@@ -13,10 +13,14 @@
 //! - [`coupled_chan`]: interactions, couplings, propagators and the S-matrix;
 //! - [`unit_systems`]: input values with units.
 //!
-//! The derives of [`Parameters`](cc_system::Parameters) and [`Record`](cc_calculations::Record)
-//! work without `cc_system` and `cc_calculations` as dependencies. Input types also derive
-//! `serde::Deserialize` and `schemars::JsonSchema`, so the crate needs `serde` and `schemars` as
-//! dependencies of its own.
+//! The derives of [`Parameters`](cc_system::Parameters), [`Scan`](cc_calculations::Scan) and
+//! [`Record`](cc_calculations::Record) work without `cc_system` and `cc_calculations` as
+//! dependencies. Input types also derive `serde::Deserialize` and `schemars::JsonSchema`, so the
+//! crate needs `serde` and `schemars` as dependencies of its own.
+//!
+//! The attribute `#[parameter(scan)]` on a field of the inputs lets calculations scan it, see
+//! [`Scan`](cc_calculations::Scan); [`Problem`](cc_calculations::Problem#modifiers) has the steps for
+//! modifiers that do more than set a field.
 //!
 //! Every problem has the [`standard_calculations`](cc_calculations::standard_calculations), unless it
 //! chooses others. The docs of [`SingleCalc`](cc_calculations::SingleCalc) show how to add one.
@@ -40,16 +44,17 @@
 //! use coupled_chan_rs::prelude::*;
 //! use serde::Deserialize;
 //!
-//! #[derive(Clone, Debug, Deserialize, Parameters, schemars::JsonSchema)]
+//! #[derive(Clone, Debug, Deserialize, Parameters, Scan, schemars::JsonSchema)]
 //! struct SpinBasis {
 //!     m_max: i32,
 //!     l: u32,
 //! }
 //!
-//! #[derive(Clone, Debug, Deserialize, Parameters, schemars::JsonSchema)]
+//! #[derive(Clone, Debug, Deserialize, Parameters, Scan, schemars::JsonSchema)]
 //! struct SpinParams {
 //!     red_mass: Scalar<Mass>,
 //!     magnetic_moment: Scalar<MagneticDipole>,
+//!     #[parameter(scan(levels, bound_search))]
 //!     magnetic_field: Scalar<MagneticField>,
 //!     potential: Interactions,
 //! }
@@ -100,13 +105,6 @@
 //!         });
 //!
 //!         builder.build()
-//!     }
-//!
-//!     fn levels_mods<C: 'static>() -> ModifierRegistry<ProblemInputs<Self>, C> {
-//!         ModifierRegistry::new().with(
-//!             "magnetic_field",
-//!             ModifierRecipe::set_input(|i: &ProblemInputs<Self>| i.params.magnetic_field),
-//!         )
 //!     }
 //! }
 //!

@@ -94,16 +94,12 @@ mod tests {
         Interactions,
         SpinConfiguration,
     };
-    use std::sync::Arc;
 
     use cc_system::{
-        Channels,
         GraphBuilder,
         Parameters,
         System,
-        SystemBuilder,
     };
-    use hilbert_space::factor_space::FactorSpace;
     use serde_json::json;
 
     use super::*;
@@ -111,6 +107,7 @@ mod tests {
         ModifierLookup,
         ModifierRegistry,
     };
+    use crate::toy::system_of_inputs;
 
     #[derive(Parameters)]
     struct Params {
@@ -137,16 +134,8 @@ mod tests {
 
         let mut graph = GraphBuilder::new();
         let inputs = params.add_inputs(&mut graph);
-        // one channel and no terms: the test only changes inputs
-        let channels = graph.derived(|_| {
-            let mut space = FactorSpace::new();
-            let l = space.push_factor(vec![0_u32]);
 
-            Channels::of_basis(&Arc::new(space).select(|_| true, |x| x[l]), |&l| l)
-        });
-        let red_mass = graph.derived(|_| 1.0);
-
-        SystemBuilder::new(graph, inputs, channels, red_mass).build()
+        system_of_inputs(graph, inputs)
     }
 
     fn registry() -> ModifierRegistry<ParamsInputs, ()> {

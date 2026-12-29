@@ -49,7 +49,7 @@ use coupled_chan_rs::spin_algebra::{
 use serde::Deserialize;
 
 /// The basis recipe: the atoms, the orbital angular momenta and the selected states.
-#[derive(Clone, Debug, Deserialize, Parameters, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, Parameters, Scan, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct DiatomInBFieldBasis {
     #[serde(flatten)]
@@ -59,9 +59,10 @@ pub struct DiatomInBFieldBasis {
 }
 
 /// The parameters of the Hamiltonian.
-#[derive(Clone, Debug, Deserialize, Parameters, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, Parameters, Scan, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct DiatomInBFieldParams {
+    #[parameter(scan(levels, bound_search), name = "magnetic_field")]
     #[serde(default)]
     pub b_field: Scalar<MagneticField>,
     #[parameter(nested)]
@@ -71,6 +72,7 @@ pub struct DiatomInBFieldParams {
     #[serde(default)]
     pub atom_b: AtomParams,
 
+    #[parameter(scan(bound_search))]
     pub red_mass: Scalar<Mass>,
 
     /// potential curves of the total electronic spins
@@ -116,6 +118,11 @@ fn register_atom(
     builder.asymptotic_term(&format!("{prefix}.hifi"), a_hifi, move |d| d.hifi(atom));
     builder.asymptotic_term(&format!("{prefix}.zeeman_e"), (b_field, g_e), move |d| d.zeeman_e(atom));
     builder.asymptotic_term(&format!("{prefix}.zeeman_n"), (b_field, g_n), move |d| d.zeeman_n(atom));
+}
+
+/// Returns the recipe of the modifier `pec_scaling`, which scales the potential curves.
+fn pec_scaling<C: 'static>() -> ModifierRecipe<DiatomInputs, C> {
+    pec_scaling_recipe(|i: &DiatomInputs| (i.params.pecs, i.params.scalings))
 }
 
 impl Problem for DiatomInBFieldProblem {
@@ -258,20 +265,13 @@ impl Problem for DiatomInBFieldProblem {
         )
     }
 
-    fn bound_search_mods<C: 'static>() -> ModifierRegistry<DiatomInputs, C> {
-        Self::levels_mods()
-            .with(
-                "pec_scaling",
-                pec_scaling_recipe(|i: &DiatomInputs| (i.params.pecs, i.params.scalings)),
-            )
-            .with("red_mass", ModifierRecipe::set_input(|i: &DiatomInputs| i.params.red_mass))
+    fn params_mods<C: 'static>() -> ModifierRegistry<DiatomInputs, C> {
+        DiatomInBFieldParams::scan_mods(ScanKind::Grid, |i: &DiatomInputs| i.params).with("pec_scaling", pec_scaling())
     }
 
-    fn levels_mods<C: 'static>() -> ModifierRegistry<DiatomInputs, C> {
-        ModifierRegistry::new().with(
-            "magnetic_field",
-            ModifierRecipe::set_input(|i: &DiatomInputs| i.params.b_field),
-        )
+    fn bound_search_mods<C: 'static>() -> ModifierRegistry<DiatomInputs, C> {
+        DiatomInBFieldParams::scan_mods(ScanKind::BoundSearch, |i: &DiatomInputs| i.params)
+            .with("pec_scaling", pec_scaling())
     }
 }
 

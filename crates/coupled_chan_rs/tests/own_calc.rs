@@ -41,12 +41,12 @@ use serde_json::{
     json,
 };
 
-#[derive(Clone, Deserialize, Parameters, schemars::JsonSchema)]
+#[derive(Clone, Deserialize, Parameters, Scan, schemars::JsonSchema)]
 struct OneStateBasis {
     l: u32,
 }
 
-#[derive(Clone, Deserialize, Parameters, schemars::JsonSchema)]
+#[derive(Clone, Deserialize, Parameters, Scan, schemars::JsonSchema)]
 struct OneStateParams {
     red_mass: f64,
     energy: f64,

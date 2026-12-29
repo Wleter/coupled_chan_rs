@@ -8,7 +8,7 @@ field, with an isotropic potential between them.
 
 | File | Content |
 |------|---------|
-| `src/problem.rs` | The problem in steps: inputs, states and operators, Hamiltonian, scannable parameters, calculations; tests against exact energies |
+| `src/problem.rs` | The problem in steps: inputs and which of them can be scanned, states and operators, Hamiltonian, modifiers, calculations; tests against exact energies |
 | `src/excitation.rs` | A calculation of this project in steps: input, result, calculation, scannable values; added to the standard calculations in `src/problem.rs` |
 | `src/main.rs` | The program, with the list of its problems |
 | `input/boron_helium.json5` | Basis and parameters, shared by the inputs below as `defaults` |
@@ -67,11 +67,12 @@ A copy outside this repository needs two changes. Build settings are not taken f
 Then define your problem:
 
 1. In `src/problem.rs` follow the steps of the file:
-   - the fields of the basis recipe and of the parameters, `NAME` and `DESCRIPTION`;
+   - the fields of the basis recipe and of the parameters, with `#[parameter(scan)]` on each one you want to scan, `NAME`
+     and `DESCRIPTION`;
    - the factors of the states and an operator for each term, checked by a test against energies you know;
    - `build`: the selected states, then one `asymptotic_term` for each term of the separated atoms and one `radial_term`
      for each potential;
-   - the modifiers, a line for each parameter you want to scan;
+   - the modifiers that do more than set a field, if there are any, e.g. the scaling of a potential;
    - `calculations`, the standard ones and those you add. If the standard ones are enough, delete this function with
      `src/excitation.rs`, its input and its test.
 2. For a calculation of your own follow the steps of `src/excitation.rs`, then insert it in `calculations` under the name

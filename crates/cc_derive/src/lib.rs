@@ -16,8 +16,10 @@ use syn::{
     DeriveInput,
     Expr,
     Fields,
+    LitStr,
     Token,
     parse_macro_input,
+    token,
 };
 
 /// The crate that re-exports `cc_system` and `cc_calculations` as modules of the same names.
@@ -28,7 +30,8 @@ const FACADE: &str = "coupled_chan_rs";
 /// For a struct `Name` with named fields, generates a struct `NameInputs` with the same
 /// visibility holding one graph handle per field: an `Input<T>` for a field of type `T`, or
 /// `<T as Parameters>::Inputs` for a field marked `#[parameter(nested)]`. Field types other
-/// than nested ones must satisfy the bounds of `GraphBuilder::input`.
+/// than nested ones must satisfy the bounds of `GraphBuilder::input`. The keys `scan` and `name` of
+/// the attribute are for [`derive@Scan`] and have no effect here, except that misuse is an error.
 ///
 /// The deriving crate has to depend on `cc_system` or on `coupled_chan_rs`, which re-exports it.
 #[proc_macro_derive(Parameters, attributes(parameter))]
@@ -62,7 +65,7 @@ fn expand_parameters(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStrea
         let ident = field.ident.as_ref().unwrap();
         let ty = &field.ty;
 
-        if is_nested(field)? {
+        if parameter_kind(field)? == ParameterKind::Nested {
             input_fields.push(quote! {
                 #vis #ident: <#ty as #cc_path::Parameters>::Inputs
             });
@@ -97,6 +100,73 @@ fn expand_parameters(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStrea
                 #inputs_name {
                     #(#input_values,)*
                 }
+            }
+        }
+    })
+}
+
+/// Derives `cc_calculations::Scan`.
+///
+/// Reads the same `parameter` attribute as [`derive@Parameters`], which has to be derived as well.
+/// The modifier of a field marked with `scan` sets its input, so the field type must satisfy the
+/// bounds of `ModifierRecipe::set_input`.
+///
+/// The deriving crate has to depend on `cc_calculations` or on `coupled_chan_rs`, which re-exports
+/// it.
+#[proc_macro_derive(Scan, attributes(parameter))]
+pub fn derive_scan(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+
+    match expand_scan(&input) {
+        Ok(tokens) => tokens.into(),
+        Err(error) => error.into_compile_error().into(),
+    }
+}
+
+fn expand_scan(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
+    let cc_path = crate_path("cc_calculations", input)?;
+    let name = &input.ident;
+
+    let mut modifiers = Vec::new();
+
+    for field in named_fields(input, "Scan")? {
+        let ParameterKind::Input { scan: Some(scan) } = parameter_kind(field)? else {
+            continue;
+        };
+        let ident = field.ident.as_ref().unwrap();
+        let modifier_name = scan.name.unwrap_or_else(|| ident.unraw().to_string());
+
+        let mut kinds = vec![quote!(#cc_path::ScanKind::Grid)];
+        if scan.levels {
+            kinds.push(quote!(#cc_path::ScanKind::Levels));
+        }
+        if scan.bound_search {
+            kinds.push(quote!(#cc_path::ScanKind::BoundSearch));
+        }
+
+        // spanned at the field type, so an unsatisfied bound of `set_input` points at the field
+        let recipe = quote_spanned! {field.ty.span()=>
+            <#cc_path::ModifierRecipe<I, C>>::set_input(move |i: &I| inputs(i).#ident)
+        };
+        modifiers.push(quote! {
+            if [#(#kinds),*].contains(&scan) {
+                modifiers = modifiers.with(#modifier_name, #recipe);
+            }
+        });
+    }
+
+    Ok(quote! {
+        impl #cc_path::Scan for #name {
+            // without scannable fields nothing is used or changed
+            #[allow(unused_variables, unused_mut)]
+            fn scan_mods<I: 'static, C: 'static>(
+                scan: #cc_path::ScanKind,
+                inputs: impl Fn(&I) -> Self::Inputs + Copy + Send + Sync + 'static,
+            ) -> #cc_path::ModifierRegistry<I, C> {
+                let mut modifiers = #cc_path::ModifierRegistry::new();
+                #(#modifiers)*
+
+                modifiers
             }
         }
     })
@@ -226,23 +296,74 @@ fn named_fields<'a>(input: &'a DeriveInput, derive_name: &str) -> syn::Result<&'
     }
 }
 
-/// Returns whether a field is marked `#[parameter(nested)]`; any other key in a `parameter`
-/// attribute is an error.
-fn is_nested(field: &syn::Field) -> syn::Result<bool> {
+/// What the `parameter` attributes of a field say about it.
+#[derive(Debug, PartialEq)]
+enum ParameterKind {
+    /// `nested`: the field implements `Parameters` itself.
+    Nested,
+    /// The field is an input, with a modifier if it is marked with `scan`.
+    Input { scan: Option<ScanAttribute> },
+}
+
+/// The keys of `scan` on a field.
+#[derive(Debug, Default, PartialEq)]
+struct ScanAttribute {
+    levels: bool,
+    bound_search: bool,
+    /// The name of the modifier, that of the field if absent.
+    name: Option<String>,
+}
+
+/// Returns the content of the `parameter` attributes of a field; unknown keys, `scan` of a nested
+/// field and `name` without `scan` are errors.
+fn parameter_kind(field: &syn::Field) -> syn::Result<ParameterKind> {
     let mut nested = false;
+    let mut scan: Option<ScanAttribute> = None;
+    let mut name: Option<LitStr> = None;
 
     for attr in field.attrs.iter().filter(|attr| attr.path().is_ident("parameter")) {
         attr.parse_nested_meta(|meta| {
             if meta.path.is_ident("nested") {
                 nested = true;
                 Ok(())
+            } else if meta.path.is_ident("name") {
+                name = Some(meta.value()?.parse()?);
+                Ok(())
+            } else if meta.path.is_ident("scan") {
+                let scan = scan.get_or_insert_default();
+                // `scan` alone has no parentheses
+                if !meta.input.peek(token::Paren) {
+                    return Ok(());
+                }
+
+                meta.parse_nested_meta(|meta| {
+                    if meta.path.is_ident("levels") {
+                        scan.levels = true;
+                        Ok(())
+                    } else if meta.path.is_ident("bound_search") {
+                        scan.bound_search = true;
+                        Ok(())
+                    } else {
+                        Err(meta.error("unknown kind of scan, expected `levels` or `bound_search`"))
+                    }
+                })
             } else {
-                Err(meta.error("unknown parameter attribute, expected `nested`"))
+                Err(meta.error("unknown parameter attribute, expected `nested`, `scan` or `name`"))
             }
         })?;
     }
 
-    Ok(nested)
+    match (scan, name) {
+        (Some(_), _) if nested => Err(syn::Error::new_spanned(field, "a nested field cannot be scanned")),
+        (None, Some(name)) => Err(syn::Error::new_spanned(name, "`name` is the name in scans, it needs `scan`")),
+        (None, None) if nested => Ok(ParameterKind::Nested),
+        (scan, name) => Ok(ParameterKind::Input {
+            scan: scan.map(|scan| ScanAttribute {
+                name: name.map(|name| name.value()),
+                ..scan
+            }),
+        }),
+    }
 }
 
 /// Returns the path of the crate `name` at the derive site: of the direct dependency if there is
@@ -275,4 +396,77 @@ fn crate_path(name: &str, input: &DeriveInput) -> syn::Result<proc_macro2::Token
                 format!("this derive needs `{FACADE}` or `{name}` as a dependency: {error}"),
             )
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use syn::parse_quote;
+
+    use super::*;
+
+    /// Returns the content of the attribute `attribute` of a field.
+    fn kind(attribute: syn::Attribute) -> Result<ParameterKind, String> {
+        let input: DeriveInput = parse_quote! {
+            struct Params {
+                #attribute
+                field: f64,
+            }
+        };
+        let field = &named_fields(&input, "Scan").unwrap()[0];
+
+        parameter_kind(field).map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn test_parameter_kind() {
+        let scan = |levels, bound_search, name: Option<&str>| {
+            Ok(ParameterKind::Input {
+                scan: Some(ScanAttribute {
+                    levels,
+                    bound_search,
+                    name: name.map(Into::into),
+                }),
+            })
+        };
+
+        assert_eq!(kind(parse_quote!(#[doc = "a"])), Ok(ParameterKind::Input { scan: None }));
+        assert_eq!(kind(parse_quote!(#[parameter(nested)])), Ok(ParameterKind::Nested));
+        assert_eq!(kind(parse_quote!(#[parameter(scan)])), scan(false, false, None));
+        assert_eq!(kind(parse_quote!(#[parameter(scan(levels))])), scan(true, false, None));
+        assert_eq!(kind(parse_quote!(#[parameter(scan(bound_search))])), scan(false, true, None));
+        assert_eq!(
+            kind(parse_quote!(#[parameter(scan(bound_search, levels), name = "b")])),
+            scan(true, true, Some("b"))
+        );
+        assert_eq!(
+            kind(parse_quote!(#[parameter(name = "b", scan)])),
+            scan(false, false, Some("b"))
+        );
+    }
+
+    #[test]
+    fn test_parameter_misuse() {
+        let error = |attribute| kind(attribute).unwrap_err();
+
+        assert_eq!(
+            error(parse_quote!(#[parameter(scna)])),
+            "unknown parameter attribute, expected `nested`, `scan` or `name`"
+        );
+        assert_eq!(
+            error(parse_quote!(#[parameter(scan(level))])),
+            "unknown kind of scan, expected `levels` or `bound_search`"
+        );
+        assert_eq!(
+            error(parse_quote!(#[parameter(name = "b")])),
+            "`name` is the name in scans, it needs `scan`"
+        );
+        assert_eq!(
+            error(parse_quote!(#[parameter(nested, name = "b")])),
+            "`name` is the name in scans, it needs `scan`"
+        );
+        assert_eq!(
+            error(parse_quote!(#[parameter(nested, scan)])),
+            "a nested field cannot be scanned"
+        );
+    }
 }

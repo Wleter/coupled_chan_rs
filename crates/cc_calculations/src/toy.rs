@@ -238,3 +238,17 @@ pub fn effective_hamiltonian(toy: &mut Toy, r: f64) -> Mat<f64> {
         + params.depth * well(toy.m).assemble(&basis)
         + (1.0 / (2.0 * params.red_mass * r * r)) * centrifugal
 }
+
+/// Returns a system with the inputs `inputs` of `graph`, one channel and no terms, for tests that
+/// only change inputs.
+pub fn system_of_inputs<I>(mut graph: GraphBuilder, inputs: I) -> System<I> {
+    let channels = graph.derived(|_| {
+        let mut space = FactorSpace::new();
+        let l = space.push_factor(vec![0_u32]);
+
+        Channels::of_basis(&Arc::new(space).select(|_| true, |x| x[l]), |&l| l)
+    });
+    let red_mass = graph.derived(|_| 1.0);
+
+    SystemBuilder::new(graph, inputs, channels, red_mass).build()
+}

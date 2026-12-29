@@ -30,6 +30,10 @@ use crate::dependence::{
     Parallelism,
 };
 use crate::modifier::ModifierRegistry;
+use crate::scan::{
+    Scan,
+    ScanKind,
+};
 
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -161,9 +165,48 @@ pub type Calculations<P> = BTreeMap<Box<str>, Box<dyn DynCalc<P>>>;
 /// calculations it offers, scanned over the inputs that it gives modifiers of.
 ///
 /// Usually implemented for a unit struct, which is only its name in the type system.
+///
+/// # Modifiers
+///
+/// Fields of the basis recipe and of the parameters are made scannable with the attribute
+/// `#[parameter(scan)]`, which also says for which scans, see [`Scan`]. The functions below return
+/// these modifiers, so a problem that only sets fields needs none of them.
+///
+/// A modifier that does more than set a field, e.g. scale a potential or change a part of a recipe,
+/// is a [`ModifierRecipe`](crate::ModifierRecipe) written by hand. Override the function of each
+/// scan that it is for:
+///
+/// | Function | Used by | Attributes |
+/// |----------|---------|------------|
+/// | [`basis_mods`](Self::basis_mods) | grids of scattering, bound states and resonances | `scan` in the basis recipe |
+/// | [`params_mods`](Self::params_mods) | the same grids | `scan` in the parameters |
+/// | [`bound_search_mods`](Self::bound_search_mods) | searches of bound states and resonances | `scan(bound_search)` in both |
+/// | [`levels_mods`](Self::levels_mods) | grids of the energy levels | `scan(levels)` in both |
+///
+/// An override replaces the modifiers of the attributes, so it starts from them, with
+/// [`Scan::scan_mods`] of the basis recipe or the parameters (of both, joined with `extend`, if
+/// both have such fields), and adds its own.
+/// A recipe for several functions is written once, in a function of its own:
+///
+/// ```ignore (parts of an implementation)
+/// fn pec_scaling<C: 'static>() -> ModifierRecipe<MyInputs, C> {
+///     pec_scaling_recipe(|i: &MyInputs| (i.params.pecs, i.params.scalings))
+/// }
+///
+/// // in `impl Problem for MyProblem`
+/// fn params_mods<C: 'static>() -> ModifierRegistry<MyInputs, C> {
+///     MyParams::scan_mods(ScanKind::Grid, |i: &MyInputs| i.params)
+///         .with("pec_scaling", pec_scaling())
+/// }
+///
+/// fn bound_search_mods<C: 'static>() -> ModifierRegistry<MyInputs, C> {
+///     MyParams::scan_mods(ScanKind::BoundSearch, |i: &MyInputs| i.params)
+///         .with("pec_scaling", pec_scaling())
+/// }
+/// ```
 pub trait Problem: Send + Sync + Sized + 'static {
-    type BasisRecipe: InputData + Parameters;
-    type Params: InputData + Parameters;
+    type BasisRecipe: InputData + Scan;
+    type Params: InputData + Scan;
 
     const NAME: &str;
     const DESCRIPTION: &str;
@@ -180,30 +223,31 @@ pub trait Problem: Send + Sync + Sized + 'static {
     /// parameters.
     fn build(graph: GraphBuilder, inputs: ProblemInputs<Self>) -> System<ProblemInputs<Self>>;
 
-    /// Returns the modifiers of the basis recipe, none by default.
+    /// Returns the modifiers of the basis recipe for the grids of scattering, bound-state and
+    /// resonance calculations, by default those of its fields marked with `scan`.
     fn basis_mods<C: 'static>() -> ModifierRegistry<ProblemInputs<Self>, C> {
-        ModifierRegistry::new()
+        Self::BasisRecipe::scan_mods(ScanKind::Grid, |i: &ProblemInputs<Self>| i.basis)
     }
 
-    /// Returns the modifiers of the parameters, by default those of
-    /// [`bound_search_mods`](Problem::bound_search_mods).
+    /// Returns the modifiers of the parameters for the same grids as
+    /// [`basis_mods`](Problem::basis_mods), by default those of their fields marked with `scan`.
     fn params_mods<C: 'static>() -> ModifierRegistry<ProblemInputs<Self>, C> {
-        Self::bound_search_mods()
+        Self::Params::scan_mods(ScanKind::Grid, |i: &ProblemInputs<Self>| i.params)
     }
 
-    /// Returns the modifiers of the parameters that bound-state searches may vary, besides the
-    /// energy; by default those of [`levels_mods`](Problem::levels_mods).
+    /// Returns the modifiers that bound-state searches may vary, besides the energy; by default
+    /// those of the fields marked with `scan(bound_search)`.
     ///
     /// A search brackets states by their node count, so it needs parameters on which the phase
     /// integrals depend monotonically, e.g. a magnetic field or a full scaling of the potentials.
     fn bound_search_mods<C: 'static>() -> ModifierRegistry<ProblemInputs<Self>, C> {
-        Self::levels_mods()
+        attribute_mods::<Self, C>(ScanKind::BoundSearch)
     }
 
-    /// Returns the modifiers of the parameters that the energy levels are scanned over, none by
-    /// default.
+    /// Returns the modifiers that the energy levels are scanned over, by default those of the
+    /// fields marked with `scan(levels)`.
     fn levels_mods<C: 'static>() -> ModifierRegistry<ProblemInputs<Self>, C> {
-        ModifierRegistry::new()
+        attribute_mods::<Self, C>(ScanKind::Levels)
     }
 
     /// Returns the calculations of the problem by name, by default the [`standard_calculations`]
@@ -225,6 +269,13 @@ pub trait Problem: Send + Sync + Sized + 'static {
 
         Self::build(graph, inputs)
     }
+}
+
+/// Returns the modifiers of the fields of the basis recipe and the parameters of `P` marked for
+/// `scan`.
+fn attribute_mods<P: Problem, C: 'static>(scan: ScanKind) -> ModifierRegistry<ProblemInputs<P>, C> {
+    P::BasisRecipe::scan_mods(scan, |i: &ProblemInputs<P>| i.basis)
+        .extend(P::Params::scan_mods(scan, |i: &ProblemInputs<P>| i.params))
 }
 
 /// A calculation of the problem `P` with input `Input`, from the input of the problem to the saved

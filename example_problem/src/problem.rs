@@ -70,6 +70,16 @@ use crate::excitation::{
 // `Deserialize` reads them from an input file, `JsonSchema` checks the file, with
 // `deny_unknown_fields` also for misspelled names. `Parameters` makes each field an input that can
 // be changed between the points of a scan; a type of its own needs `PartialEq`, to see a change.
+//
+// `Scan` lets an input file scan the fields with the attribute `scan`, and only those:
+//
+// - `scan`: in scans of scattering, bound states and resonances;
+// - `scan(levels)`: also in scans of the energy levels of the separated atoms, if it changes them;
+// - `scan(bound_search)`: also as the parameter that a search of bound states varies, if it moves
+//   the states monotonically.
+//
+// `scan(levels, bound_search)` is for all of them. A name other than that of the field is given as
+// in `#[parameter(scan, name = "mass")]`.
 
 /// The angular momenta of the atom.
 #[derive(Clone, Debug, PartialEq, Deserialize, JsonSchema)]
@@ -83,11 +93,12 @@ pub struct AtomRecipe {
 }
 
 /// The basis recipe: the atom, the partial wave and the selected states.
-#[derive(Clone, Debug, Deserialize, Parameters, JsonSchema)]
+#[derive(Clone, Debug, Deserialize, Parameters, Scan, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct FineStructureBasis {
     pub atom: AtomRecipe,
     /// partial wave `l` of the relative motion
+    #[parameter(scan)]
     pub l: u32,
     /// projection `m_L + m_S` of the selected states, which is conserved; all states if absent
     #[serde(default)]
@@ -96,10 +107,12 @@ pub struct FineStructureBasis {
 }
 
 /// The parameters of the Hamiltonian, values with units, e.g. `[10.0, "cm_inv"]`.
-#[derive(Clone, Debug, Deserialize, Parameters, JsonSchema)]
+#[derive(Clone, Debug, Deserialize, Parameters, Scan, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct FineStructureParams {
+    #[parameter(scan(bound_search))]
     pub red_mass: Scalar<Mass>,
+    #[parameter(scan(levels, bound_search))]
     pub magnetic_field: Scalar<MagneticField>,
     /// spin–orbit constant, the factor of `L · S`
     pub a_so: Scalar<Energy>,
@@ -222,31 +235,11 @@ impl Problem for FineStructureProblem {
 
     // Step 4: the modifiers.
     //
-    // The name of a modifier is the name of the parameter in the `grid` of an input file. Each list
-    // is for other calculations, so that only parameters that make sense can be scanned.
-
-    /// Parameters of scans of the energy levels of the separated atoms.
-    fn levels_mods<C: 'static>() -> ModifierRegistry<FineStructureInputs, C> {
-        ModifierRegistry::new().with(
-            "magnetic_field",
-            ModifierRecipe::set_input(|i: &FineStructureInputs| i.params.magnetic_field),
-        )
-    }
-
-    /// Parameters that a search of bound states may vary; it needs those that move the states
-    /// monotonically. Scattering can be scanned over them too. The reduced mass does not change the
-    /// levels, so it is only here.
-    fn bound_search_mods<C: 'static>() -> ModifierRegistry<FineStructureInputs, C> {
-        Self::levels_mods().with(
-            "red_mass",
-            ModifierRecipe::set_input(|i: &FineStructureInputs| i.params.red_mass),
-        )
-    }
-
-    /// Parameters of the basis, for scans of scattering and of bound states.
-    fn basis_mods<C: 'static>() -> ModifierRegistry<FineStructureInputs, C> {
-        ModifierRegistry::new().with("l", ModifierRecipe::set_input(|i: &FineStructureInputs| i.basis.l))
-    }
+    // A modifier changes an input at the points of a grid or in a search; its name in the input
+    // file is that of the parameter. The attributes `scan` of step 1 are all that this problem
+    // needs. A modifier that does more than set a field, e.g. scales the potential, is written by
+    // hand in one of the functions `basis_mods`, `params_mods`, `bound_search_mods` and
+    // `levels_mods`; the documentation of `Problem` says which one is for what.
 
     // Step 5: the calculations.
     //

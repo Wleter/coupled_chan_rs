@@ -37,17 +37,19 @@ use coupled_chan_rs::prelude::*;
 use serde::Deserialize;
 
 /// The basis recipe: the orbital angular momentum of the channel.
-#[derive(Clone, Debug, Deserialize, Parameters, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, Parameters, Scan, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct SingleChanBasis {
+    #[parameter(scan)]
     pub l: u32,
 }
 
 /// The parameters of the channel.
-#[derive(Clone, Debug, Deserialize, Parameters, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, Parameters, Scan, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct SingleChanParams {
     /// reduced mass
+    #[parameter(scan)]
     pub mass: Scalar<Mass>,
     pub pec: Interactions,
 
@@ -93,22 +95,14 @@ impl Problem for SingleChanProblem {
         builder.build()
     }
 
-    fn basis_mods<C: 'static>() -> ModifierRegistry<SingleChanInputs, C> {
-        ModifierRegistry::new().with("l", ModifierRecipe::set_input(|i: &SingleChanInputs| i.basis.l))
-    }
-
     fn params_mods<C: 'static>() -> ModifierRegistry<SingleChanInputs, C> {
-        ModifierRegistry::new()
-            .with("mass", ModifierRecipe::set_input(|i: &SingleChanInputs| i.params.mass))
-            .with(
-                "pec_scaling",
-                ModifierRecipe::update_input(
-                    |i: &SingleChanInputs| i.params.pec_scaling,
-                    |scaling: &mut PecScaling, change: &PecScalingChange| {
-                        scaling.modify(change.scaling, change.scaling_type)
-                    },
-                ),
-            )
+        SingleChanParams::scan_mods(ScanKind::Grid, |i: &SingleChanInputs| i.params).with(
+            "pec_scaling",
+            ModifierRecipe::update_input(
+                |i: &SingleChanInputs| i.params.pec_scaling,
+                |scaling: &mut PecScaling, change: &PecScalingChange| scaling.modify(change.scaling, change.scaling_type),
+            ),
+        )
     }
 
     /// Returns the calculations:
@@ -117,7 +111,7 @@ impl Problem for SingleChanProblem {
     /// - `scattering scan`, `bound states scan`: over the basis, the parameters and their
     ///   calculation inputs.
     ///
-    /// Bound states search over the parameters and the energy.
+    /// Bound states search over [`params_mods`](Problem::params_mods) and the energy.
     fn calculations() -> Calculations<Self> {
         let bound_states =
             SingleChanBoundStatesCalc::new(Self::params_mods().extend(single_chan_bound_states_search_mods()));
