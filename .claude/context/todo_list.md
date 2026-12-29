@@ -32,7 +32,7 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - CALC-13 **cc_calculations** — `refine_resonance` samples at the fitted pole; a NaN fit counts as converged
 - CALC-15 **cc_calculations** — `refine_resonance` rejects broad resonances: fixed ±50·`err` window around the bound-state crossing
 - MATH-4 **cc_math_utils** — `brent_root_method` needs > 30 iterations on a kinked root function (possible)
-- CC-5 **coupled_chan** — without channel names (rotor + atom) sign and degenerate mixing of asymptotic eigenvectors not fixed: saved `S` unusable for differential cross sections
+- CC-5 **coupled_chan** — without given channel states (rotor + atom) sign and degenerate mixing of asymptotic eigenvectors not fixed (marked in the output): saved `S` unusable for differential cross sections
 - PY-1 **coupled_chan_py** — cross sections without channel names (rotor + atom) silently lack the weight `2N + 1`
 
 ## Style / structure
@@ -40,8 +40,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - WS-1 **workspace** — error-handling policy awaits decision
 - UNIT-1 **unit_systems** — make standalone: move `JsonSchema` impl out of `atomic_units`
 - WS-2 **atomic_systems, cc_calculations** — input units via panicking `scalar_value`
-- MATH-1 **cc_math_utils** — `interpolations` gated behind unused feature `faer`
-- MATH-2 **cc_math_utils** — `test_airy` clippy `excessive_precision`
 - MATH-3 **cc_math_utils** — `RootError` `Display` ends with a newline
 - UNIT-3 **coupled_chan_py** — `reduced_planck` truncated, units differ from Rust by 1.8e-9
 - UNIT-2 **unit_systems** — `UNITS_CONVERTER` `RwLock` never written (possible)

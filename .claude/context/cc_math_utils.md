@@ -10,9 +10,6 @@ by tests across the workspace. External: `puruspe`.
 `brent_root_method`), `coupled_chan` (Bessel functions in `asymptotic.rs`); other crates use only
 `assert_approx_eq!` in tests (a dev-dependency, except in `cc_calculations`).
 
-**Features:** `faer`, `nalgebra`, `ndarray` (optional, off by default); only `faer` gates
-anything, the `interpolations` module (MATH-1).
-
 ## Files
 
 ### `src/lib.rs`
@@ -46,7 +43,7 @@ Scaled Airy functions, translated from MOLSCAT's `SCAIRY`.
 - `normalization(l, m)` (fn) — normalization factor of `P_l^m`.
 - `negate_m` (private fn) — factor relating `P_l^{-m}` to `P_l^m`.
 
-### `src/interpolations.rs` (feature `faer`)
+### `src/interpolations.rs`
 Reproducing-kernel interpolation building blocks.
 - `ReproducingKernel` (trait) — `value(x1, x2)`.
 - `ReciprocalPowerKernel { m, n }` (struct) — reciprocal-power RKHS kernel (Ho & Rabitz 1996).
@@ -60,4 +57,4 @@ Reproducing-kernel interpolation building blocks.
 - `approx_eq!`/`assert_approx_eq!` use a *relative* tolerance w.r.t. the first argument, *absolute*
   when either side is exactly zero; non-finite values only equal themselves, NaN never.
 - Tests check closed forms and identities (Wronskians, orthonormality, region continuity, Brent
-  roots); run with `--all-features` to include `interpolations`.
+  roots).

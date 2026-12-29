@@ -71,7 +71,7 @@ Bottom-up; internal dependencies only (dev-deps in parentheses).
 7. `cc_calculations` ← `atomic_systems`, `cc_system`, `coupled_chan`, `hilbert_space`,
    `unit_systems`, `cc_math_utils` (tests only), `cc_dataset`, `cc_derive`.
 8. **Applications**: `cc_problems` ← everything above; `coupled_chan_cli` ← `cc_problems`,
-   `cc_calculations`, `coupled_chan`.
+   `cc_calculations`.
 
 ## Cross-cutting conventions
 
