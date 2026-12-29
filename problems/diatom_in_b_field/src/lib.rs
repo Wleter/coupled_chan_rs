@@ -26,13 +26,10 @@ use coupled_chan_rs::atomic_systems::diatom::{
     DiatomStructure,
     spin_spin_term,
 };
+use coupled_chan_rs::atomic_systems::interactions::SpinConfiguration;
 use coupled_chan_rs::atomic_systems::interactions::pec::{
     PecPolarizationScalings,
     PecPolarizations,
-};
-use coupled_chan_rs::atomic_systems::interactions::{
-    Interactions,
-    SpinConfiguration,
 };
 use coupled_chan_rs::atomic_systems::orbital::OrbitalRecipe;
 use coupled_chan_rs::atomic_systems::selection::StateSelection;
@@ -48,10 +45,6 @@ use coupled_chan_rs::spin_algebra::half_integer::HalfU32;
 use coupled_chan_rs::spin_algebra::{
     SpinMagLike,
     get_spin_pair_magnitudes,
-};
-use coupled_chan_rs::unit_systems::quantities::phys_quantities::{
-    MagneticField,
-    Mass,
 };
 use serde::Deserialize;
 
@@ -290,7 +283,6 @@ mod tests {
     use coupled_chan_rs::cc_system::au;
     use coupled_chan_rs::coupled_chan::Interaction;
     use coupled_chan_rs::unit_systems::CODATA_2022;
-    use coupled_chan_rs::unit_systems::quantities::phys_quantities::Energy;
     use serde_json::json;
 
     use super::*;

@@ -1,9 +1,10 @@
 //! The items that nearly every implementation of [`Problem`] needs.
 //!
 //! They are the problem with its inputs and modifiers, the graph with the builder of a Hamiltonian,
-//! and values with units. Structures, operators, interactions and physical quantities depend on the
-//! problem and are imported from their modules.
+//! potentials as inputs, and values with units, with all predefined physical quantities. Structures
+//! and operators depend on the problem and are imported from their modules.
 
+pub use atomic_systems::interactions::Interactions;
 pub use cc_calculations::{
     Inputs,
     ModifierRecipe,
@@ -20,3 +21,4 @@ pub use cc_system::{
     structure_node,
 };
 pub use unit_systems::quantities::Scalar;
+pub use unit_systems::quantities::phys_quantities::*;

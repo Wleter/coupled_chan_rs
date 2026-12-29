@@ -29,18 +29,12 @@
 //! levels can be scanned over the magnetic field:
 //!
 //! ```
-//! use coupled_chan_rs::atomic_systems::interactions::Interactions;
 //! use coupled_chan_rs::hilbert_space::factor_diag_mel;
 //! use coupled_chan_rs::hilbert_space::factor_space::{
 //!     FactorId,
 //!     FactorSpace,
 //! };
 //! use coupled_chan_rs::prelude::*;
-//! use coupled_chan_rs::unit_systems::quantities::phys_quantities::{
-//!     MagneticDipole,
-//!     MagneticField,
-//!     Mass,
-//! };
 //! use serde::Deserialize;
 //!
 //! #[derive(Clone, Debug, Deserialize, Parameters, schemars::JsonSchema)]

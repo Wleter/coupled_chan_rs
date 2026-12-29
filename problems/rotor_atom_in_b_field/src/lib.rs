@@ -18,7 +18,6 @@ use coupled_chan_rs::atomic_systems::diatom::{
     Atom,
     spin_spin_term,
 };
-use coupled_chan_rs::atomic_systems::interactions::Interactions;
 use coupled_chan_rs::atomic_systems::interactions::pes::{
     PesPolarizationScalings,
     PesPolarizations,
@@ -35,12 +34,6 @@ use coupled_chan_rs::spin_algebra::half_integer::HalfU32;
 use coupled_chan_rs::spin_algebra::{
     SpinMagLike,
     get_spin_pair_magnitudes,
-};
-use coupled_chan_rs::unit_systems::quantities::phys_quantities::{
-    Energy,
-    MagneticDipole,
-    MagneticField,
-    Mass,
 };
 use serde::{
     Deserialize,

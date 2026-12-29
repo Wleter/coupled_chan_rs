@@ -8,7 +8,6 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use coupled_chan_rs::atomic_systems::interactions::Interactions;
 use coupled_chan_rs::atomic_systems::interactions::pec::{
     PecScaling,
     PecScalingChange,
@@ -35,7 +34,6 @@ use coupled_chan_rs::cc_system::{
 use coupled_chan_rs::coupled_chan::multi_channel::Matrix;
 use coupled_chan_rs::hilbert_space::factor_space::FactorSpace;
 use coupled_chan_rs::prelude::*;
-use coupled_chan_rs::unit_systems::quantities::phys_quantities::Mass;
 use serde::Deserialize;
 
 /// The basis recipe: the orbital angular momentum of the channel.

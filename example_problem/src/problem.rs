@@ -23,7 +23,6 @@ use anyhow::{
     Result,
     ensure,
 };
-use coupled_chan_rs::atomic_systems::interactions::Interactions;
 use coupled_chan_rs::atomic_systems::{
     HalfI32Scheme,
     HalfU32Scheme,
@@ -50,12 +49,6 @@ use coupled_chan_rs::spin_algebra::ops::{
 use coupled_chan_rs::spin_algebra::{
     Spin,
     get_spin_basis,
-};
-use coupled_chan_rs::unit_systems::quantities::phys_quantities::{
-    Energy,
-    MagneticDipole,
-    MagneticField,
-    Mass,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;

@@ -32,7 +32,6 @@
 
 use std::sync::Arc;
 
-use coupled_chan_rs::atomic_systems::interactions::Interactions;
 use coupled_chan_rs::atomic_systems::orbital::OrbitalRecipe;
 use coupled_chan_rs::atomic_systems::rotor::{
     RotorRecipe,
@@ -59,12 +58,6 @@ use coupled_chan_rs::hilbert_space::factor_space::{
 };
 use coupled_chan_rs::hilbert_space::perturbation::van_vleck_in_eigenbases;
 use coupled_chan_rs::prelude::*;
-use coupled_chan_rs::unit_systems::quantities::phys_quantities::{
-    ElectricDipole,
-    ElectricField,
-    Energy,
-    Mass,
-};
 use serde::Deserialize;
 
 /// The basis recipe: the molecule, its dressed states, the partial waves and the selected states.
