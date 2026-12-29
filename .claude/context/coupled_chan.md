@@ -10,7 +10,7 @@ crates use it as their propagation entry point.
 **Depends on (internal):** `cc_propagator[multi_channel]`, `single_chan`,
 `cc_matrix_utils[faer]` (`diagonalize`), `cc_math_utils` (Riccati–Bessel) ·
 **Used by:** `cc_system`, `atomic_systems`, `cc_calculations`,
-`cc_problems`, `coupled_chan_cli`.
+`problems/*` (through `coupled_chan_rs`), `coupled_chan_cli`.
 
 External: `faer`, `num-complex`.
 

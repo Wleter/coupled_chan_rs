@@ -1,4 +1,4 @@
-<!-- synced: acc425f -->
+<!-- synced: 1123b72 -->
 # cc_system
 
 Coupled-channel problem systems on an `incremental_graph` graph: parameters become graph inputs,
@@ -11,7 +11,7 @@ points: `#[derive(Parameters)]`, `HamiltonianBuilder`, `SystemBuilder`, `System`
 `spin_algebra` (`HalfI32`),
 `cc_derive` (re-exported `Parameters` derive), `incremental_graph` (re-exported `Graph`,
 `GraphBuilder`, `Input`, `Node`, `derived!`), `unit_systems` (`Scalar` factors); dev: `cc_math_utils` ·
-**Used by:** `atomic_systems`, `cc_calculations`, `cc_problems`.
+**Used by:** `atomic_systems`, `cc_calculations`, `problems/*` (through `coupled_chan_rs`).
 
 External: none.
 

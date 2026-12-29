@@ -1,4 +1,4 @@
-<!-- synced: a468462 -->
+<!-- synced: 1123b72 -->
 # spin_algebra
 
 Angular-momentum algebra for spin and rotational matrix elements: spin state types (`Spin`,
@@ -9,7 +9,7 @@ builders, and in `ops` elementary spin operators plus Wigner–Eckart / recoupli
 
 **Depends on (internal):** `hilbert_space` (`operator::Braket`, the factor-space API in
 `coupling`); dev: `cc_math_utils` · **Used by:** `atomic_systems` (also `orbital.rs`: `Angular`,
-`angular_range`, `get_spin_basis`), `cc_problems`, `benches`.
+`angular_range`, `get_spin_basis`), `problems/*` (through `coupled_chan_rs`), `benches`.
 
 ## Files
 

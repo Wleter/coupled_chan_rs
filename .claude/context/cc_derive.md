@@ -1,4 +1,4 @@
-<!-- synced: 5a1c45d -->
+<!-- synced: 1123b72 -->
 # cc_derive
 
 Proc-macro crate providing `#[derive(Parameters)]` (graph input handles for `cc_system::Parameters`) and
@@ -6,7 +6,7 @@ Proc-macro crate providing `#[derive(Parameters)]` (graph input handles for `cc_
 
 **Depends on (internal):** none (generated code refers to `cc_system` or `cc_calculations`, directly or through `coupled_chan_rs`) · **Used by:**
 `cc_calculations` (re-exports `Record`), `cc_system` (re-exports `Parameters`), and through it `atomic_systems`, `cc_calculations`,
-`cc_problems`.
+`problems/*` (through `coupled_chan_rs`).
 
 ## Files
 

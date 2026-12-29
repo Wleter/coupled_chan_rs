@@ -1,24 +1,17 @@
-<!-- synced: 49bd8f7 -->
-# cc_problems
+<!-- synced: 1123b72 -->
+# problems (`problems/*`)
 
-Concrete problem definitions run by the CLI: each implements `cc_calculations::Problem`
-(input types, system construction from `atomic_systems` building blocks, and a name →
-calculation map with allowed grid modifiers). Re-exports the crates a problem user needs.
+Concrete problems run by the CLI, each a workspace member of its own, written like a crate outside the workspace: `src/lib.rs`
+implements `cc_calculations::Problem` (input types, system construction from `atomic_systems` building blocks, and a name →
+calculation map with allowed grid modifiers) for a unit struct. `coupled_chan_cli::available_problems` registers them, each
+behind the feature with the name of its crate.
 
-**Depends on (internal):** `cc_calculations`, `atomic_systems`, `cc_system`, `coupled_chan`,
-`hilbert_space`, `spin_algebra`, `unit_systems`; dev: `cc_math_utils` ·
-**Used by:** `coupled_chan_cli`.
+**Depends on (internal):** `coupled_chan_rs` only; dev: `cc_math_utils` (diatom, shielding) · **Used by:** `coupled_chan_cli`
+(optional dependencies).
 
-## Files
+## Crates
 
-### `src/lib.rs`
-- `pub mod problems`; re-exports `atomic_systems`, `cc_calculations`, `cc_system`, `coupled_chan`, `hilbert_space`, `spin_algebra`, `unit_systems`.
-
-### `src/problems.rs`
-- `available_problems() -> cc_calculations::AvailableProblems` — registers the four problems below
-  (`DynProblem` via the blanket impl).
-
-### `src/problems/diatom_in_b_field.rs` — `"diatom in B field"`
+### `problems/diatom_in_b_field` — `"diatom in B field"`
 - `DiatomInBFieldBasis` (flattened `DiatomRecipe` and `StateSelection`),
   `DiatomInBFieldParams` (`b_field`, nested `AtomParams` ×2, `red_mass`, `pecs`, `scalings`,
   `spin_spin: bool` (default false: no `−α²/r³`), `spin_orbit`) — both `Parameters`.
@@ -31,7 +24,7 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
   `atom_{a,b}.{hifi,zeeman_e,zeeman_n}`; radial terms per `S` named `"{S}"` (`radial_family`
   over the total spins) and optional `spin_rot_coupling` (`spin_spin_term`).
 
-### `src/problems/rotor_atom_in_b_field.rs` — `"rotor + atom in B field"`
+### `problems/rotor_atom_in_b_field` — `"rotor + atom in B field"`
 - `RotorAtomInBFieldBasis` (flattened `RotorAtomRecipe` and `StateSelection`);
   `RotorSpinParams`, `RotorParams` (nested, `Parameters`), `RotorAtomInBFieldParams`
   (`b_field`, `red_mass`, `rotor_spins`, `atom`, `rotor`, `pes`, `scalings`, `spin_spin`, `spin_orbit`).
@@ -46,7 +39,7 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
   (`radial_family` over the `(S, λ)` list node, λ ascending) and
   optional `spin_rot_coupling`.
 
-### `src/problems/molecule_shielding.rs` — `"molecule shielding"`
+### `problems/molecule_shielding` — `"molecule shielding"`
 - Two identical spin-free polar molecules in a static electric field (Mukherjee et al.,
   PRR 5, 033097 (2023)). `MoleculeShieldingBasis` (one `rotor: RotorRecipe` for both, `#[serde(flatten)]`: its fields at the top level of the basis, `n_max` of the
   dressing, `n_tilde_max_p: Option<u32>` (absent: all `ñ ≤ n_max`), `n_tilde_max_q: Option<u32>` (Van Vleck `Q`, absent: no term), `l: OrbitalRecipe`, flattened `StateSelection`);
@@ -64,7 +57,8 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
   for empty `Q`, panics on P–Q degeneracy (e.g. zero field with `ñ_max_p ≥ 2`).
 - Private helpers: `monomer_hamiltonian`, `symmetrised_basis`, `larger_n_tilde`, `pair_energies`.
 
-### `src/problems/single_chan.rs` — `"single channel"`
+### `problems/single_channel_problem` — `"single channel"`
+- Not named `single_chan`, which is the library crate; the items are `SingleChan*`.
 - `SingleChanBasis { l }`, `SingleChanParams { mass, pec, pec_scaling }` — `Parameters`.
 - `build` — one channel `|l⟩` (one-factor space), reduced mass `mass`, radial term `pec`
   (masking `[[1]]`, `pec.scaled_interactions(pec_scaling)`).
@@ -75,6 +69,7 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
 
 ## Conventions and invariants
 
+- No dependency on `cc_system` or `cc_calculations`, not even as a dev-dependency: the derives would find it before the facade.
 - Calculation and modifier names are the user-facing strings in input JSON; `schema()`
   advertises them.
 - All problems are graph `Problem`s implemented for unit structs, the multi-channel ones built with `cc_system::HamiltonianBuilder`: they build once; changes go through inputs.

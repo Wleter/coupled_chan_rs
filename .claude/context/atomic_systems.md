@@ -1,4 +1,4 @@
-<!-- synced: 49bd8f7 -->
+<!-- synced: 1123b72 -->
 # atomic_systems
 
 Physics building blocks for concrete systems: serde/schema *recipes* that push atom, diatom and
@@ -11,7 +11,7 @@ converted to atomic units.
 **Depends on (internal):** `cc_system` (`Parameters` derive on `AtomParams`, channel names, graph and `HamiltonianBuilder` helpers), `coupled_chan` (interactions, `DynInteraction`),
 `hilbert_space` (`FactorSpace`, `factor_mel!`, `Braket`), `spin_algebra` (spins, Wigner
 symbols, reduced matrix elements), `unit_systems` (`Scalar`, converter, `CODATA_2022`);
-dev: `cc_math_utils` · **Used by:** `cc_problems` (problem
+dev: `cc_math_utils` · **Used by:** `problems/*` (problem
 definitions), `cc_calculations` (`potential_scalings.rs` uses the PEC/PES scaling types,
 `modifier.rs` `OrbitalRecipe`).
 
@@ -156,7 +156,7 @@ definitions), `cc_calculations` (`potential_scalings.rs` uses the PEC/PES scalin
 ## Conventions and invariants
 
 - Operators are coefficient-free `FactorOperator`s over factor ids; the numeric prefactors are
-  graph nodes of the problem (`cc_problems`).
+  graph nodes of the problem (`problems/*`).
 - New operators are composed from `spin_algebra::ops` theorem factors.
 - Zeeman matrices are `−m`-type (`H_Z = −g μ B m`, `g` carrying its sign).
 - Scalars are converted with `atomic_units::units_converter()` at build time; curves are in

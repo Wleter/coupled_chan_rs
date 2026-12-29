@@ -1,15 +1,21 @@
-<!-- synced: 7b3e956 -->
+<!-- synced: 1123b72 -->
 # coupled_chan_cli
 
 Command-line front end (`clap`): reads a problem input file (JSON/JSONC/JSON5/TOML, with optional
 `defaults` files merged underneath), converts it to `ProblemInput` and runs it through
-`cc_problems::available_problems()`. Also lists problems and writes a problem's JSON schema.
+`available_problems()`. Also lists problems and writes a problem's JSON schema.
 
 **Depends on (internal):** `cc_calculations` (`ProblemInput`, `AvailableProblems`), `hilbert_space` (its `faer`),
-`cc_problems` (only `main.rs` and tests); dev: `cc_dataset`, `cc_math_utils` · **Used by:** — (binary).
+the problem crates (optional, see "Features"); dev: `cc_dataset`, `cc_math_utils`, `unit_systems` · **Used by:** `example_problem` (library, without default features).
 
 External: `clap`, `serde`, `serde_json`, `json_comments`, `json5`, `toml`, `anyhow`; `faer` through
 `hilbert_space`.
+
+## Features
+
+One per problem, named like its crate (`diatom_in_b_field`, `molecule_shielding`, `rotor_atom_in_b_field`, `single_channel_problem`),
+all in `default`. Without them the registry is empty and no problem crate is a dependency, which is what a program with its own
+problems uses.
 
 ## Files
 
@@ -17,6 +23,7 @@ External: `clap`, `serde`, `serde_json`, `json_comments`, `json5`, `toml`, `anyh
 - `main` — `CoupledChanCli::parse().execute(available_problems())`.
 
 ### `src/lib.rs`
+- `available_problems()` — `AvailableProblems` with the problems of the enabled features.
 - `CoupledChanCli` — subcommands `problem`, `available-problems`, `scheme`; `execute(problems)`,
   which sets faer's global parallelism to `Seq` (other programs using the crates have to do it
   themselves).
@@ -31,6 +38,7 @@ External: `clap`, `serde`, `serde_json`, `json_comments`, `json5`, `toml`, `anyh
 - `SchemeArgs { problem_name, save_path }` — `generate_scheme` writes the pretty JSON schema.
 
 ### `tests/li2.rs`, `tests/li2_inputs/`
+- Needs the feature `diatom_in_b_field` (`required-features`); the shielding schema is checked only with `molecule_shielding`.
 - Runs of the program on a few points of `example_inputs/2li6` (the test inputs list them as `defaults`): scattering
   lengths, bound states, resonances against converged values, levels against Breit-Rabi, workers against a single run,
   the tracked schemas of `example_inputs/schemes` (both problems) against the `scheme` command. ~1 s.

@@ -1,4 +1,4 @@
-<!-- synced: a468462 -->
+<!-- synced: 1123b72 -->
 # hilbert_space
 
 Foundation for writing Hamiltonian matrix elements on product spaces. A `FactorSpace` is an
@@ -12,7 +12,7 @@ type-erased and downcast through their handles. faer-only.
 
 **Depends on (internal):** `cc_matrix_utils[faer]` (`faer::diagonalize`); dev: `cc_math_utils`
 (`assert_approx_eq!`) · **Used by:** `spin_algebra` (`Braket`, `kron_delta`, bases in
-`coupling`), `cc_system` (`Basis`), `atomic_systems`, `cc_calculations`, `cc_problems`, `benches`.
+`coupling`), `cc_system` (`Basis`), `atomic_systems`, `cc_calculations`, `problems/*` (through `coupled_chan_rs`), `benches`.
 
 External: `faer` (re-exported), `dyn-clone`, `downcast-rs`.
 

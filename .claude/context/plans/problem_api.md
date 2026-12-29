@@ -144,9 +144,11 @@ Findings that stay valid:
      explicit lists: some parameters are not suitable for bound-state searches, and some are useless for levels scans
      (e.g. scalings of the potentials). So the attribute has to say which scans a parameter is for. Needs the moves
      under "Constraints"; the syntax is to be agreed first.
-   - 4f. Each problem as a crate of its own (M, idea of the author, 2026-12-29): workspace members that depend only on `coupled_chan_rs`,
-     `cc_problems` keeps only `available_problems()`. Tries the prelude on real problems, covers the fallback of the derives in
-     the workspace, and a single problem can be copied or depended on. Proposed before 4d, to be confirmed.
+   - 4f. Each problem as a crate of its own (M, idea of the author, 2026-12-29) — done: `problems/{diatom_in_b_field, molecule_shielding,
+     rotor_atom_in_b_field, single_channel_problem}`, which depend only on `coupled_chan_rs`. `cc_problems` is removed altogether (decision of the
+     author); `coupled_chan_cli` has a feature for each problem, all default, and `available_problems()`. The crate of "single channel" is
+     not called `single_chan`, because the library crate has this name and cargo rejects two packages of one name in a workspace. Schemas identical to `7b3e956`. Imported outside the prelude by all four problems
+     and the example: only `Interactions` and `Mass`; adding them is open.
 5. Named channels (D6), the steps above, one reviewed subtask at a time:
    - 5a. step 1 — done (`AtomEigenstates`: `products`, `names`, `energies`, `vectors`). Names, levels and order equal to `384bac4`,
      vectors within 2e-15 up to a sign. The sign rule is the former one, largest coefficient in `|(s i) f m_f⟩` positive; nothing

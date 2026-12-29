@@ -1,11 +1,11 @@
-<!-- synced: 49bd8f7 -->
+<!-- synced: 1123b72 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
 typed input → calculation, with parameter-dependence grids, parallel execution, and output as
 datasets (`cc_dataset`). It provides the concrete calculations (levels, adiabats, Hamiltonian terms, scattering,
 bound states, resonances, single channel) and the modifiers that change a system or calc input
-between grid points. Problems themselves are defined in `cc_problems`. Framework modules sit at
+between grid points. Problems themselves are defined in `problems/*`. Framework modules sit at
 the crate root; each calculation (input/output types, `SingleCalc`, modifier registry) lives in
 one file under `calculations/`. The most-used items are re-exported at the root.
 
@@ -13,7 +13,7 @@ one file under `calculations/`. The most-used items are re-exported at the root.
 (`CollisionWMatrix`, `Asymptote`, `SMatrix`, `bound`, propagators via `cc_propagator` re-export),
 `atomic_systems` (PEC/PES scaling types, `OrbitalRecipe`), `hilbert_space`, `cc_math_utils` (only tests use
 it, though it is a normal dependency), `cc_dataset`,
-`unit_systems` · **Used by:** `cc_problems`, `coupled_chan_cli`.
+`unit_systems` · **Used by:** `problems/*` (through `coupled_chan_rs`), `coupled_chan_cli`.
 
 External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), `smallvec`,
 `serde_json`, `schemars`, `anyhow`.

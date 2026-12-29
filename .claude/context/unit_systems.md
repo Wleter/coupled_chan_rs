@@ -1,4 +1,4 @@
-<!-- synced: 568bda8 -->
+<!-- synced: 1123b72 -->
 # unit_systems
 
 Physical dimensions, unit conversion and unit-tagged input values. A `Dimension` is a vector of
@@ -9,7 +9,7 @@ each base unit of a target system. Quantities are zero-sized marker types implem
 through a `UnitRegistry` of named units.
 
 **Depends on (internal):** none (dev: `cc_math_utils`) · **Used by:** `atomic_systems`,
-`cc_calculations`, `cc_problems` (all with `au`, `serde`, `schemars`).
+`cc_calculations`, `problems/*` (through `coupled_chan_rs`) (all with `au`, `serde`, `schemars`).
 External: `num-rational`, `num-traits`, `thiserror`, optional `serde`, `schemars`.
 
 **Features:** `au` — `atomic_units` module (re-exported at crate root); `serde` — (de)serialize
