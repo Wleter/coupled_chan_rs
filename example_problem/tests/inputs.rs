@@ -67,31 +67,50 @@ fn s_matrix(row: &RecordBatch) -> Vec<c64> {
     re.iter().zip(im).map(|(&re, &im)| c64::new(re, im)).collect()
 }
 
+/// Returns the spin–orbit constant of the inputs in atomic units.
+fn spin_orbit_constant() -> f64 {
+    au(&Scalar::new(10.0, Energy, "cm_inv"))
+}
+
+/// Returns the exact energies of the atom in `field`, in ascending order, all in atomic units.
+///
 /// Levels of the projections `±3/2` are linear in the field, those of `±1/2` are the eigenvalues of
 /// a 2×2 matrix, in the states `m_S = ±1/2` and `m_S = ∓1/2`.
+fn exact_levels(field: f64) -> Vec<f64> {
+    let a = spin_orbit_constant();
+    let [g_l, g_s] = [1.0, 2.00231930436092].map(|g| au(&Scalar::new(g, MagneticDipole, "mu_bohr")));
+
+    let mut levels = Vec::new();
+    for b in [field, -field] {
+        levels.push(a / 2.0 + b * (g_l + g_s / 2.0));
+
+        let diagonal = [b * g_s / 2.0, -a / 2.0 + b * (g_l - g_s / 2.0)];
+        let mean = (diagonal[0] + diagonal[1]) / 2.0;
+        let splitting = ((diagonal[0] - diagonal[1]).powi(2) / 4.0 + a * a / 2.0).sqrt();
+        levels.extend([mean - splitting, mean + splitting]);
+    }
+    levels.sort_by(f64::total_cmp);
+
+    levels
+}
+
+/// Returns the list of numbers in the column `name` of a row.
+fn numbers(row: &RecordBatch, name: &str) -> Vec<f64> {
+    let values = row[name].as_list::<i32>().value(0);
+
+    values.as_primitive::<Float64Type>().values().to_vec()
+}
+
 #[test]
 fn test_levels() {
     let rows = calculate("levels", "magnetic_field");
     assert_eq!(rows.len(), 41);
 
-    let a = au(&Scalar::new(10.0, Energy, "cm_inv"));
-    let [g_l, g_s] = [1.0, 2.00231930436092].map(|g| au(&Scalar::new(g, MagneticDipole, "mu_bohr")));
-
     for row in rows {
         let field = number(&row, "magnetic_field");
-        let mut expected = Vec::new();
-        for b in [field, -field] {
-            expected.push(a / 2.0 + b * (g_l + g_s / 2.0));
+        let expected = exact_levels(field);
 
-            let diagonal = [b * g_s / 2.0, -a / 2.0 + b * (g_l - g_s / 2.0)];
-            let mean = (diagonal[0] + diagonal[1]) / 2.0;
-            let splitting = ((diagonal[0] - diagonal[1]).powi(2) / 4.0 + a * a / 2.0).sqrt();
-            expected.extend([mean - splitting, mean + splitting]);
-        }
-        expected.sort_by(f64::total_cmp);
-
-        let energies = row["energies"].as_list::<i32>().value(0);
-        let energies = energies.as_primitive::<Float64Type>().values();
+        let energies = numbers(&row, "energies");
         assert_eq!(energies.len(), expected.len());
         for (energy, expected) in energies.iter().zip(expected) {
             assert!(
@@ -99,6 +118,32 @@ fn test_levels() {
                 "B = {field:e}: {energy:e}, expected {expected:e}"
             );
         }
+    }
+}
+
+/// The energies are relative to the lowest level. Without a field they are 0 for the two states of
+/// `J = 1/2` and `3/2 a_so` for the four of `J = 3/2`.
+#[test]
+fn test_excitation() {
+    let rows = calculate("excitation", "magnetic_field");
+    assert_eq!(rows.len(), 41);
+
+    let a = spin_orbit_constant();
+    let assert_energies = |row: &RecordBatch, expected: &[f64]| {
+        let energies = numbers(row, "excitation_energies");
+        assert_eq!(energies.len(), expected.len());
+        for (energy, expected) in energies.iter().zip(expected) {
+            assert!((energy - expected).abs() < 1e-13 * a, "{energies:?}, expected {expected:e}");
+        }
+    };
+
+    assert_eq!(number(&rows[0], "magnetic_field"), 0.0);
+    assert_energies(&rows[0], &[0.0, 0.0, 1.5 * a, 1.5 * a, 1.5 * a, 1.5 * a]);
+
+    for row in &rows {
+        let levels = exact_levels(number(row, "magnetic_field"));
+        let expected: Vec<f64> = levels.iter().map(|level| level - levels[0]).collect();
+        assert_energies(row, &expected);
     }
 }
 

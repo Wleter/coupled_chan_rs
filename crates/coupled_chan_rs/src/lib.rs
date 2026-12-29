@@ -18,6 +18,9 @@
 //! `serde::Deserialize` and `schemars::JsonSchema`, so the crate needs `serde` and `schemars` as
 //! dependencies of its own.
 //!
+//! Every problem has the [`standard_calculations`](cc_calculations::standard_calculations), unless it
+//! chooses others. The docs of [`SingleCalc`](cc_calculations::SingleCalc) show how to add one.
+//!
 //! A program that runs problems from input files passes them as
 //! [`AvailableProblems`](cc_calculations::AvailableProblems) to the command line interface of the
 //! crate `coupled_chan_cli`, a separate dependency.

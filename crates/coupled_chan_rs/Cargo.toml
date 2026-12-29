@@ -14,5 +14,8 @@ hilbert_space = { path = "../hilbert_space" }
 spin_algebra = { path = "../spin_algebra" }
 
 [dev-dependencies]
+anyhow = { workspace = true }
+arrow-ipc = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }

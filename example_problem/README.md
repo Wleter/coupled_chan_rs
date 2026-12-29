@@ -8,10 +8,12 @@ field, with an isotropic potential between them.
 
 | File | Content |
 |------|---------|
-| `src/problem.rs` | The problem in steps: inputs, states and operators, Hamiltonian, scannable parameters; tests against exact energies |
+| `src/problem.rs` | The problem in steps: inputs, states and operators, Hamiltonian, scannable parameters, calculations; tests against exact energies |
+| `src/excitation.rs` | A calculation of this project in steps: input, result, calculation, scannable values; added to the standard calculations in `src/problem.rs` |
 | `src/main.rs` | The program, with the list of its problems |
 | `input/boron_helium.json5` | Basis and parameters, shared by the inputs below as `defaults` |
 | `input/levels.json5` | Energy levels of the atom over the magnetic field |
+| `input/excitation.json5` | Energies of the atom relative to its ground state over the magnetic field, with the calculation of this project |
 | `input/scattering.json5` | S matrix over the collision energy |
 | `tests/inputs.rs` | Runs the inputs and checks the results against exact ones |
 | `Cargo.toml` | Dependencies |
@@ -23,6 +25,7 @@ build takes a few minutes, the calculations less than a second.
 
     cargo test
     cargo run -- problem -i input/levels.json5
+    cargo run -- problem -i input/excitation.json5
     cargo run -- problem -i input/scattering.json5
 
 Each calculation writes the dataset `outputs/<name>`. Running it again adds a file to the dataset; after changing
@@ -68,9 +71,14 @@ Then define your problem:
    - the factors of the states and an operator for each term, checked by a test against energies you know;
    - `build`: the selected states, then one `asymptotic_term` for each term of the separated atoms and one `radial_term`
      for each potential;
-   - the modifiers, a line for each parameter you want to scan.
-2. In `input/` change `problem_name`, `basis_recipe` and `parameters`.
-3. In `tests/inputs.rs` replace the checks with those of your problem, and the name of the package in
+   - the modifiers, a line for each parameter you want to scan;
+   - `calculations`, the standard ones and those you add. If the standard ones are enough, delete this function with
+     `src/excitation.rs`, its input and its test.
+2. For a calculation of your own follow the steps of `src/excitation.rs`, then insert it in `calculations` under the name
+   that selects it in an input file. The documentation of `SingleCalc` in `coupled_chan_rs::cc_calculations` lists the
+   same steps.
+3. In `input/` change `problem_name`, `basis_recipe` and `parameters`.
+4. In `tests/inputs.rs` replace the checks with those of your problem, and the name of the package in
    `CARGO_BIN_EXE_example_problem`.
 
 More problems go to files of their own and are added in `src/main.rs`. Structures of atoms and molecules that already

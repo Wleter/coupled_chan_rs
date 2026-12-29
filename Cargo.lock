@@ -586,6 +586,8 @@ dependencies = [
 name = "coupled_chan_rs"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "arrow-ipc",
  "atomic_systems",
  "cc_calculations",
  "cc_system",
@@ -593,6 +595,7 @@ dependencies = [
  "hilbert_space",
  "schemars",
  "serde",
+ "serde_json",
  "spin_algebra",
  "unit_systems",
 ]

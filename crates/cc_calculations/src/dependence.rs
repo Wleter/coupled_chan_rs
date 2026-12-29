@@ -89,6 +89,103 @@ impl Default for Parallelism {
 }
 
 /// A calculation at one point: one evaluation on a system with inputs `I`.
+///
+/// This is the trait to implement for a new calculation. [`DependenceCalc`] runs it once or over a
+/// grid and saves the results. A calculation that needs the results of several grid points at once,
+/// or its own output, implements [`Calc`] instead.
+///
+/// # Adding a calculation
+///
+/// 1. Define the input, a type that derives `Clone`, `Deserialize` and `JsonSchema`. Its fields are
+///    given in `calculation_parameters` of an input file. A calculation without an input has `()`.
+/// 2. Define the result, a type that derives [`Record`]. Its fields are the columns of the dataset.
+/// 3. Implement `SingleCalc`: [`calculate`](Self::calculate) returns the results on a system, each
+///    of them a row of the dataset. An error is saved in a row of its own and does not stop the
+///    other points of a grid.
+/// 4. List the inputs of the calculation that a grid can change, as a [`ModifierRegistry`].
+/// 5. Create a [`DependenceCalc`] from the calculation and its modifiers, extended by those of the
+///    problem that make sense for it, e.g. [`Problem::levels_mods`].
+/// 6. Implement [`Problem::calculations`]: `insert` the calculation into the map of
+///    [`standard_calculations`](crate::standard_calculations), under the name that selects it in an
+///    input file. `remove` drops a calculation that the problem should not offer.
+///
+/// # Examples
+///
+/// The number of channels that are open at a given energy:
+///
+/// ```
+/// use anyhow::Result;
+/// use cc_calculations::{
+///     Calculations,
+///     DependenceCalc,
+///     ModifierRecipe,
+///     ModifierRegistry,
+///     Problem,
+///     Record,
+///     SingleCalc,
+///     standard_calculations,
+/// };
+/// use cc_system::{
+///     System,
+///     au,
+/// };
+/// use schemars::JsonSchema;
+/// use serde::Deserialize;
+/// use unit_systems::quantities::Scalar;
+/// use unit_systems::quantities::phys_quantities::Energy;
+///
+/// #[derive(Clone, Deserialize, JsonSchema)]
+/// #[schemars(deny_unknown_fields)]
+/// struct OpenChannelsInput {
+///     energy: Scalar<Energy>,
+/// }
+///
+/// #[derive(Record)]
+/// struct OpenChannels {
+///     open_channels: u64,
+/// }
+///
+/// struct OpenChannelsCalc;
+///
+/// impl<I> SingleCalc<I> for OpenChannelsCalc {
+///     type Input = OpenChannelsInput;
+///     type Data = OpenChannels;
+///
+///     fn calculate(
+///         &self,
+///         system: &mut System<I>,
+///         input: &mut OpenChannelsInput,
+///     ) -> impl IntoIterator<Item = Result<OpenChannels>> {
+///         let energy = au(&input.energy);
+///         let states = system.asymptotic_states();
+///         let thresholds = &states.eigenstates.levels.asymptote;
+///         let open_channels = thresholds.iter().filter(|&&x| x < energy).count() as u64;
+///
+///         [Ok(OpenChannels { open_channels })]
+///     }
+/// }
+///
+/// fn open_channels_mods<I: 'static>() -> ModifierRegistry<I, OpenChannelsInput> {
+///     ModifierRegistry::new().with(
+///         "energy",
+///         ModifierRecipe::set_calc(|c: &mut OpenChannelsInput, e: &Scalar<Energy>| {
+///             c.energy = e.clone()
+///         }),
+///     )
+/// }
+///
+/// /// The content of `Problem::calculations` of the problem `P`.
+/// fn calculations<P: Problem>() -> Calculations<P> {
+///     let modifiers = P::levels_mods().extend(open_channels_mods());
+///     let open_channels = DependenceCalc::new(OpenChannelsCalc, modifiers);
+///
+///     let mut calculations = standard_calculations();
+///     calculations.insert("open channels scan".into(), Box::new(open_channels));
+///     calculations.remove("reactive scattering scan");
+///
+///     calculations
+/// }
+/// ```
 pub trait SingleCalc<I>: Send + Sync {
     type Input: InputData;
     type Data: Record + Send + Sync + 'static;

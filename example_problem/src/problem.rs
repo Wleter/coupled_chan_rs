@@ -17,7 +17,8 @@
 //! 1. the inputs, which are read from an input file;
 //! 2. the factors of the states and the operators on them;
 //! 3. the Hamiltonian, as a list of terms: a factor or a curve times an operator;
-//! 4. the modifiers: which inputs can be scanned, and in which calculations.
+//! 4. the modifiers: which inputs can be scanned, and in which calculations;
+//! 5. the calculations: the standard ones and one of this project.
 
 use anyhow::{
     Result,
@@ -26,6 +27,11 @@ use anyhow::{
 use coupled_chan_rs::atomic_systems::{
     HalfI32Scheme,
     HalfU32Scheme,
+};
+use coupled_chan_rs::cc_calculations::{
+    Calculations,
+    DependenceCalc,
+    standard_calculations,
 };
 use coupled_chan_rs::hilbert_space::factor_operator::FactorOperator;
 use coupled_chan_rs::hilbert_space::factor_space::{
@@ -52,6 +58,11 @@ use coupled_chan_rs::spin_algebra::{
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
+
+use crate::excitation::{
+    ExcitationCalc,
+    excitation_mods,
+};
 
 // Step 1: the inputs.
 //
@@ -236,17 +247,35 @@ impl Problem for FineStructureProblem {
     fn basis_mods<C: 'static>() -> ModifierRegistry<FineStructureInputs, C> {
         ModifierRegistry::new().with("l", ModifierRecipe::set_input(|i: &FineStructureInputs| i.basis.l))
     }
+
+    // Step 5: the calculations.
+    //
+    // An input file selects one by its name. Without this function the problem has the standard
+    // calculations. Those that make no sense for a problem can be removed, e.g. with
+    // `calculations.remove("reactive scattering scan")`.
+
+    /// Returns the standard calculations and the excitation energies, which are scanned over the
+    /// same parameters as the levels.
+    fn calculations() -> Calculations<Self> {
+        let modifiers = Self::levels_mods().extend(excitation_mods());
+        let excitation = DependenceCalc::new(ExcitationCalc, modifiers);
+
+        let mut calculations = standard_calculations();
+        calculations.insert("excitation scan".into(), Box::new(excitation));
+
+        calculations
+    }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use coupled_chan_rs::cc_system::au;
 
     use super::*;
 
-    /// Returns the energies of the states of a `2P` atom with `m_L + m_S = projection` (all if
-    /// `None`) in the field `tesla`, in units of `a_so`.
-    fn levels(projection: Option<HalfI32>, tesla: f64) -> Vec<f64> {
+    /// Returns the system of a `2P` atom in the field `tesla`, with the states of
+    /// `m_L + m_S = projection` (all if `None`).
+    pub(crate) fn system(projection: Option<HalfI32>, tesla: f64) -> System<FineStructureInputs> {
         let basis = FineStructureBasis {
             atom: AtomRecipe {
                 orbital: 1,
@@ -257,8 +286,14 @@ mod tests {
         };
         let params = params(tesla);
         FineStructureProblem::validate(&basis, &params).unwrap();
-        let a_so = au(&params.a_so);
-        let states = FineStructureProblem::system(basis, params).asymptotic_states();
+
+        FineStructureProblem::system(basis, params)
+    }
+
+    /// Returns the energies of the states of [`system`] in units of `a_so`.
+    fn levels(projection: Option<HalfI32>, tesla: f64) -> Vec<f64> {
+        let a_so = au(&params(tesla).a_so);
+        let states = system(projection, tesla).asymptotic_states();
 
         states.eigenstates.levels.asymptote.iter().map(|e| e / a_so).collect()
     }

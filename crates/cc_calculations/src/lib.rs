@@ -7,6 +7,8 @@
 //! values set by named modifiers ([`ModifierRegistry`]), writing the results, each a [`Record`], to
 //! a dataset. Modifiers only change inputs of the system or of the calculation, so a grid point
 //! applies all of them before anything is recomputed.
+//!
+//! The docs of [`SingleCalc`] show how to add a calculation to those of a problem.
 
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
@@ -71,6 +73,7 @@ pub use problem::{
     Problem,
     ProblemInput,
     ProblemInputs,
+    TypedProblemInput,
 };
 pub use record::Record;
 

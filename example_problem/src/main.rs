@@ -1,5 +1,6 @@
 //! The command line program that runs the problem of this project from input files.
 
+mod excitation;
 mod problem;
 
 use anyhow::Result;

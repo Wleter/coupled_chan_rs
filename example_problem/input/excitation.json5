@@ -1,0 +1,17 @@
+// Energies of all six states of the atom relative to the lowest one, over the magnetic field. At
+// zero field they are those of J = 1/2, 0, and of J = 3/2, 3/2 a_so = 15 cm^-1.
+{
+  defaults: "boron_helium.json5",
+  calculation: "excitation scan",
+  calculation_parameters: {
+    // states are numbered from the lowest energy
+    reference: 0,
+    grid: {
+      type: "linear",
+      start: { magnetic_field: [0, "Tesla"] },
+      end: { magnetic_field: [20, "Tesla"] },
+      n: 41,
+    },
+    save_filepath: "outputs/excitation",
+  },
+}

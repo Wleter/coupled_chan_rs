@@ -48,17 +48,21 @@ pub struct ProblemInput {
     pub replace: bool,
 }
 
+/// The checked input of a [`Calc`]: that of the problem and that of the calculation.
 #[derive(Clone)]
 pub struct TypedProblemInput<B: InputData, P: InputData, I: InputData> {
-    pub(crate) basis_recipe: B,
-    pub(crate) parameters: P,
-    pub(crate) calc_parameters: I,
+    pub basis_recipe: B,
+    pub parameters: P,
+    pub calc_parameters: I,
     /// The problem input as JSON, without the worker.
-    pub(crate) source: Value,
+    pub source: Value,
 
-    pub(crate) worker: usize,
-    pub(crate) workers: usize,
-    pub(crate) replace: bool,
+    /// Number of this worker, from 0. The work is divided over `workers` processes with the same
+    /// input.
+    pub worker: usize,
+    pub workers: usize,
+    /// Whether the results replace those of earlier runs, see [`ProblemInput::replace`].
+    pub replace: bool,
 }
 
 impl<B: InputData, P: InputData, I: InputData> TypedProblemInput<B, P, I> {
@@ -70,10 +74,11 @@ impl<B: InputData, P: InputData, I: InputData> TypedProblemInput<B, P, I> {
         }
     }
 
-    /// Returns the header of the part with the results: the problem input (`input`, JSON), the
+    /// Returns the header of the dataset with the results, for
+    /// [`create_part`](cc_dataset::create_part): the problem input (`input`, JSON), the
     /// `worker` and number of `workers`, the version of this crate (`code_version`) and the `units`
     /// of all numbers outside `input`.
-    pub(crate) fn header(&self) -> HashMap<String, String> {
+    pub fn header(&self) -> HashMap<String, String> {
         HashMap::from([
             ("input".into(), self.source.to_string()),
             ("worker".into(), self.worker.to_string()),
@@ -203,6 +208,9 @@ pub trait Problem: Send + Sync + Sized + 'static {
 
     /// Returns the calculations of the problem by name, by default the [`standard_calculations`]
     /// with the modifiers above.
+    ///
+    /// The docs of [`SingleCalc`](crate::SingleCalc) show how to add a calculation to them or to
+    /// remove one.
     fn calculations() -> Calculations<Self> {
         standard_calculations()
     }
@@ -219,7 +227,21 @@ pub trait Problem: Send + Sync + Sized + 'static {
     }
 }
 
-/// A calculation of the problem `P` with input `Input`.
+/// A calculation of the problem `P` with input `Input`, from the input of the problem to the saved
+/// results.
+///
+/// To add a calculation, implement [`SingleCalc`](crate::SingleCalc), whose docs list the steps, and
+/// wrap it in [`DependenceCalc`](crate::DependenceCalc), the implementation of this trait for
+/// calculations at independent points. Implement this trait itself only for a calculation that
+///
+/// - uses the results of one grid point at another, e.g. to follow a state, or
+/// - controls its output, e.g. writes several datasets.
+///
+/// Its [`run`](Self::run) then has to do what `DependenceCalc` does otherwise: go over the points,
+/// take the share of this worker, or reject more than one worker, save the results, and follow or
+/// reject `replace`. The system is built by [`Problem::system`]. A dataset with the
+/// [`header`](TypedProblemInput::header) of the input can be read like those of the other
+/// calculations.
 pub trait Calc<P: Problem>: Send + Sync {
     type Input: InputData;
 
@@ -242,7 +264,8 @@ pub trait Calc<P: Problem>: Send + Sync {
     fn run(&self, input: TypedProblemInput<P::BasisRecipe, P::Params, Self::Input>) -> Result<()>;
 }
 
-/// The object-safe form of [`Calc`], with the calculation input as JSON.
+/// The object-safe form of [`Calc`], with the calculation input as JSON; implemented for every
+/// `Calc`.
 pub trait DynCalc<P: Problem>: Send + Sync {
     fn subschema(&self, generator: &mut SchemaGenerator) -> Schema;
     fn schema(&self) -> Schema;
