@@ -18,6 +18,8 @@ use std::path::{
     PathBuf,
 };
 
+use crate::merge::merge_files;
+
 #[derive(clap::Args, Debug)]
 pub struct ProblemArgs {
     /// input file path (.json, .jsonc, .json5 or .toml); its key `defaults` lists files that it
@@ -41,37 +43,41 @@ pub struct ProblemArgs {
 
 impl ProblemArgs {
     pub fn run_problems(self, problems: AvailableProblems) -> Result<()> {
-        let input = load_input(&self.input)?;
+        let files = read_files(&self.input)?;
+        let problem_name = (files.iter().rev())
+            .find_map(|x| x.get("problem_name"))
+            .and_then(Value::as_str)
+            .context("the input should have the name of a problem as `problem_name`")?;
+        let schema = problems.scheme_for(problem_name)?;
+        let input = merge_files(files, &schema);
 
         problems.run(into_problem_input(input, self.worker, self.workers, self.replace)?)
     }
 }
 
-/// Returns the input in the file `path`, merged over the files that it lists as `defaults`.
+/// Returns the contents of the file `path` and of the files in its `defaults`, in the order in
+/// which they override each other, for [`merge_files`].
 ///
 /// The key `defaults` is a path or an array of paths, relative to the directory of the file that
-/// lists them. Each of these files can have `defaults` of its own, which are merged first. Every
-/// file is therefore merged as a whole:
-///
-/// - a file overrides everything from its own `defaults`,
-/// - of the files in one `defaults`, a later one overrides the earlier ones, also with the values
-///   that it takes from its own `defaults`.
-///
-/// Objects are merged key by key, any other value is replaced.
+/// lists them. A file comes after all of its `defaults`, which are in the order of the array, each
+/// after `defaults` of its own. A file listed several times is repeated.
 ///
 /// # Errors
 ///
 /// Returns an error if a file cannot be read or parsed, is not an object, has `defaults` of
 /// another form, or is among its own `defaults`, directly or through other files.
-pub fn load_input(path: impl AsRef<Path>) -> Result<Value> {
-    load_nested(path.as_ref(), &mut Vec::new()).map(Value::Object)
+pub fn read_files(path: impl AsRef<Path>) -> Result<Vec<Map<String, Value>>> {
+    let mut files = Vec::new();
+    push_files(path.as_ref(), &mut Vec::new(), &mut files)?;
+
+    Ok(files)
 }
 
-/// Returns the merged input in the file `path`, see [`load_input`].
+/// Adds the contents of the `defaults` of the file `path` and then of the file itself to `files`.
 ///
 /// `parents` are the canonical paths of the files whose `defaults` led to this one, from the input
 /// of the program on.
-fn load_nested(path: &Path, parents: &mut Vec<PathBuf>) -> Result<Map<String, Value>> {
+fn push_files(path: &Path, parents: &mut Vec<PathBuf>, files: &mut Vec<Map<String, Value>>) -> Result<()> {
     let canonical = path
         .canonicalize()
         .with_context(|| format!("could not find {}", path.display()))?;
@@ -87,21 +93,19 @@ fn load_nested(path: &Path, parents: &mut Vec<PathBuf>) -> Result<Map<String, Va
     let Value::Object(mut input) = parse_input(path)? else {
         bail!("input in {} should be an object", path.display());
     };
-    let defaults = match input.remove("defaults") {
-        Some(defaults) => default_paths(defaults).with_context(|| format!("invalid input in {}", path.display()))?,
-        None => return Ok(input),
-    };
+    if let Some(defaults) = input.remove("defaults") {
+        let defaults = default_paths(defaults).with_context(|| format!("invalid input in {}", path.display()))?;
+        let directory = path.parent().unwrap_or(Path::new(""));
 
-    let directory = path.parent().unwrap_or(Path::new(""));
-    let mut merged = Map::new();
-    parents.push(canonical);
-    for default in defaults {
-        merge(&mut merged, load_nested(&directory.join(default), parents)?);
+        parents.push(canonical);
+        for default in defaults {
+            push_files(&directory.join(default), parents, files)?;
+        }
+        parents.pop();
     }
-    parents.pop();
-    merge(&mut merged, input);
+    files.push(input);
 
-    Ok(merged)
+    Ok(())
 }
 
 /// Returns the paths in the value of the key `defaults`.
@@ -132,29 +136,19 @@ pub fn parse_input(path: impl AsRef<Path>) -> Result<Value> {
     parsed.with_context(|| format!("could not parse {}", path.display()))
 }
 
-/// Merges `overrides` into `defaults`, key by key at every level of nested objects.
-fn merge(defaults: &mut Map<String, Value>, overrides: Map<String, Value>) {
-    for (key, value) in overrides {
-        match (defaults.get_mut(&key), value) {
-            (Some(Value::Object(default)), Value::Object(value)) => merge(default, value),
-            (_, value) => {
-                defaults.insert(key, value);
-            }
-        }
-    }
-}
-
-/// Returns the input of the problem in `parsed`, as given by [`load_input`], for the worker
-/// `worker` of `workers`. The key `$schema`, which is only for editors, is ignored.
+/// Returns the input of the problem in the merged `input` for the worker `worker` of `workers`. The
+/// key `$schema`, which is only for editors, is ignored.
 ///
 /// # Errors
 ///
-/// Returns an error if `parsed` lacks a field of the input or has an unknown one. The worker and
+/// Returns an error if `input` lacks a field of the input or has an unknown one. The worker and
 /// `replace` are not fields of the input, as they differ between runs of it.
-pub fn into_problem_input(parsed: Value, worker: usize, workers: usize, replace: bool) -> Result<ProblemInput> {
-    let Value::Object(mut input) = parsed else {
-        bail!("input should be an object");
-    };
+pub fn into_problem_input(
+    mut input: Map<String, Value>,
+    worker: usize,
+    workers: usize,
+    replace: bool,
+) -> Result<ProblemInput> {
     input.remove("$schema");
 
     let options = [

@@ -1404,6 +1404,8 @@
     },
     "NamedValue": {
       "additionalProperties": true,
+      "maxProperties": 1,
+      "minProperties": 1,
       "type": "object"
     },
     "NodeMonotony": {
@@ -1842,7 +1844,10 @@
           "calculation": {
             "const": "adiabats scan"
           }
-        }
+        },
+        "required": [
+          "calculation"
+        ]
       },
       "then": {
         "properties": {
@@ -1858,7 +1863,10 @@
           "calculation": {
             "const": "bound states scan"
           }
-        }
+        },
+        "required": [
+          "calculation"
+        ]
       },
       "then": {
         "properties": {
@@ -1874,7 +1882,10 @@
           "calculation": {
             "const": "hamiltonian terms"
           }
-        }
+        },
+        "required": [
+          "calculation"
+        ]
       },
       "then": {
         "properties": {
@@ -1890,7 +1901,10 @@
           "calculation": {
             "const": "levels scan"
           }
-        }
+        },
+        "required": [
+          "calculation"
+        ]
       },
       "then": {
         "properties": {
@@ -1906,7 +1920,10 @@
           "calculation": {
             "const": "reactive scattering scan"
           }
-        }
+        },
+        "required": [
+          "calculation"
+        ]
       },
       "then": {
         "properties": {
@@ -1922,7 +1939,10 @@
           "calculation": {
             "const": "resonances scan"
           }
-        }
+        },
+        "required": [
+          "calculation"
+        ]
       },
       "then": {
         "properties": {
@@ -1938,7 +1958,10 @@
           "calculation": {
             "const": "scattering scan"
           }
-        }
+        },
+        "required": [
+          "calculation"
+        ]
       },
       "then": {
         "properties": {

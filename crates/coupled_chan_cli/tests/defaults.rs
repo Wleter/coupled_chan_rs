@@ -6,9 +6,10 @@ use std::path::{
     PathBuf,
 };
 
+use coupled_chan_cli::merge::merge_files;
 use coupled_chan_cli::problem::{
     into_problem_input,
-    load_input,
+    read_files,
 };
 use serde_json::{
     Value,
@@ -31,9 +32,14 @@ fn write_files(name: &str, files: &[(&str, &str)]) -> PathBuf {
     dir
 }
 
+/// Returns `input` merged with its `defaults`, without a schema.
+fn load_input(input: &Path) -> Value {
+    Value::Object(merge_files(read_files(input).unwrap(), &Value::Null))
+}
+
 /// Returns the message of the error of loading `input`, with its causes.
 fn load_error(input: &Path) -> String {
-    format!("{:#}", load_input(input).unwrap_err())
+    format!("{:#}", read_files(input).unwrap_err())
 }
 
 #[test]
@@ -48,7 +54,7 @@ fn test_later_defaults_override() {
     );
 
     assert_eq!(
-        load_input(dir.join("input.json5")).unwrap(),
+        load_input(&dir.join("input.json5")),
         json!({ "p": { "a": 1, "b": 2, "c": 3, "list": [3] } })
     );
 }
@@ -65,10 +71,7 @@ fn test_nested_defaults() {
         ],
     );
 
-    assert_eq!(
-        load_input(dir.join("input.json5")).unwrap(),
-        json!({ "a": 1, "b": 2, "c": 3 })
-    );
+    assert_eq!(load_input(&dir.join("input.json5")), json!({ "a": 1, "b": 2, "c": 3 }));
 }
 
 /// A file listed twice is not circular, and the later one of the `defaults` overrides the earlier
@@ -85,7 +88,7 @@ fn test_shared_defaults() {
         ],
     );
 
-    assert_eq!(load_input(dir.join("input.json5")).unwrap(), json!({ "a": 0, "b": 2 }));
+    assert_eq!(load_input(&dir.join("input.json5")), json!({ "a": 0, "b": 2 }));
 }
 
 #[test]
@@ -153,7 +156,7 @@ fn test_problem_input_fields() {
         });
         input[key] = value;
 
-        into_problem_input(input, 1, 2, false)
+        into_problem_input(input.as_object().unwrap().clone(), 1, 2, false)
     };
 
     let input = with_field("$schema", "scheme.json".into()).unwrap();

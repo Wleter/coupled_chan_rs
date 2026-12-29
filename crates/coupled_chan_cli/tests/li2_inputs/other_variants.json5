@@ -1,0 +1,10 @@
+// Variants other than those of the example, `grid` was `linear` and `l` was `single`.
+{
+  $schema: "../../../../example_inputs/schemes/diatom_in_b_field_scheme.json",
+  defaults: "../../../../example_inputs/2li6/levels.json5",
+  basis_recipe: { l: { l_max: 0 } },
+  calculation_parameters: {
+    grid: { type: "points", name: "magnetic_field", values: [[0, "Gauss"], [600, "Gauss"]] },
+    save_filepath: "./other_variants",
+  }
+}

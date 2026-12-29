@@ -309,6 +309,8 @@ impl schemars::JsonSchema for NamedValue {
         schemars::json_schema!({
             "additionalProperties": true,
             "type": "object",
+            "minProperties": 1,
+            "maxProperties": 1,
         })
     }
 }

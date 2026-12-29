@@ -347,3 +347,14 @@ fn test_example_schemas() {
         );
     }
 }
+
+/// Regression: the fields of the variant in `defaults` stayed next to those of the new one, which
+/// is not a valid input.
+#[test]
+fn test_other_variants_than_defaults() {
+    let fields: Vec<f64> = (calculate("other_variants", "magnetic_field").iter())
+        .map(|x| number(x, "magnetic_field"))
+        .collect();
+
+    assert_approx_eq!(iter => fields, [0.0, field(600.0, "Gauss")], 1e-14);
+}

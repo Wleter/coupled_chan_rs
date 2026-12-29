@@ -416,7 +416,8 @@ fn problem_schema<B: JsonSchema, P: JsonSchema>(
         .map(|(s, x)| {
             serde_json::json!({
                 "if": {
-                    "properties": { "calculation": { "const": s.as_ref() } }
+                    "properties": { "calculation": { "const": s.as_ref() } },
+                    "required": ["calculation"]
                 },
                 "then": {
                     "properties": {
