@@ -18,6 +18,7 @@ members = [
     "crates/cc_system",
     "crates/cc_calculations",
     "crates/atomic_systems",
+    "crates/coupled_chan_rs",
 ]
 resolver = "3"
 

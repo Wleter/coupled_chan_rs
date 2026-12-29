@@ -1,0 +1,18 @@
+[package]
+name = "coupled_chan_rs"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+unit_systems = { workspace = true }
+
+atomic_systems = { path = "../atomic_systems" }
+cc_calculations = { path = "../cc_calculations" }
+cc_system = { path = "../cc_system" }
+coupled_chan = { path = "../coupled_chan" }
+hilbert_space = { path = "../hilbert_space" }
+spin_algebra = { path = "../spin_algebra" }
+
+[dev-dependencies]
+schemars = { workspace = true }
+serde = { workspace = true }

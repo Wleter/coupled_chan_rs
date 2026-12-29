@@ -597,6 +597,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "coupled_chan_rs"
+version = "0.1.0"
+dependencies = [
+ "atomic_systems",
+ "cc_calculations",
+ "cc_system",
+ "coupled_chan",
+ "hilbert_space",
+ "schemars",
+ "serde",
+ "spin_algebra",
+ "unit_systems",
+]
+
+[[package]]
 name = "crossbeam"
 version = "0.8.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

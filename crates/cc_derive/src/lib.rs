@@ -20,12 +20,17 @@ use syn::{
     parse_macro_input,
 };
 
+/// The crate that re-exports `cc_system` and `cc_calculations` as modules of the same names.
+const FACADE: &str = "coupled_chan_rs";
+
 /// Derives `cc_system::Parameters`.
 ///
 /// For a struct `Name` with named fields, generates a struct `NameInputs` with the same
 /// visibility holding one graph handle per field: an `Input<T>` for a field of type `T`, or
 /// `<T as Parameters>::Inputs` for a field marked `#[parameter(nested)]`. Field types other
 /// than nested ones must satisfy the bounds of `GraphBuilder::input`.
+///
+/// The deriving crate has to depend on `cc_system` or on `coupled_chan_rs`, which re-exports it.
 #[proc_macro_derive(Parameters, attributes(parameter))]
 pub fn derive_parameters(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -105,6 +110,9 @@ fn expand_parameters(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStrea
 /// - `#[record(quantity = Energy)]`: the column is marked as values of this quantity (an expression
 ///   of a `PhysQuantity`) by `with_quantity`;
 /// - `#[record(flatten)]`: the field is a `Record` and its columns are added in place of one.
+///
+/// The deriving crate has to depend on `cc_calculations` or on `coupled_chan_rs`, which re-exports
+/// it.
 #[proc_macro_derive(Record, attributes(record))]
 pub fn derive_record(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -237,23 +245,34 @@ fn is_nested(field: &syn::Field) -> syn::Result<bool> {
     Ok(nested)
 }
 
-/// Returns the path of the crate `name` at the derive site, or an error spanning `input` if the
-/// deriving crate does not depend on it.
+/// Returns the path of the crate `name` at the derive site: of the direct dependency if there is
+/// one, otherwise of its re-export by the dependency [`FACADE`]. Renamed dependencies are followed.
+///
+/// If the deriving crate depends on neither, returns an error spanning the name of `input`.
 fn crate_path(name: &str, input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
-    let path = |name: &str| {
-        let ident = syn::Ident::new(name, proc_macro2::Span::call_site());
-        quote!(::#ident)
+    let ident = |name: &str| syn::Ident::new(name, proc_macro2::Span::call_site());
+    let dependency = |name: &str| {
+        crate_name(name).map(|found| {
+            let ident = match &found {
+                // `Itself` is reported both inside the crate and in its doctests, which are
+                // separate crates, so `crate` would be wrong in the latter. The crate declares
+                // `extern crate self as <name>`, which makes `::<name>` valid in both.
+                FoundCrate::Itself => ident(name),
+                FoundCrate::Name(name) => ident(name),
+            };
+            quote!(::#ident)
+        })
     };
 
-    match crate_name(name) {
-        // `Itself` is reported both inside the crate and in its doctests, which are separate
-        // crates, so `crate` would be wrong in the latter. The crate declares
-        // `extern crate self as <name>`, which makes `::<name>` valid in both.
-        Ok(FoundCrate::Itself) => Ok(path(name)),
-        Ok(FoundCrate::Name(name)) => Ok(path(&name)),
-        Err(error) => Err(syn::Error::new_spanned(
-            &input.ident,
-            format!("could not find the `{name}` crate: {error}"),
-        )),
-    }
+    dependency(name)
+        .or_else(|_| {
+            let module = ident(name);
+            dependency(FACADE).map(|facade| quote!(#facade::#module))
+        })
+        .map_err(|error| {
+            syn::Error::new_spanned(
+                &input.ident,
+                format!("this derive needs `{FACADE}` or `{name}` as a dependency: {error}"),
+            )
+        })
 }
