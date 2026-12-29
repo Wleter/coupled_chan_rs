@@ -9,6 +9,8 @@ use crate::interactions::{
     SpinConfiguration,
 };
 
+/// The potential curves of the total electronic spins, under the keys `singlet`, `doublet`,
+/// `triplet`, up to `decet`.
 #[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct PecPolarizations(pub HashMap<SpinConfiguration, Interactions>);
@@ -25,6 +27,8 @@ impl PecPolarizations {
     }
 }
 
+/// The scalings of the potential curves of the total electronic spins, under the keys `singlet`,
+/// `doublet`, `triplet`, up to `decet`; curves without one are not scaled.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct PecPolarizationScalings(pub HashMap<SpinConfiguration, PecScaling>);
@@ -48,6 +52,7 @@ impl PecPolarizationScalings {
     }
 }
 
+/// A factor that scales a part of a potential, 1 by default.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct ScalingValue(pub f64);
@@ -64,6 +69,7 @@ impl Default for ScalingValue {
     }
 }
 
+/// The part of a potential curve that is scaled, see [`PecScaling`].
 #[derive(Clone, Copy, Default, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
@@ -74,12 +80,18 @@ pub enum PecScalingType {
     LongRange,
 }
 
+/// The scaling factors of a potential curve. Analytic and spline curves have only the full scaling.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 #[serde(default)]
 pub struct PecScaling {
+    /// factor of the short-range part, which keeps the long-range one: the well depth of a
+    /// Lennard-Jones or Morse/long-range potential, the near curve of a transition
     pub short_range: ScalingValue,
+    /// factor of the long-range part: `C_6` of a Lennard-Jones potential, the tail of a
+    /// Morse/long-range one, the far curve of a transition
     pub long_range: ScalingValue,
+    /// factor of the whole curve
     pub full: ScalingValue,
 }
 

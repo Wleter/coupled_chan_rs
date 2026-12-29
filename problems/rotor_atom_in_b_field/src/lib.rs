@@ -55,13 +55,23 @@ pub struct RotorAtomInBFieldBasis {
 #[schemars(deny_unknown_fields)]
 #[serde(default)]
 pub struct RotorSpinParams {
+    /// isotropic hyperfine constant of the first nucleus, the factor of `s · i_a`
     pub a_hifi_a: Scalar<Energy>,
+    /// isotropic hyperfine constant of the second nucleus, the factor of `s · i_b`
     pub a_hifi_b: Scalar<Energy>,
+    /// anisotropic hyperfine constant of the first nucleus, the factor of
+    /// `(√6/3) [s ⊗ i_a]^(2) · C^(2)` with the direction of the rotor axis in `C^(2)`
     pub c_hifi_a: Scalar<Energy>,
+    /// anisotropic hyperfine constant of the second nucleus, the factor of
+    /// `(√6/3) [s ⊗ i_b]^(2) · C^(2)` with the direction of the rotor axis in `C^(2)`
     pub c_hifi_b: Scalar<Energy>,
 
+    /// g-factor of the electronic spin, that of the free electron by default; the energy in a field
+    /// `B` is `-g_e B m_s`
     pub g_e: Scalar<MagneticDipole>,
+    /// g-factor of the first nucleus; the energy in a field `B` is `-g_n_a B m_i_a`
     pub g_n_a: Scalar<MagneticDipole>,
+    /// g-factor of the second nucleus; the energy in a field `B` is `-g_n_b B m_i_b`
     pub g_n_b: Scalar<MagneticDipole>,
 }
 
@@ -83,16 +93,21 @@ impl Default for RotorSpinParams {
 #[derive(Debug, Clone, PartialEq, Parameters, Serialize, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct RotorParams {
+    /// rotational constant, the factor of `n²`
     pub rot_const: Scalar<Energy>,
+    /// centrifugal distortion constant, the factor of `-n⁴`
     #[serde(default)]
     pub rot_distortion: Scalar<Energy>,
 
+    /// electron spin–rotation constant, the factor of `s · n`
     #[serde(default)]
     pub spin_e_rot: Scalar<Energy>,
 
+    /// spin–rotation constant of the first nucleus, the factor of `i_a · n`
     #[serde(default)]
     pub spin_n_a_rot: Scalar<Energy>,
 
+    /// spin–rotation constant of the second nucleus, the factor of `i_b · n`
     #[serde(default)]
     pub spin_n_b_rot: Scalar<Energy>,
 }
@@ -101,25 +116,31 @@ pub struct RotorParams {
 #[derive(Debug, Clone, Deserialize, Parameters, Scan, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct RotorAtomInBFieldParams {
+    /// magnetic field, set by `magnetic_field` in grids and searches
     #[parameter(scan(levels, bound_search), name = "magnetic_field")]
     #[serde(default)]
     pub b_field: Scalar<MagneticField>,
+    /// reduced mass of the rotor and the atom
     #[parameter(scan(bound_search))]
     pub red_mass: Scalar<Mass>,
 
+    /// hyperfine and Zeeman parameters of the rotor
     #[parameter(nested)]
     #[serde(default)]
     pub rotor_spins: RotorSpinParams,
 
+    /// internal structure of the atom
     #[parameter(nested)]
     #[serde(default)]
     pub atom: AtomParams,
 
+    /// rotational and spin–rotation constants of the rotor
     #[parameter(nested)]
     pub rotor: RotorParams,
 
     /// potential surfaces of the total electronic spins
     pub pes: PesPolarizations,
+    /// scalings of the potential surfaces
     #[serde(default)]
     pub scalings: PesPolarizationScalings,
 

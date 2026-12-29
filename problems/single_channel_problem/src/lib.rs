@@ -40,6 +40,7 @@ use serde::Deserialize;
 #[derive(Clone, Debug, Deserialize, Parameters, Scan, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct SingleChanBasis {
+    /// orbital angular momentum
     #[parameter(scan)]
     pub l: u32,
 }
@@ -51,8 +52,10 @@ pub struct SingleChanParams {
     /// reduced mass
     #[parameter(scan(bound_search))]
     pub mass: Scalar<Mass>,
+    /// potential curve
     pub pec: Interactions,
 
+    /// scaling of the potential curve
     #[serde(default)]
     pub pec_scaling: PecScaling,
 }

@@ -65,7 +65,9 @@ use crate::rotor::{
 #[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct RotorRotorRecipe {
+    /// spins of the first rotor
     pub rotor_a: RotorRecipe,
+    /// spins of the second rotor
     pub rotor_b: RotorRecipe,
 
     /// largest rotational quantum number of each rotor

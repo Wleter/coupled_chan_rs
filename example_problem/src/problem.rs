@@ -96,6 +96,7 @@ pub struct AtomRecipe {
 #[derive(Clone, Debug, Deserialize, Parameters, Scan, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct FineStructureBasis {
+    /// angular momenta of the atom
     pub atom: AtomRecipe,
     /// partial wave `l` of the relative motion
     #[parameter(scan)]
@@ -110,8 +111,10 @@ pub struct FineStructureBasis {
 #[derive(Clone, Debug, Deserialize, Parameters, Scan, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct FineStructureParams {
+    /// reduced mass of the atoms
     #[parameter(scan(bound_search))]
     pub red_mass: Scalar<Mass>,
+    /// magnetic field
     #[parameter(scan(levels, bound_search))]
     pub magnetic_field: Scalar<MagneticField>,
     /// spin–orbit constant, the factor of `L · S`

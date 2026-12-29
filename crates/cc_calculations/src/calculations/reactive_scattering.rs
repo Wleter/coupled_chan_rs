@@ -54,7 +54,8 @@ pub struct ReactiveScatteringCalcInput {
     /// The collision energy above the threshold of the entrance channel.
     pub energy: Scalar<Energy>,
 
-    /// The distance of the absorbing boundary condition; no outward flux in open channels is present at this position.
+    /// The distance of the absorbing boundary condition; no outward flux in open channels is
+    /// present at this position.
     pub r_min: Scalar<Length>,
     /// The distance where the solution is matched to that of free particles, where the potential is
     /// negligible.

@@ -19,16 +19,25 @@ use crate::interactions::{
     SwitchingRegion,
 };
 
+/// A potential surface of a rotor and an atom, as a sum of curves times Legendre polynomials
+/// `P_λ(cos θ)`.
 #[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
 pub enum PesInteractions {
+    /// the curves by `λ`, e.g. `{ "0": .., "2": .. }`
     LegendreComponents(HashMap<u32, Interactions>),
+    /// one surface at short range and another at long range, with a smooth transition between them
     Transition {
+        /// surface at distances below `r_start_switch`
         near: Box<PesInteractions>,
+        /// surface at distances above `r_end_switch`
         far: Box<PesInteractions>,
+        /// distance where the transition starts
         r_start_switch: Scalar<Length>,
+        /// distance where the transition ends
         r_end_switch: Scalar<Length>,
+        /// function that gives the weight of `far` in the transition
         switching: SwitchingRegion,
     },
 }
@@ -76,24 +85,34 @@ impl PesInteractions {
     }
 }
 
+/// The Legendre components of a surface that are scaled.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub enum LegendreComponents {
+    /// all components
     #[default]
     All,
+    /// the component `λ = 0`
     Isotropic,
+    /// the components `λ > 0`
     Anisotropic,
+    /// the component of the given `λ`
     LegendreComponent(u32),
 }
 
+/// A scaling of a part of a potential surface.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 #[serde(default)]
 pub struct PesScaling {
+    /// scaling factors of the curves
     pub scaling: PecScaling,
+    /// components that are scaled, by default all
     pub legendre_components: LegendreComponents,
 }
 
+/// Scalings of a potential surface; the factors of a component that several of them scale are
+/// multiplied.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct PesScalings(pub Vec<PesScaling>);
@@ -116,6 +135,8 @@ impl PesScalings {
     }
 }
 
+/// The potential surfaces of the total electronic spins, under the keys `singlet`, `doublet`,
+/// `triplet`, up to `decet`.
 #[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct PesPolarizations(pub HashMap<SpinConfiguration, PesInteractions>);
@@ -148,6 +169,8 @@ impl PesPolarizations {
     }
 }
 
+/// The scalings of the potential surfaces of the total electronic spins, under the keys `singlet`,
+/// `doublet`, `triplet`, up to `decet`; surfaces without one are not scaled.
 #[derive(Clone, Debug, PartialEq, Deserialize, Default, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct PesPolarizationScalings(pub HashMap<SpinConfiguration, PesScalings>);

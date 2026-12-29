@@ -68,8 +68,11 @@ use crate::tram::{
 #[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct RotorAtomRecipe {
+    /// spins of the rotor
     pub rotor: RotorRecipe,
+    /// spins of the atom
     pub atom: AtomRecipe,
+    /// rotation of the rotor and of the atom around it
     pub tram: TRAMRecipe,
 }
 

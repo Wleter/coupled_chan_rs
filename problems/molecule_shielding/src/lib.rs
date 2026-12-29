@@ -90,9 +90,11 @@ pub struct MoleculeShieldingBasis {
 #[derive(Debug, Clone, Deserialize, Parameters, Scan, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct MoleculeShieldingParams {
+    /// static electric field
     #[parameter(scan(levels, bound_search))]
     #[serde(default)]
     pub electric_field: Scalar<ElectricField>,
+    /// reduced mass of the molecules
     #[parameter(scan(bound_search))]
     pub red_mass: Scalar<Mass>,
 

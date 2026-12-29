@@ -16,6 +16,7 @@ pub mod rotor_rotor;
 pub mod selection;
 pub mod tram;
 
+/// The parity of states.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(deny_unknown_fields)]
@@ -49,10 +50,12 @@ impl ExchangeSymmetry {
     }
 }
 
+/// A non-negative integer or half-integer, e.g. `1.5`.
 #[derive(schemars::JsonSchema)]
 #[allow(unused)]
 pub struct HalfU32Scheme(#[schemars(extend("multipleOf" = 0.5), range(min = 0))] f64);
 
+/// An integer or half-integer, e.g. `-1.5`.
 #[derive(schemars::JsonSchema)]
 #[allow(unused)]
 pub struct HalfI32Scheme(#[schemars(extend("multipleOf" = 0.5))] f64);

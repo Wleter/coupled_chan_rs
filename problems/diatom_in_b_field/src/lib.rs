@@ -62,21 +62,26 @@ pub struct DiatomInBFieldBasis {
 #[derive(Clone, Debug, Deserialize, Parameters, Scan, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct DiatomInBFieldParams {
+    /// magnetic field, set by `magnetic_field` in grids and searches
     #[parameter(scan(levels, bound_search), name = "magnetic_field")]
     #[serde(default)]
     pub b_field: Scalar<MagneticField>,
+    /// internal structure of the first atom
     #[parameter(nested)]
     #[serde(default)]
     pub atom_a: AtomParams,
+    /// internal structure of the second atom
     #[parameter(nested)]
     #[serde(default)]
     pub atom_b: AtomParams,
 
+    /// reduced mass of the atoms
     #[parameter(scan(bound_search))]
     pub red_mass: Scalar<Mass>,
 
     /// potential curves of the total electronic spins
     pub pecs: PecPolarizations,
+    /// scalings of the potential curves
     #[serde(default)]
     pub scalings: PecPolarizationScalings,
 

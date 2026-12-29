@@ -18,15 +18,15 @@ pub type AngularCoupled = SpinPair<u32, u32>;
 #[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct TRAMRecipe {
-    /// maximal value of molecule rotation
+    /// largest rotational quantum number `n` of the rotor
     pub n_max: u32,
-    /// maximal value of angular momentum,
-    /// if None all allowed (by n_tot) values of l are included
+    /// largest orbital angular momentum `l`, all that can give `n_tot` if absent
     #[serde(default)]
     pub l_max: Option<u32>,
-    /// maximal value of total rotational angular momentum
+    /// total rotational angular momenta `N` of the states
     pub n_tot: TotalRotationRecipe,
 
+    /// parity `(-1)^(n + l)` of the states, by default even
     #[serde(default)]
     pub parity: Parity,
 }

@@ -2,15 +2,15 @@
   "$defs": {
     "Analytic": {
       "additionalProperties": false,
-      "description": "Analytic interaction component containing\nthe product of power law interactions and exponential interactions",
+      "description": "The product of two sums, of power laws and of exponentials; only one of the sums if the other\nhas no terms.",
       "properties": {
         "exp_law": {
-          "description": "exponential interactions components",
+          "description": "terms of the sum of exponentials",
           "items": { "$ref": "#/$defs/Exp" },
           "type": "array"
         },
         "power_law": {
-          "description": "power law interactions components",
+          "description": "terms of the sum of power laws",
           "items": { "$ref": "#/$defs/C_N" },
           "type": "array"
         }
@@ -131,9 +131,21 @@
       "additionalProperties": false,
       "description": "Power law interaction of the form V(r) = d * (r_e / r)^n",
       "properties": {
-        "d": { "$ref": "#/$defs/Scalar%3CEnergy%3E" },
-        "n": { "format": "int8", "maximum": 127, "minimum": -128, "type": "integer" },
-        "r_e": { "$ref": "#/$defs/Scalar%3CLength%3E" }
+        "d": {
+          "$ref": "#/$defs/Scalar%3CEnergy%3E",
+          "description": "value of the interaction at `r_e`, negative for an attractive one"
+        },
+        "n": {
+          "description": "power `n`, e.g. 6 for the dispersion",
+          "format": "int8",
+          "maximum": 127,
+          "minimum": -128,
+          "type": "integer"
+        },
+        "r_e": {
+          "$ref": "#/$defs/Scalar%3CLength%3E",
+          "description": "distance where the interaction has the value `d`; with 1 bohr and `d` in hartree, `d` is the\ncoefficient `C_n` in atomic units"
+        }
       },
       "required": ["d", "n", "r_e"],
       "type": "object"
@@ -398,7 +410,7 @@
         },
         "r_min": {
           "$ref": "#/$defs/Scalar%3CLength%3E",
-          "description": "The distance of the absorbing boundary; the flux that reaches it in the channels open there\nis lost."
+          "description": "The distance of the absorbing boundary condition; no outward flux in open channels is\npresent at this position."
         },
         "save_filepath": {
           "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
@@ -571,9 +583,15 @@
       "additionalProperties": false,
       "description": "Exponential interaction of the form V(r) = d * e^(-exponent * (r - r_offset))",
       "properties": {
-        "d": { "$ref": "#/$defs/Scalar%3CEnergy%3E" },
-        "exponent": { "$ref": "#/$defs/Scalar%3CLength%5E-1%3E" },
-        "r_offset": { "$ref": "#/$defs/Scalar%3CLength%3E" }
+        "d": { "$ref": "#/$defs/Scalar%3CEnergy%3E", "description": "value of the interaction at `r_offset`" },
+        "exponent": {
+          "$ref": "#/$defs/Scalar%3CLength%5E-1%3E",
+          "description": "inverse of the distance over which the interaction falls by a factor of `e`"
+        },
+        "r_offset": {
+          "$ref": "#/$defs/Scalar%3CLength%3E",
+          "description": "distance where the interaction has the value `d`"
+        }
       },
       "required": ["d", "exponent", "r_offset"],
       "type": "object"
@@ -680,46 +698,72 @@
         }
       ]
     },
-    "HalfI32Scheme": { "format": "double", "multipleOf": 0.5, "type": "number" },
-    "HalfU32Scheme": { "format": "double", "minimum": 0, "multipleOf": 0.5, "type": "number" },
+    "HalfI32Scheme": {
+      "description": "An integer or half-integer, e.g. `-1.5`.",
+      "format": "double",
+      "multipleOf": 0.5,
+      "type": "number"
+    },
+    "HalfU32Scheme": {
+      "description": "A non-negative integer or half-integer, e.g. `1.5`.",
+      "format": "double",
+      "minimum": 0,
+      "multipleOf": 0.5,
+      "type": "number"
+    },
     "Interactions": {
+      "description": "A potential curve.",
       "oneOf": [
-        { "enum": ["null"], "type": "string" },
+        { "const": "null", "description": "no interaction", "type": "string" },
         {
           "additionalProperties": false,
+          "description": "Lennard-Jones potential",
           "properties": { "lenard_jones": { "$ref": "#/$defs/LenardJones" } },
           "required": ["lenard_jones"],
           "type": "object"
         },
         {
           "additionalProperties": false,
+          "description": "sum of power laws, sum of exponentials, or the product of both",
           "properties": { "analytic": { "$ref": "#/$defs/Analytic" } },
           "required": ["analytic"],
           "type": "object"
         },
         {
           "additionalProperties": false,
+          "description": "Morse/long-range potential",
           "properties": { "morse_long_range": { "$ref": "#/$defs/MorseLongRange" } },
           "required": ["morse_long_range"],
           "type": "object"
         },
         {
           "additionalProperties": false,
+          "description": "spline interpolation of data points from a file",
           "properties": { "spline": { "$ref": "#/$defs/Spline" } },
           "required": ["spline"],
           "type": "object"
         },
         {
           "additionalProperties": false,
+          "description": "one curve at short range and another at long range, with a smooth transition between them",
           "properties": {
             "transition": {
               "additionalProperties": false,
               "properties": {
-                "far": { "$ref": "#/$defs/Interactions" },
-                "near": { "$ref": "#/$defs/Interactions" },
-                "r_end_switch": { "$ref": "#/$defs/Scalar%3CLength%3E" },
-                "r_start_switch": { "$ref": "#/$defs/Scalar%3CLength%3E" },
-                "switching": { "$ref": "#/$defs/SwitchingRegion" }
+                "far": { "$ref": "#/$defs/Interactions", "description": "curve at distances above `r_end_switch`" },
+                "near": { "$ref": "#/$defs/Interactions", "description": "curve at distances below `r_start_switch`" },
+                "r_end_switch": {
+                  "$ref": "#/$defs/Scalar%3CLength%3E",
+                  "description": "distance where the transition ends"
+                },
+                "r_start_switch": {
+                  "$ref": "#/$defs/Scalar%3CLength%3E",
+                  "description": "distance where the transition starts"
+                },
+                "switching": {
+                  "$ref": "#/$defs/SwitchingRegion",
+                  "description": "function that gives the weight of `far` in the transition"
+                }
               },
               "required": ["near", "far", "r_start_switch", "r_end_switch", "switching"],
               "type": "object"
@@ -730,6 +774,7 @@
         },
         {
           "additionalProperties": false,
+          "description": "sum of curves",
           "properties": { "composite": { "items": { "$ref": "#/$defs/Interactions" }, "type": "array" } },
           "required": ["composite"],
           "type": "object"
@@ -848,12 +893,16 @@
           "$ref": "#/$defs/Scalar%3CElectricDipole%3E",
           "description": "dipole moment `μ` of the molecule along its axis"
         },
-        "electric_field": { "$ref": "#/$defs/Scalar%3CElectricField%3E", "default": [0.0, ""] },
+        "electric_field": {
+          "$ref": "#/$defs/Scalar%3CElectricField%3E",
+          "default": [0.0, ""],
+          "description": "static electric field"
+        },
         "long_range": {
           "anyOf": [{ "$ref": "#/$defs/Interactions" }, { "type": "null" }],
           "description": "isotropic long-range interaction added to the dipole–dipole one, usually the dispersion\n`−C₆ / r⁶`"
         },
-        "red_mass": { "$ref": "#/$defs/Scalar%3CMass%3E" },
+        "red_mass": { "$ref": "#/$defs/Scalar%3CMass%3E", "description": "reduced mass of the molecules" },
         "rot_const": { "$ref": "#/$defs/Scalar%3CEnergy%3E", "description": "rotational constant `B` of the molecule" }
       },
       "required": ["red_mass", "rot_const", "dipole"],
@@ -861,16 +910,38 @@
     },
     "MorseLongRange": {
       "additionalProperties": false,
-      "description": "Morse long-range potential form with\noptional short-range Douketis damping functions",
+      "description": "Morse/long-range potential `V(r) = d0 (1 - u(r) / u(r_e) e^(-β(r) y(r)))^2 - d0`, with the\nlong-range tail `u(r)`, `y(r) = (r^p - r_e^p) / (r^p + r_e^p)`, and optional Douketis damping of\nthe tail at short range.",
       "properties": {
-        "betas": { "items": { "format": "double", "type": "number" }, "type": "array" },
-        "d0": { "$ref": "#/$defs/Scalar%3CEnergy%3E" },
-        "p": { "format": "int32", "type": ["integer", "null"] },
-        "q": { "format": "int32", "type": ["integer", "null"] },
-        "r_e": { "$ref": "#/$defs/Scalar%3CLength%3E" },
-        "r_ref": { "anyOf": [{ "$ref": "#/$defs/Scalar%3CLength%3E" }, { "type": "null" }] },
-        "rho": { "anyOf": [{ "$ref": "#/$defs/Scalar%3CLength%5E-1%3E" }, { "type": "null" }] },
-        "tail": { "items": { "$ref": "#/$defs/C_N" }, "type": "array" }
+        "betas": {
+          "description": "coefficients of the polynomial in `β(r)`, from the constant one",
+          "items": { "format": "double", "type": "number" },
+          "type": "array"
+        },
+        "d0": { "$ref": "#/$defs/Scalar%3CEnergy%3E", "description": "well depth" },
+        "p": {
+          "description": "power `p` in `y(r)`, and in the approach of `β(r)` to its limit at large distances; has to\nbe given",
+          "format": "int32",
+          "type": ["integer", "null"]
+        },
+        "q": {
+          "description": "power `q` of the variable `(r^q - r_ref^q) / (r^q + r_ref^q)` of the polynomial `betas`; has\nto be given",
+          "format": "int32",
+          "type": ["integer", "null"]
+        },
+        "r_e": { "$ref": "#/$defs/Scalar%3CLength%3E", "description": "distance of the minimum" },
+        "r_ref": {
+          "anyOf": [{ "$ref": "#/$defs/Scalar%3CLength%3E" }, { "type": "null" }],
+          "description": "reference distance of `β(r)`, where it equals the first of `betas`; has to be given"
+        },
+        "rho": {
+          "anyOf": [{ "$ref": "#/$defs/Scalar%3CLength%5E-1%3E" }, { "type": "null" }],
+          "description": "range parameter of the damping of the tail, no damping if absent"
+        },
+        "tail": {
+          "description": "terms of `u(r)`, positive for an attractive tail: the potential approaches `-u(r)` at large\ndistances",
+          "items": { "$ref": "#/$defs/C_N" },
+          "type": "array"
+        }
       },
       "required": ["d0", "r_e", "tail", "betas"],
       "type": "object"
@@ -1062,17 +1133,17 @@
     },
     "Spline": {
       "additionalProperties": false,
-      "description": "Spline interpolated data-points",
+      "description": "Spline interpolation of data points, constant outside their range.",
       "properties": {
         "k": {
           "default": null,
-          "description": "degree of the spline interpolation, default = 3",
+          "description": "degree of the spline, from 1 to 5, default = 3",
           "format": "uint32",
           "minimum": 0,
           "type": ["integer", "null"]
         },
         "path": {
-          "description": "path to the data-points, containing json file\nwith distance_units, value_units,\ndistances, values",
+          "description": "path to a json file with the data points: `distance_units`, `value_units`, `distances`\n(ascending) and `values`. The points are resampled with the spacing of the first two, so it\nshould be the smallest one",
           "type": "string"
         }
       },
@@ -1081,8 +1152,13 @@
     },
     "SwitchingRegion": {
       "description": "Switching function to use between short-range and long-range regions",
-      "enum": ["sin_transition"],
-      "type": "string"
+      "oneOf": [
+        {
+          "const": "sin_transition",
+          "description": "smooth function of the sine of the distance, with continuous first derivatives at both ends",
+          "type": "string"
+        }
+      ]
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",

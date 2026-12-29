@@ -48,8 +48,12 @@ use crate::interactions::pec::{
 #[allow(non_camel_case_types)]
 #[schemars(deny_unknown_fields)]
 pub struct C_N {
+    /// value of the interaction at `r_e`, negative for an attractive one
     pub d: Scalar<Energy>,
+    /// power `n`, e.g. 6 for the dispersion
     pub n: i8,
+    /// distance where the interaction has the value `d`; with 1 bohr and `d` in hartree, `d` is the
+    /// coefficient `C_n` in atomic units
     pub r_e: Scalar<Length>,
 }
 
@@ -68,8 +72,11 @@ impl C_N {
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct Exp {
+    /// value of the interaction at `r_offset`
     d: Scalar<Energy>,
+    /// inverse of the distance over which the interaction falls by a factor of `e`
     exponent: Scalar<Inv<Length>>,
+    /// distance where the interaction has the value `d`
     r_offset: Scalar<Length>,
 }
 
@@ -84,15 +91,15 @@ impl Exp {
     }
 }
 
-/// Analytic interaction component containing
-/// the product of power law interactions and exponential interactions
+/// The product of two sums, of power laws and of exponentials; only one of the sums if the other
+/// has no terms.
 #[derive(Clone, Default, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 #[schemars(deny_unknown_fields)]
 pub struct Analytic {
-    /// power law interactions components
+    /// terms of the sum of power laws
     pub power_law: Vec<C_N>,
-    /// exponential interactions components
+    /// terms of the sum of exponentials
     pub exp_law: Vec<Exp>,
 }
 
@@ -123,20 +130,32 @@ impl LenardJones {
     }
 }
 
-/// Morse long-range potential form with
-/// optional short-range Douketis damping functions
+/// Morse/long-range potential `V(r) = d0 (1 - u(r) / u(r_e) e^(-β(r) y(r)))^2 - d0`, with the
+/// long-range tail `u(r)`, `y(r) = (r^p - r_e^p) / (r^p + r_e^p)`, and optional Douketis damping of
+/// the tail at short range.
 #[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct MorseLongRange {
+    /// well depth
     pub d0: Scalar<Energy>,
+    /// distance of the minimum
     pub r_e: Scalar<Length>,
+    /// terms of `u(r)`, positive for an attractive tail: the potential approaches `-u(r)` at large
+    /// distances
     pub tail: Vec<C_N>,
 
+    /// power `p` in `y(r)`, and in the approach of `β(r)` to its limit at large distances; has to
+    /// be given
     pub p: Option<i32>,
+    /// power `q` of the variable `(r^q - r_ref^q) / (r^q + r_ref^q)` of the polynomial `betas`; has
+    /// to be given
     pub q: Option<i32>,
 
+    /// reference distance of `β(r)`, where it equals the first of `betas`; has to be given
     pub r_ref: Option<Scalar<Length>>,
+    /// range parameter of the damping of the tail, no damping if absent
     pub rho: Option<Scalar<Inv<Length>>>,
+    /// coefficients of the polynomial in `β(r)`, from the constant one
     pub betas: Vec<f64>,
 }
 
@@ -158,15 +177,15 @@ impl MorseLongRange {
     }
 }
 
-/// Spline interpolated data-points
+/// Spline interpolation of data points, constant outside their range.
 #[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct Spline {
-    /// path to the data-points, containing json file
-    /// with distance_units, value_units,
-    /// distances, values
+    /// path to a json file with the data points: `distance_units`, `value_units`, `distances`
+    /// (ascending) and `values`. The points are resampled with the spacing of the first two, so it
+    /// should be the smallest one
     path: PathBuf,
-    /// degree of the spline interpolation, default = 3
+    /// degree of the spline, from 1 to 5, default = 3
     #[serde(default)]
     k: Option<u32>,
 }
@@ -204,25 +223,39 @@ impl Spline {
 #[serde(rename_all = "snake_case")]
 #[schemars(deny_unknown_fields)]
 pub enum SwitchingRegion {
+    /// smooth function of the sine of the distance, with continuous first derivatives at both ends
     SinTransition,
 }
 
+/// A potential curve.
 #[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(deny_unknown_fields)]
 pub enum Interactions {
+    /// no interaction
     Null,
+    /// Lennard-Jones potential
     LenardJones(LenardJones),
+    /// sum of power laws, sum of exponentials, or the product of both
     Analytic(Analytic),
+    /// Morse/long-range potential
     MorseLongRange(MorseLongRange),
+    /// spline interpolation of data points from a file
     Spline(Spline),
+    /// one curve at short range and another at long range, with a smooth transition between them
     Transition {
+        /// curve at distances below `r_start_switch`
         near: Box<Interactions>,
+        /// curve at distances above `r_end_switch`
         far: Box<Interactions>,
+        /// distance where the transition starts
         r_start_switch: Scalar<Length>,
+        /// distance where the transition ends
         r_end_switch: Scalar<Length>,
+        /// function that gives the weight of `far` in the transition
         switching: SwitchingRegion,
     },
+    /// sum of curves
     Composite(Vec<Interactions>),
 }
 

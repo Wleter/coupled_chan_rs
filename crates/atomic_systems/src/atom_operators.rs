@@ -11,17 +11,17 @@ pub fn electron_g_e() -> Scalar<MagneticDipole> {
     Scalar::new(ELECTRON_G_FACTOR, MagneticDipole, "mu_bohr")
 }
 
+/// The parameters of the internal structure of an atom.
 #[derive(Debug, Clone, PartialEq, cc_system::Parameters, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 #[schemars(deny_unknown_fields)]
-/// Atom's internal structure parameters data struct
 pub struct AtomParams {
-    /// hyperfine structure of an atom
+    /// hyperfine constant, the factor of `s · i`
     pub a_hifi: Scalar<Energy>,
-    /// electron g-factor of an atom in magnetic dipole units,
-    /// defaults to free electron g-factor
+    /// g-factor of the electronic spin, that of the free electron by default; the energy in a field
+    /// `B` is `-g_e B m_s`
     pub g_e: Scalar<MagneticDipole>,
-    /// nuclear g-factor of an atom in magnetic dipole units,
+    /// g-factor of the nuclear spin; the energy in a field `B` is `-g_n B m_i`
     pub g_n: Scalar<MagneticDipole>,
 }
 
