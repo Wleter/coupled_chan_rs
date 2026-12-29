@@ -1,4 +1,4 @@
-<!-- synced: ae3cdf2 -->
+<!-- synced: edc5c4a -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -232,6 +232,8 @@ Calculations on any one-channel `System<I>`.
 
 ## Conventions and invariants
 
+- Doc comments of the input types and their fields are the descriptions in the JSON schemas, shown by editors of input files: write them for the
+  user of an input file, then regenerate `example_inputs/schemes` (`scheme` command).
 - Modifiers see only `SystemInputs` (inputs, no derived values), so all modifiers of a point are
   applied before anything is recomputed and their order is irrelevant. Each grid point starts
   from the built system (outputs computed once, `System::compute_outputs`) and the input's calc

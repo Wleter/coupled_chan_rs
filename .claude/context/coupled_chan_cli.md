@@ -1,4 +1,4 @@
-<!-- synced: 03aae29 -->
+<!-- synced: edc5c4a -->
 # coupled_chan_cli
 
 Command-line front end (`clap`): reads a problem input file (JSON/JSONC/JSON5/TOML, with optional
@@ -39,7 +39,7 @@ problems uses.
 - `Schemas` (private) — follows `$ref`, `oneOf`/`anyOf`; relies on the `if`/`then` layout of `cc_calculations::problem::problem_schema`.
 
 ### `src/scheme.rs`
-- `SchemeArgs { problem_name, save_path }` — `generate_scheme` writes the pretty JSON schema. It describes a whole input: fields that are only in `defaults` are reported as missing by editors, wanted by the author (2026-12-29) over a schema without required fields.
+- `SchemeArgs { problem_name, save_path }` — `generate_scheme` writes the JSON schema with `format_json` (private; objects and arrays that fit in 125 characters on one line). It describes a whole input: fields that are only in `defaults` are reported as missing by editors, wanted by the author (2026-12-29) over a schema without required fields.
 
 ### `tests/li2.rs`, `tests/li2_inputs/`
 - Needs the feature `diatom_in_b_field` (`required-features`); the shielding schema is checked only with `molecule_shielding`.
