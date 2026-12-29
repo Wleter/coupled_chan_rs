@@ -41,8 +41,8 @@ The three multi-channel problems have 343–430 lines without tests, 104–129 o
   would break its checks silently. Either such parameters are left out or `validate` runs at every point (open).
 - The derives find `cc_system` and `cc_calculations` as direct dependencies or in the facade `coupled_chan_rs`
   (`cc_derive::crate_path`), so the facade has to keep the names of the crates for its modules.
-- An external project does not inherit `opt-level = 3` of the dev profile and `target-cpu=native`; the template has to
-  set them (unoptimised multi-channel propagation is 30–70× slower).
+- An external project does not inherit `opt-level = 3` of the dev profile and `target-cpu=native`; the README of
+  `example_problem` says how to set them (unoptimised multi-channel propagation is 30–70× slower).
 
 ## Named channels (steps by the author, 2026-12-28)
 
@@ -135,14 +135,18 @@ Findings that stay valid:
      `cc_calculations`; `available_problems()` stays. The CLI commands do not change (PRB-3, P1) — done.
    - 4b. Facade crate `coupled_chan_rs` (S): re-exports the library crates, small `prelude`; the derives look for the direct
      dependency first, then for the facade (P2) — done.
-   - 4c. Example project (S–M): standalone crate, not a workspace member, with its own basis, `main.rs`, input and build
-     settings, built and run by a test (P6).
+   - 4c. Example project (S–M): workspace member that depends on the library only through the facade, with its own basis, `main.rs`,
+     inputs and tests (P6) — done: `example_problem/`, atom with fine structure + structureless atom. First a project outside the
+     workspace built by nested cargo in a test: dropped (first build 5 min, 2.2 GB, a second `Cargo.lock`).
    - 4d. Extending calculations (S): `SingleCalc` documented as the extension point and shown in the example, `Calc` sealed
      (CALC-24, C1, C3).
    - 4e. Modifiers from the derive (M, P4): less verbose, but explicit for every parameter. The author's reason for the present
      explicit lists: some parameters are not suitable for bound-state searches, and some are useless for levels scans
      (e.g. scalings of the potentials). So the attribute has to say which scans a parameter is for. Needs the moves
      under "Constraints"; the syntax is to be agreed first.
+   - 4f. Each problem as a crate of its own (M, idea of the author, 2026-12-29): workspace members that depend only on `coupled_chan_rs`,
+     `cc_problems` keeps only `available_problems()`. Tries the prelude on real problems, covers the fallback of the derives in
+     the workspace, and a single problem can be copied or depended on. Proposed before 4d, to be confirmed.
 5. Named channels (D6), the steps above, one reviewed subtask at a time:
    - 5a. step 1 — done (`AtomEigenstates`: `products`, `names`, `energies`, `vectors`). Names, levels and order equal to `384bac4`,
      vectors within 2e-15 up to a sign. The sign rule is the former one, largest coefficient in `|(s i) f m_f⟩` positive; nothing

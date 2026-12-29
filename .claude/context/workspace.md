@@ -1,4 +1,4 @@
-<!-- synced: 5a1c45d -->
+<!-- synced: 7b3e956 -->
 # Workspace overview
 
 Rust workspace for solving the coupled-channel Schrödinger equation for atomic and molecular
@@ -50,6 +50,8 @@ cross sections (weights and `g` from the channel names, `m_degeneracy` and `g` o
 `../.venv/bin/python -m pytest`); not part of the
 Cargo workspace.
 
+`example_problem/` (workspace member) defines its own problem through the facade, for users to copy, see `coupled_chan_rs.md`.
+
 `example_inputs/` (tracked inputs `2li6` with shared propagation files, `2CaF` shielding with a shared adiabats file, problem schemas) and `example_analysis/` (jupytext scripts reading `outputs/<script>/`, untracked data;
 README on how to calculate them) are the examples; `inputs/`, `analysis/`, `data/` are the author's untracked files.
 
@@ -74,7 +76,7 @@ Bottom-up; internal dependencies only (dev-deps in parentheses).
 8. **Applications**: `cc_problems` ← everything above; `coupled_chan_cli` ← `cc_calculations`,
    `hilbert_space`, `cc_problems` (only its `main.rs` and tests; dev: `cc_dataset`, `cc_math_utils`).
 9. **Facade**: `coupled_chan_rs` ← `atomic_systems`, `cc_calculations`, `cc_system`, `coupled_chan`, `hilbert_space`,
-   `spin_algebra`, `unit_systems`; used by crates outside the workspace only.
+   `spin_algebra`, `unit_systems`; used by `example_problem` and crates outside the workspace.
 
 ## Cross-cutting conventions
 

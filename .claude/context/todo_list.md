@@ -52,6 +52,7 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - ATOM-4 **atomic_systems** — `Spline` scaling assert messages swapped
 - CALC-8 **cc_calculations** — resonances dependant only for `System` changes (by design), `energy` registered needlessly
 - CLI-1 **coupled_chan_cli** — panicking `parse_input`, unused items
+- CLI-2 **coupled_chan_cli** — `defaults` inside a defaults file ignored without a message
 - CALC-18 **cc_calculations** — `RegularSolutionInit` allocates an `N×N` matrix per step
 - CALC-19 **cc_calculations** — `regular_solutions` duplicates `TwoSegmentPropagator::propagate_to`
 - CALC-20 **cc_calculations** — reactive scattering small style issues (wrapper, fmt, dead code)
