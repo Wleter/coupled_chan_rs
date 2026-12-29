@@ -1,4 +1,4 @@
-<!-- synced: 568bda8 -->
+<!-- synced: 49bd8f7 -->
 # Workspace overview
 
 Rust workspace for solving the coupled-channel Schrödinger equation for atomic and molecular
@@ -38,8 +38,8 @@ where a helper lives and what its visibility is.
 | coupled_chan | crates/coupled_chan | Multi-channel couplings (composite, diagonal, masked, pair), S-matrix, basis transforms; re-exports `cc_propagator` and `single_chan` interactions. |
 | cc_system | crates/cc_system | `System` on an `incremental_graph` graph: parameters as inputs (`Parameters` derive), asymptotic terms (angular blocks) and radial terms (masked curves) as derived nodes, built with `HamiltonianBuilder` from operators, or `SystemBuilder` from matrices. |
 | atomic_systems | crates/atomic_systems | Atom, diatom, rotor–atom and TRAM structures on `FactorSpace`, their coefficient-free operators, orbital recipes, PEC/PES interactions. |
-| cc_calculations | crates/cc_calculations | `Problem`/`DynProblem` traits with schema-validated input, and calculations: scattering, bound states, levels, adiabats, resonances, parameter dependence grids, Hamiltonian terms, potential scalings. |
-| cc_problems | crates/cc_problems | Concrete problems (diatom in B field, rotor–atom in B field, molecule shielding, single channel) and the `AvailableProblems` registry; re-exports the core crates. |
+| cc_calculations | crates/cc_calculations | `Problem`/`DynProblem` traits with schema-validated input, the `AvailableProblems` registry, and calculations: scattering, bound states, levels, adiabats, resonances, parameter dependence grids, Hamiltonian terms, potential scalings. |
+| cc_problems | crates/cc_problems | Concrete problems (diatom in B field, rotor–atom in B field, molecule shielding, single channel) and `available_problems()`, which registers them; re-exports the core crates. |
 | coupled_chan_cli | crates/coupled_chan_cli | clap CLI: run problems from input files (JSON/JSON5/TOML), list problems, print input JSON schema. |
 | benches | benches | `diol` benchmarks of operator creation (`hilbert_space`, `spin_algebra`) and the propagators (`cc_propagator`). |
 
@@ -70,8 +70,8 @@ Bottom-up; internal dependencies only (dev-deps in parentheses).
    `unit_systems` (dev: `cc_math_utils`).
 7. `cc_calculations` ← `atomic_systems`, `cc_system`, `coupled_chan`, `hilbert_space`,
    `unit_systems`, `cc_math_utils` (tests only), `cc_dataset`, `cc_derive`.
-8. **Applications**: `cc_problems` ← everything above; `coupled_chan_cli` ← `cc_problems`,
-   `cc_calculations`.
+8. **Applications**: `cc_problems` ← everything above; `coupled_chan_cli` ← `cc_calculations`,
+   `hilbert_space`, `cc_problems` (only its `main.rs` and tests; dev: `cc_dataset`, `cc_math_utils`).
 
 ## Cross-cutting conventions
 

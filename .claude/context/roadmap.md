@@ -48,7 +48,7 @@ whole; read a plan file only when working on it.
 - RM-13 **coupled_chan_py, cc_calculations, cc_derive** — saving and reading results with less code: one `read` with
   units and plots, columns that describe themselves, `derive(Record)` — done (branch `simplifying`) — plans/results_api.md
 - RM-14 **cc_system, cc_problems, cc_calculations, atomic_systems, cc_derive** — defining a problem in steps that are easy to follow:
-  `HamiltonianBuilder`, named channels as steps or by energy (done), use from outside (on hold) — nothing in progress (branch `simplifying`) — plans/problem_api.md
+  `HamiltonianBuilder`, named channels as steps or by energy (done), use from outside — in progress (branch `experimental`) — plans/problem_api.md
 
 Obstacles to creating problems and calculations and to reading results, not yet plans:
 `plans/usability.md`.

@@ -1,15 +1,15 @@
-<!-- synced: 568bda8 -->
+<!-- synced: 49bd8f7 -->
 # coupled_chan_cli
 
 Command-line front end (`clap`): reads a problem input file (JSON/JSONC/JSON5/TOML, with optional
 `defaults` files merged underneath), converts it to `ProblemInput` and runs it through
 `cc_problems::available_problems()`. Also lists problems and writes a problem's JSON schema.
 
-**Depends on (internal):** `cc_problems`, `cc_calculations` (`ProblemInput`) · **Used by:** —
-(binary).
+**Depends on (internal):** `cc_calculations` (`ProblemInput`, `AvailableProblems`), `hilbert_space` (its `faer`),
+`cc_problems` (only `main.rs` and tests); dev: `cc_dataset`, `cc_math_utils` · **Used by:** — (binary).
 
 External: `clap`, `serde`, `serde_json`, `json_comments`, `json5`, `toml`, `anyhow`; `faer` through
-`cc_problems::hilbert_space`.
+`hilbert_space`.
 
 ## Files
 

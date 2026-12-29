@@ -1,4 +1,4 @@
-<!-- synced: 663419e -->
+<!-- synced: 49bd8f7 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -27,7 +27,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   `potential_scalings`, `toy` (`cfg(test)`). Root re-exports: the calcs and registries of
   `calculations::*`, `collision_w_matrix`, `Record`, `DependenceCalc`, `SingleCalc`, `GridValue`,
   `ModifierRecipe`, `ModifierRegistry`, `Modify`, `pec_scaling_recipe`, `pes_scaling_recipe`,
-  `Calc`, `Calculations`, `DynCalc`, `DynProblem`, `Inputs`, `Problem`, `ProblemInput`,
+  `AvailableProblems`, `Calc`, `Calculations`, `DynCalc`, `DynProblem`, `Inputs`, `Problem`, `ProblemInput`,
   `ProblemInputs`.
 
 ### `src/calculations/standard.rs`
@@ -47,6 +47,8 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   (`BTreeMap` name → `Box<dyn DynCalc>`, default `standard_calculations`), provided `system(basis, params)`.
 - `DynProblem` (trait) — `name`, `schema()`, `run(ProblemInput)`; blanket impl for every
   `P: Problem`.
+- `AvailableProblems` (`Default`: empty) — name → `Box<dyn DynProblem>`; `insert(impl DynProblem)`, `run`,
+  `problems`, `scheme_for`.
 - `Calc<P>` (trait: `Input`, `subschema`, `schema`, `validate_input`, `run(TypedProblemInput)`),
   `DynCalc<P>` (blanket, JSON calc parameters).
 - Private helpers: `problem_schema`, `parse_input` (validate with `jsonschema` + deserialize

@@ -113,7 +113,7 @@ Findings that stay valid:
 
 ## Subtasks
 
-5 is done and 6 dropped. 3 and 4 are on hold, nothing is in progress.
+5 is done and 6 dropped. 4 is in progress and includes 3.
 
 1. Less ceremony (S) — done: `Problem::calculations()` is associated, `ScanProblem` merged into `Problem`
    with defaults of the modifiers (parameters → bound-state searches → levels → none) and `standard_calculations`, problems are
@@ -128,11 +128,21 @@ Findings that stay valid:
      `common`, `spin_spin_term` takes the `HamiltonianBuilder`, `au` moved to `cc_system` (PRB-5, part of PRB-3) — done
      (all three problems bitwise equal to `fc5340c`, with channel states and names). Lines without tests
      since `7c334f7`: diatom 343 → 292, shielding 430 → 380, rotor + atom 421 → 335, `common` 256 → 166.
-3. Modifiers from the derive (M) — on hold. It saves lines by hiding a step, against the goal above; proposed to drop, not
-   confirmed. The moves above, then `#[parameter(scan)]` with an optional name and a flag for
-   bound-state searches (D4).
-4. Use from outside (M) — on hold. Facade crate with a prelude, `AvailableProblems` out of `cc_problems`, a small tested
-   example crate with its own basis.
+3. Modifiers from the derive (M) — resumed as 4e (2026-12-29).
+4. Use from outside — in progress (branch `experimental`), one reviewed subtask at a time (split agreed 2026-12-29). Tried with a
+   crate outside the workspace: it builds and runs, but `derive(Parameters)` fails without `cc_system` as a direct dependency.
+   - 4a. Helpers out of `cc_problems` (S): `spin_spin_term`, `atom_eigenstates_node` to `atomic_systems`, `AvailableProblems` to
+     `cc_calculations`; `available_problems()` stays. The CLI commands do not change (PRB-3, P1) — done.
+   - 4b. Facade crate `coupled_chan_rs` (S): re-exports the library crates, small `prelude`; the derives look for the direct
+     dependency first, then for the facade (P2).
+   - 4c. Example project (S–M): standalone crate, not a workspace member, with its own basis, `main.rs`, input and build
+     settings, built and run by a test (P6).
+   - 4d. Extending calculations (S): `SingleCalc` documented as the extension point and shown in the example, `Calc` sealed
+     (CALC-24, C1, C3).
+   - 4e. Modifiers from the derive (M, P4): less verbose, but explicit for every parameter. The author's reason for the present
+     explicit lists: some parameters are not suitable for bound-state searches, and some are useless for levels scans
+     (e.g. scalings of the potentials). So the attribute has to say which scans a parameter is for. Needs the moves
+     under "Constraints"; the syntax is to be agreed first.
 5. Named channels (D6), the steps above, one reviewed subtask at a time:
    - 5a. step 1 — done (`AtomEigenstates`: `products`, `names`, `energies`, `vectors`). Names, levels and order equal to `384bac4`,
      vectors within 2e-15 up to a sign. The sign rule is the former one, largest coefficient in `|(s i) f m_f⟩` positive; nothing

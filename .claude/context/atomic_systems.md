@@ -1,4 +1,4 @@
-<!-- synced: 06d49f7 -->
+<!-- synced: 49bd8f7 -->
 # atomic_systems
 
 Physics building blocks for concrete systems: serde/schema *recipes* that push atom, diatom and
@@ -8,7 +8,7 @@ spin-spin, PES projectors), and serde-configurable interaction curves (`Interact
 spin-resolved PEC/PES and scalings. Inputs are in physical units (`unit_systems::Scalar`) and
 converted to atomic units.
 
-**Depends on (internal):** `cc_system` (`Parameters` derive on `AtomParams`, channel names), `coupled_chan` (interactions, `DynInteraction`),
+**Depends on (internal):** `cc_system` (`Parameters` derive on `AtomParams`, channel names, graph and `HamiltonianBuilder` helpers), `coupled_chan` (interactions, `DynInteraction`),
 `hilbert_space` (`FactorSpace`, `factor_mel!`, `Braket`), `spin_algebra` (spins, Wigner
 symbols, reduced matrix elements), `unit_systems` (`Scalar`, converter, `CODATA_2022`);
 dev: `cc_math_utils` · **Used by:** `cc_problems` (problem
@@ -48,6 +48,7 @@ definitions), `cc_calculations` (`potential_scalings.rs` uses the PEC/PES scalin
 - `atom_eigenstates(recipe, AtomFactors { hifi, zeeman_e, zeeman_n }) -> AtomEigenstates { names, energies, vectors }`: columns
   of `vectors` in level order, rows `atom_products(recipe)` = `(|s m_s⟩, |i m_i⟩)` by `m_f`, then `m_s` fastest; `names` = `ParticleState` with labels
   `[f, m_f]`, `f` by rank within `m_f` (reversed for `a_hifi < 0`); sign: largest coefficient in `|(s i) f m_f⟩` positive.
+- `atom_eigenstates_node(graph, recipe, AtomParamsInputs, b_field) -> Node<AtomEigenstates>`.
 
 ### `src/diatom.rs` — diatoms on `FactorSpace`
 - `DiatomRecipe { atom_a, atom_b, l: OrbitalRecipe }`, `is_homonuclear`; aliases `SpinSTot`, `SpinITot`, `SpinFTot`; `homo_nuclear_symmetry(S, I, l)`.
@@ -61,6 +62,8 @@ definitions), `cc_calculations` (`potential_scalings.rs` uses the PEC/PES scalin
   { fl_tot }` (all `m_l` always); the last three have `allowed_for_identical_atoms(labels)`.
 - `spin_spin_curve(dipole: bool, second_order_so: Option<&Interactions>) -> Option<_>` — `−α²/r³` if `dipole`, plus the optional curve
   (radial part of `second_order_so`).
+- `spin_spin_term(&mut HamiltonianBuilder, (spin_spin, spin_orbit), |s| op) -> Node<bool>` — optional radial term `spin_rot_coupling`
+  with this curve, for any structure (rotor + atom too); returns the node of whether it is included.
 
 ### `src/tram.rs` — TRAM states (no `cc_system` use)
 - `AngularCoupled` = `SpinPair<u32, u32>` (`|(n l) N M_N⟩`).

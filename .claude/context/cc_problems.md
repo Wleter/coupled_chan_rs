@@ -1,4 +1,4 @@
-<!-- synced: 06d49f7 -->
+<!-- synced: 49bd8f7 -->
 # cc_problems
 
 Concrete problem definitions run by the CLI: each implements `cc_calculations::Problem`
@@ -15,15 +15,8 @@ calculation map with allowed grid modifiers). Re-exports the crates a problem us
 - `pub mod problems`; re-exports `atomic_systems`, `cc_calculations`, `cc_system`, `coupled_chan`, `hilbert_space`, `spin_algebra`, `unit_systems`.
 
 ### `src/problems.rs`
-- `available_problems()` — registers the four problems below (`DynProblem` via the blanket
-  impl).
-- `AvailableProblems` — name → `Box<dyn DynProblem>`; `insert(impl DynProblem)`, `run`,
-  `problems`, `scheme_for`.
-
-### `src/problems/common.rs` — shared by the graph problems
-- Public helpers (for problems outside the workspace too; final home: PRB-3):
-  `spin_spin_term(&mut HamiltonianBuilder, (spin_spin, spin_orbit), |s| op)` (optional radial term `spin_rot_coupling`;
-  returns the node of whether it is included), `atom_eigenstates_node(graph, recipe, params, b_field)`.
+- `available_problems() -> cc_calculations::AvailableProblems` — registers the four problems below
+  (`DynProblem` via the blanket impl).
 
 ### `src/problems/diatom_in_b_field.rs` — `"diatom in B field"`
 - `DiatomInBFieldBasis` (flattened `DiatomRecipe` and `StateSelection`),

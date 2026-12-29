@@ -4,7 +4,7 @@ Obstacles to adding problems and calculations and to reading results, in this wo
 of it, with possible improvements (survey at `f9d4f93`). Not plans yet: an item that is taken up
 becomes a plan (`RM-<n>`) or a todo entry, and its row is removed once done. Sizes: S, M, L.
 
-Suggested order: use from outside: P1, P2, C1, C3,
+Suggested order: use from outside: P2, C1, C3,
 then P6 to prove it; less boilerplate: P4 and P3; RM-6 on
 its own.
 
@@ -14,8 +14,7 @@ Taken up by RM-14 (`problem_api.md`), with C3.
 
 | ID | Pitfall | Improvement | Size |
 |----|---------|-------------|------|
-| P1 | Helpers every problem needs (`operator_term`, `au_node`, `ScanProblem`, `scan_calculations`) are in the application crate `cc_problems` (PRB-3) | Move them to `cc_system`, `cc_calculations` and `atomic_systems` | S |
-| P2 | External crates must match many crates and git dependencies | One facade crate with a `prelude`; it could also hold `AvailableProblems`, so the CLI library no longer needs `cc_problems` | S |
+| P2 | External crates must match many crates and git dependencies | One facade crate with a `prelude` | S |
 | P3 | Repeated graph code: structure → basis → channels, and lists of curves × maskings (diatom, rotor–atom) | Helpers such as `radial_operator_term` and `radial_term_family(keys, operator, curve)` | M |
 | P4 | Each scannable parameter needs a hand-written modifier, so most cannot be scanned (`a_hifi`, `dipole`, `rot_const`) | Modifiers from the derive, e.g. `#[parameter(scan)]`; only special ones by hand | M |
 | P5 | Every problem needs a struct, `Default`, `new` and a `calculations` field only to store the map | `Problem::calculations()` as an associated function | S |
