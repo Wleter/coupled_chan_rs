@@ -23,7 +23,7 @@ use cc_dataset::arrow_array::{
 };
 use cc_dataset::arrow_schema::{
     Field,
-    Schema,
+    Schema as ArrowSchema,
 };
 use cc_dataset::{
     PartWriter,
@@ -39,7 +39,13 @@ use indicatif::{
     ProgressStyle,
 };
 use rayon::prelude::*;
+use schemars::{
+    JsonSchema,
+    Schema,
+    SchemaGenerator,
+};
 use serde::Deserialize;
+use serde_json::Value;
 
 use crate::InputData;
 use crate::grid::{
@@ -50,6 +56,7 @@ use crate::modifier::{
     ModifierRegistry,
     Modify,
 };
+use crate::parameter_schema::name_grid_parameters;
 use crate::problem::{
     Calc,
     Problem,
@@ -198,6 +205,15 @@ pub trait SingleCalc<I>: Send + Sync {
     type Input: InputData;
     type Data: Record + Send + Sync + 'static;
 
+    /// Returns the schema of the input, with shared definitions in `generator`; by default that of
+    /// the type.
+    ///
+    /// The fields of the input have to be `properties` of the schema itself, not of a definition
+    /// that it refers to.
+    fn input_schema(&self, generator: &mut SchemaGenerator) -> Schema {
+        Self::Input::json_schema(generator)
+    }
+
     /// Checks the input beyond its schema.
     fn validate_input(&self, _input: &Self::Input) -> Result<()> {
         Ok(())
@@ -256,6 +272,20 @@ impl<I, S: SingleCalc<I>> DependenceCalc<I, S> {
         }
 
         Self { single_calc, registry }
+    }
+
+    /// Returns the schema of the input, in which the grid has the parameters of the modifiers.
+    pub(crate) fn input_schema_with_grid(&self, generator: &mut SchemaGenerator) -> Schema {
+        let mut schema = DependenceCalcInput::<S::Input>::json_schema(generator);
+        let input = self.single_calc.input_schema(generator);
+        let fields = input.get("properties").and_then(Value::as_object);
+        let properties = schema.get_mut("properties").and_then(Value::as_object_mut);
+        properties
+            .expect("the input is a struct")
+            .extend(fields.into_iter().flatten().map(|(key, x)| (key.clone(), x.clone())));
+        name_grid_parameters(&mut schema, &self.registry, generator);
+
+        schema
     }
 }
 
@@ -408,7 +438,7 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
             .collect();
         columns.extend(result_columns::<S::Data>());
         let part = Mutex::new(create(columns.clone())?);
-        let schema = Arc::new(Schema::new(columns));
+        let schema = Arc::new(ArrowSchema::new(columns));
 
         let failed = self.scan(system, calc, grid, execution, validate, |point, result| {
             let parameter = |name: &&str| {
@@ -449,6 +479,10 @@ where
     S: SingleCalc<ProblemInputs<P>>,
 {
     type Input = DependenceCalcInput<S::Input>;
+
+    fn subschema(&self, generator: &mut SchemaGenerator) -> Schema {
+        self.input_schema_with_grid(generator)
+    }
 
     fn validate_input(&self, input: &Self::Input) -> Result<()> {
         self.validate(input)

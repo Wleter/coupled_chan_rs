@@ -33,6 +33,11 @@ use coupled_chan::{
     DynInteraction,
 };
 use hilbert_space::faer::complex::Complex64;
+use schemars::{
+    JsonSchema,
+    Schema,
+    SchemaGenerator,
+};
 use serde::Deserialize;
 use unit_systems::atomic_units;
 use unit_systems::quantities::Scalar;
@@ -61,6 +66,7 @@ use crate::modifier::{
     ModifierRegistry,
     Modify,
 };
+use crate::parameter_schema::name_searched_parameters;
 use crate::record::Record;
 
 /// The potential of a single-channel system: the radial terms' curves scaled by their masking
@@ -346,6 +352,14 @@ impl<I> SingleChanBoundStatesCalc<I> {
 impl<I> SingleCalc<I> for SingleChanBoundStatesCalc<I> {
     type Input = SingleChanBoundInput;
     type Data = SingleChanBoundData;
+
+    /// Returns the schema of the input, in which `dependant` has the parameters of the modifiers.
+    fn input_schema(&self, generator: &mut SchemaGenerator) -> Schema {
+        let mut schema = SingleChanBoundInput::json_schema(generator);
+        name_searched_parameters(&mut schema, &self.registry, generator);
+
+        schema
+    }
 
     fn validate_input(&self, input: &SingleChanBoundInput) -> Result<()> {
         input.setup()?;

@@ -30,7 +30,7 @@
         { "const": "Bisection", "description": "Bisection by the number of nodes alone.", "type": "string" }
       ]
     },
-    "BoundStateCalcInput": {
+    "BoundStateCalcInput(1)": {
       "additionalProperties": false,
       "description": "The input of a bound-state calculation.",
       "properties": {
@@ -42,7 +42,7 @@
           "type": "array"
         },
         "dependant": {
-          "$ref": "#/$defs/RegionParams",
+          "$ref": "#/$defs/RegionParams(1)",
           "description": "The parameter whose values with a bound state are searched for, e.g. the energy or a\nmagnetic field."
         },
         "energy": {
@@ -240,314 +240,6 @@
         }
       ]
     },
-    "DependenceCalcInput<AdiabatsInput>": {
-      "additionalProperties": false,
-      "properties": {
-        "distance": {
-          "$ref": "#/$defs/Scalar%3CLength%3E",
-          "default": [0.0, ""],
-          "description": "The distance at which the adiabats are calculated, usually set by the grid."
-        },
-        "entrance": {
-          "anyOf": [{ "$ref": "#/$defs/Entrance" }, { "type": "null" }],
-          "description": "The channel whose threshold is the zero of energy; without it the energies are absolute."
-        },
-        "grid": {
-          "anyOf": [{ "$ref": "#/$defs/GridParams" }, { "type": "null" }],
-          "description": "The points at which the calculation is repeated; without a grid it runs once."
-        },
-        "parallelism": {
-          "$ref": "#/$defs/Parallelism",
-          "description": "How the points of the grid are divided over threads, by default over all of the processor."
-        },
-        "save_filepath": {
-          "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
-          "type": "string"
-        }
-      },
-      "required": ["save_filepath"],
-      "type": "object"
-    },
-    "DependenceCalcInput<BoundStateCalcInput>": {
-      "additionalProperties": false,
-      "description": "The input of a bound-state calculation.",
-      "properties": {
-        "boundaries": {
-          "description": "The boundary conditions at `r_min` and at `r_max`.",
-          "maxItems": 2,
-          "minItems": 2,
-          "prefixItems": [{ "$ref": "#/$defs/Boundary" }, { "$ref": "#/$defs/Boundary" }],
-          "type": "array"
-        },
-        "dependant": {
-          "$ref": "#/$defs/RegionParams",
-          "description": "The parameter whose values with a bound state are searched for, e.g. the energy or a\nmagnetic field."
-        },
-        "energy": {
-          "$ref": "#/$defs/Scalar%3CEnergy%3E",
-          "default": [0.0, ""],
-          "description": "The energy relative to the threshold of the entrance channel, negative below it. A search\nover the energy replaces it."
-        },
-        "entrance": {
-          "$ref": "#/$defs/Entrance",
-          "default": 0,
-          "description": "The channel whose threshold is the zero of `energy`."
-        },
-        "get_occupations": {
-          "default": false,
-          "description": "Whether to save the part of each channel in the norm of the states.",
-          "type": "boolean"
-        },
-        "get_wave_function": {
-          "default": false,
-          "description": "Whether to save the wave functions of the states.",
-          "type": "boolean"
-        },
-        "grid": {
-          "anyOf": [{ "$ref": "#/$defs/GridParams" }, { "type": "null" }],
-          "description": "The points at which the calculation is repeated; without a grid it runs once."
-        },
-        "node_monotony": {
-          "$ref": "#/$defs/NodeMonotony",
-          "description": "The order in which the states are searched for."
-        },
-        "node_range": {
-          "anyOf": [{ "$ref": "#/$defs/NodeRangeTarget" }, { "type": "null" }],
-          "description": "The states to search for by their number of nodes, by default all in the range of\n`dependant`."
-        },
-        "parallelism": {
-          "$ref": "#/$defs/Parallelism",
-          "description": "How the points of the grid are divided over threads, by default over all of the processor."
-        },
-        "propagator": {
-          "$ref": "#/$defs/CoupledChanPropagator",
-          "description": "The propagator outwards, and inwards unless `propagator_in` is given."
-        },
-        "propagator_in": {
-          "anyOf": [{ "$ref": "#/$defs/CoupledChanPropagator" }, { "type": "null" }],
-          "description": "The propagator inwards."
-        },
-        "r_match": {
-          "$ref": "#/$defs/Scalar%3CLength%3E",
-          "description": "The distance where the outward and the inward solution are matched."
-        },
-        "r_max": {
-          "$ref": "#/$defs/Scalar%3CLength%3E",
-          "description": "The distance where the inward propagation starts."
-        },
-        "r_min": {
-          "$ref": "#/$defs/Scalar%3CLength%3E",
-          "description": "The distance where the outward propagation starts."
-        },
-        "save_filepath": {
-          "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
-          "type": "string"
-        },
-        "search_method": {
-          "$ref": "#/$defs/BoundSearchMethod",
-          "description": "How a state is located, by default with `Brent` in at most 30 iterations."
-        }
-      },
-      "required": ["save_filepath", "dependant", "r_min", "r_match", "r_max", "propagator"],
-      "type": "object"
-    },
-    "DependenceCalcInput<HamiltonianTermsInput>": {
-      "additionalProperties": false,
-      "properties": {
-        "distance": {
-          "anyOf": [{ "$ref": "#/$defs/Scalar%3CLength%3E" }, { "type": "null" }],
-          "default": null,
-          "description": "The distance at which the radial terms are calculated; without it the terms are those of\nseparated particles."
-        },
-        "grid": {
-          "anyOf": [{ "$ref": "#/$defs/GridParams" }, { "type": "null" }],
-          "description": "The points at which the calculation is repeated; without a grid it runs once."
-        },
-        "parallelism": {
-          "$ref": "#/$defs/Parallelism",
-          "description": "How the points of the grid are divided over threads, by default over all of the processor."
-        },
-        "save_filepath": {
-          "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
-          "type": "string"
-        },
-        "term_name": {
-          "default": null,
-          "description": "The name of the only term to save; without it all terms are saved.",
-          "type": ["string", "null"]
-        }
-      },
-      "required": ["save_filepath"],
-      "type": "object"
-    },
-    "DependenceCalcInput<ReactiveScatteringCalcInput>": {
-      "additionalProperties": false,
-      "properties": {
-        "energy": {
-          "$ref": "#/$defs/Scalar%3CEnergy%3E",
-          "description": "The collision energy above the threshold of the entrance channel."
-        },
-        "entrance": { "$ref": "#/$defs/Entrance", "description": "The channel in which the particles collide." },
-        "grid": {
-          "anyOf": [{ "$ref": "#/$defs/GridParams" }, { "type": "null" }],
-          "description": "The points at which the calculation is repeated; without a grid it runs once."
-        },
-        "long_range_propagator": {
-          "anyOf": [{ "$ref": "#/$defs/CoupledChanPropagator" }, { "type": "null" }],
-          "description": "The propagator above `segment_change`; has an effect only if both are given."
-        },
-        "parallelism": {
-          "$ref": "#/$defs/Parallelism",
-          "description": "How the points of the grid are divided over threads, by default over all of the processor."
-        },
-        "propagator": {
-          "$ref": "#/$defs/CoupledChanPropagator",
-          "description": "The propagator, below `segment_change` if there are two segments."
-        },
-        "r_max": {
-          "$ref": "#/$defs/Scalar%3CLength%3E",
-          "description": "The distance where the solution is matched to that of free particles, where the potential is\nnegligible."
-        },
-        "r_min": {
-          "$ref": "#/$defs/Scalar%3CLength%3E",
-          "description": "The distance of the absorbing boundary condition; no outward flux in open channels is\npresent at this position."
-        },
-        "save_filepath": {
-          "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
-          "type": "string"
-        },
-        "segment_change": {
-          "anyOf": [{ "$ref": "#/$defs/Scalar%3CLength%3E" }, { "type": "null" }],
-          "default": null,
-          "description": "The distance above which `long_range_propagator` is used; has an effect only if both are\ngiven."
-        },
-        "short_range_reflection": {
-          "default": false,
-          "description": "Whether to save also the S matrix between the channels open at `r_min`, `s_00_matrix`, from\nwhich the results for a partial absorption can be obtained.",
-          "type": "boolean"
-        }
-      },
-      "required": ["save_filepath", "entrance", "energy", "r_min", "r_max", "propagator"],
-      "type": "object"
-    },
-    "DependenceCalcInput<ResonancesInput>": {
-      "additionalProperties": false,
-      "description": "The input of a resonance calculation, see [`refine_resonance`] for the fit.",
-      "properties": {
-        "bound_input": {
-          "$ref": "#/$defs/BoundStateCalcInput",
-          "description": "The search of the bound states from which the resonances are located, over a parameter of\nthe problem, e.g. a magnetic field."
-        },
-        "eps": {
-          "default": 0.0001,
-          "description": "The accuracy of the resonance position, in units of `err` of the bound-state search.",
-          "format": "double",
-          "type": "number"
-        },
-        "grid": {
-          "anyOf": [{ "$ref": "#/$defs/GridParams" }, { "type": "null" }],
-          "description": "The points at which the calculation is repeated; without a grid it runs once."
-        },
-        "max_iter": {
-          "default": 20,
-          "description": "The largest number of iterations of the fit.",
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "parallelism": {
-          "$ref": "#/$defs/Parallelism",
-          "description": "How the points of the grid are divided over threads, by default over all of the processor."
-        },
-        "save_filepath": {
-          "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
-          "type": "string"
-        },
-        "scattering_input": {
-          "$ref": "#/$defs/ScatteringCalcInput",
-          "description": "The scattering calculation that gives the scattering length near a resonance."
-        },
-        "t_max": {
-          "default": 1.0,
-          "description": "The distance of the farthest point of the fit from the resonance is one to two times\n`t_max`, in units of the width.",
-          "format": "double",
-          "type": "number"
-        },
-        "t_min": {
-          "default": 0.1,
-          "description": "The distance of the middle point of the fit from the resonance is one to two times `t_min`,\nin units of the width.",
-          "format": "double",
-          "type": "number"
-        }
-      },
-      "required": ["save_filepath", "scattering_input", "bound_input"],
-      "type": "object"
-    },
-    "DependenceCalcInput<ScatteringCalcInput>": {
-      "additionalProperties": false,
-      "properties": {
-        "boundary": { "$ref": "#/$defs/Boundary", "description": "The boundary condition at `r_min`." },
-        "energy": {
-          "$ref": "#/$defs/Scalar%3CEnergy%3E",
-          "description": "The collision energy above the threshold of the entrance channel."
-        },
-        "entrance": { "$ref": "#/$defs/Entrance", "description": "The channel in which the particles collide." },
-        "grid": {
-          "anyOf": [{ "$ref": "#/$defs/GridParams" }, { "type": "null" }],
-          "description": "The points at which the calculation is repeated; without a grid it runs once."
-        },
-        "long_range_propagator": {
-          "anyOf": [{ "$ref": "#/$defs/CoupledChanPropagator" }, { "type": "null" }],
-          "description": "The propagator above `segment_change`; has an effect only if both are given."
-        },
-        "parallelism": {
-          "$ref": "#/$defs/Parallelism",
-          "description": "How the points of the grid are divided over threads, by default over all of the processor."
-        },
-        "propagator": {
-          "$ref": "#/$defs/CoupledChanPropagator",
-          "description": "The propagator, below `segment_change` if there are two segments."
-        },
-        "r_max": {
-          "$ref": "#/$defs/Scalar%3CLength%3E",
-          "description": "The distance where the solution is matched to that of free particles, where the potential is\nnegligible."
-        },
-        "r_min": {
-          "$ref": "#/$defs/Scalar%3CLength%3E",
-          "description": "The distance where the propagation starts; all channels have to be classically forbidden\nthere."
-        },
-        "save_filepath": {
-          "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
-          "type": "string"
-        },
-        "segment_change": {
-          "anyOf": [{ "$ref": "#/$defs/Scalar%3CLength%3E" }, { "type": "null" }],
-          "default": null,
-          "description": "The distance above which `long_range_propagator` is used; has an effect only if both are\ngiven."
-        }
-      },
-      "required": ["save_filepath", "entrance", "energy", "r_min", "r_max", "propagator"],
-      "type": "object"
-    },
-    "DependenceCalcInput<null>": {
-      "additionalProperties": false,
-      "properties": {
-        "grid": {
-          "anyOf": [{ "$ref": "#/$defs/GridParams" }, { "type": "null" }],
-          "description": "The points at which the calculation is repeated; without a grid it runs once."
-        },
-        "parallelism": {
-          "$ref": "#/$defs/Parallelism",
-          "description": "How the points of the grid are divided over threads, by default over all of the processor."
-        },
-        "save_filepath": {
-          "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
-          "type": "string"
-        }
-      },
-      "required": ["save_filepath"],
-      "type": "object"
-    },
     "Entrance": {
       "anyOf": [
         {
@@ -595,6 +287,267 @@
       },
       "required": ["d", "exponent", "r_offset"],
       "type": "object"
+    },
+    "GridParameters(1)": {
+      "allOf": [
+        {
+          "if": { "properties": { "name": { "const": "distance" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/Scalar%3CLength%3E" } } } }
+        }
+      ],
+      "properties": {
+        "components": { "items": { "$ref": "#/$defs/GridParameters(1)" } },
+        "end": { "$ref": "#/$defs/NamedValue(1)" },
+        "name": { "enum": ["distance"] },
+        "start": { "$ref": "#/$defs/NamedValue(1)" }
+      }
+    },
+    "GridParameters(2)": {
+      "allOf": [
+        {
+          "if": { "properties": { "name": { "const": "electric_field" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/Scalar%3CElectricField%3E" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "energy" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/Scalar%3CEnergy%3E" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "l" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/OrbitalRecipe" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "n_max" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "format": "uint32", "minimum": 0, "type": "integer" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "n_tilde_max_p" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "format": "uint32", "minimum": 0, "type": "integer" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "n_tilde_max_q" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "format": "uint32", "minimum": 0, "type": "integer" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "r_match" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/Scalar%3CLength%3E" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "r_max" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/Scalar%3CLength%3E" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "r_min" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/Scalar%3CLength%3E" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "red_mass" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/Scalar%3CMass%3E" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "step_scaling" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "format": "double", "type": "number" } } } }
+        }
+      ],
+      "properties": {
+        "components": { "items": { "$ref": "#/$defs/GridParameters(2)" } },
+        "end": { "$ref": "#/$defs/NamedValue(3)" },
+        "name": {
+          "enum": [
+            "electric_field",
+            "energy",
+            "l",
+            "n_max",
+            "n_tilde_max_p",
+            "n_tilde_max_q",
+            "r_match",
+            "r_max",
+            "r_min",
+            "red_mass",
+            "step_scaling"
+          ]
+        },
+        "start": { "$ref": "#/$defs/NamedValue(3)" }
+      }
+    },
+    "GridParameters(3)": {
+      "allOf": [
+        {
+          "if": { "properties": { "name": { "const": "electric_field" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/Scalar%3CElectricField%3E" } } } }
+        }
+      ],
+      "properties": {
+        "components": { "items": { "$ref": "#/$defs/GridParameters(3)" } },
+        "end": { "$ref": "#/$defs/NamedValue(4)" },
+        "name": { "enum": ["electric_field"] },
+        "start": { "$ref": "#/$defs/NamedValue(4)" }
+      }
+    },
+    "GridParameters(4)": {
+      "allOf": [
+        {
+          "if": { "properties": { "name": { "const": "electric_field" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/Scalar%3CElectricField%3E" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "energy" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/Scalar%3CEnergy%3E" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "entrance" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "format": "uint", "minimum": 0, "type": "integer" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "l" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/OrbitalRecipe" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "n_max" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "format": "uint32", "minimum": 0, "type": "integer" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "n_tilde_max_p" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "format": "uint32", "minimum": 0, "type": "integer" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "n_tilde_max_q" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "format": "uint32", "minimum": 0, "type": "integer" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "r_max" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/Scalar%3CLength%3E" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "r_min" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/Scalar%3CLength%3E" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "red_mass" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/Scalar%3CMass%3E" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "step_scaling" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "format": "double", "type": "number" } } } }
+        }
+      ],
+      "properties": {
+        "components": { "items": { "$ref": "#/$defs/GridParameters(4)" } },
+        "end": { "$ref": "#/$defs/NamedValue(5)" },
+        "name": {
+          "enum": [
+            "electric_field",
+            "energy",
+            "entrance",
+            "l",
+            "n_max",
+            "n_tilde_max_p",
+            "n_tilde_max_q",
+            "r_max",
+            "r_min",
+            "red_mass",
+            "step_scaling"
+          ]
+        },
+        "start": { "$ref": "#/$defs/NamedValue(5)" }
+      }
+    },
+    "GridParameters(5)": {
+      "allOf": [
+        {
+          "if": { "properties": { "name": { "const": "electric_field" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/Scalar%3CElectricField%3E" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "l" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/OrbitalRecipe" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "n_max" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "format": "uint32", "minimum": 0, "type": "integer" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "n_tilde_max_p" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "format": "uint32", "minimum": 0, "type": "integer" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "n_tilde_max_q" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "format": "uint32", "minimum": 0, "type": "integer" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "red_mass" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/Scalar%3CMass%3E" } } } }
+        }
+      ],
+      "properties": {
+        "components": { "items": { "$ref": "#/$defs/GridParameters(5)" } },
+        "end": { "$ref": "#/$defs/NamedValue(6)" },
+        "name": { "enum": ["electric_field", "l", "n_max", "n_tilde_max_p", "n_tilde_max_q", "red_mass"] },
+        "start": { "$ref": "#/$defs/NamedValue(6)" }
+      }
+    },
+    "GridParameters(6)": {
+      "allOf": [
+        {
+          "if": { "properties": { "name": { "const": "electric_field" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/Scalar%3CElectricField%3E" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "energy" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/Scalar%3CEnergy%3E" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "l" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/OrbitalRecipe" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "n_max" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "format": "uint32", "minimum": 0, "type": "integer" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "n_tilde_max_p" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "format": "uint32", "minimum": 0, "type": "integer" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "n_tilde_max_q" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "format": "uint32", "minimum": 0, "type": "integer" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "r_max" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/Scalar%3CLength%3E" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "r_min" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/Scalar%3CLength%3E" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "red_mass" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "$ref": "#/$defs/Scalar%3CMass%3E" } } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "step_scaling" } }, "required": ["name"] },
+          "then": { "properties": { "values": { "items": { "format": "double", "type": "number" } } } }
+        }
+      ],
+      "properties": {
+        "components": { "items": { "$ref": "#/$defs/GridParameters(6)" } },
+        "end": { "$ref": "#/$defs/NamedValue(7)" },
+        "name": {
+          "enum": [
+            "electric_field",
+            "energy",
+            "l",
+            "n_max",
+            "n_tilde_max_p",
+            "n_tilde_max_q",
+            "r_max",
+            "r_min",
+            "red_mass",
+            "step_scaling"
+          ]
+        },
+        "start": { "$ref": "#/$defs/NamedValue(7)" }
+      }
     },
     "GridParams": {
       "description": "The points at which a calculation is repeated, with the parameters that they set.",
@@ -660,7 +613,7 @@
             },
             "start": {
               "$ref": "#/$defs/NamedValue",
-              "description": "The first value, positive, e.g. `{ \"magnetic_field\": [0, \"Gauss\"] }`."
+              "description": "The first value, positive, e.g. `{ \"magnetic_field\": [1, \"Gauss\"] }`."
             },
             "type": { "const": "log", "type": "string" }
           },
@@ -947,6 +900,142 @@
       "type": "object"
     },
     "NamedValue": { "additionalProperties": true, "maxProperties": 1, "minProperties": 1, "type": "object" },
+    "NamedValue(1)": {
+      "maxProperties": 1,
+      "minProperties": 1,
+      "properties": { "distance": { "$ref": "#/$defs/Scalar%3CLength%3E" } },
+      "propertyNames": { "enum": ["distance"] },
+      "type": "object"
+    },
+    "NamedValue(2)": {
+      "maxProperties": 1,
+      "minProperties": 1,
+      "properties": {
+        "electric_field": { "$ref": "#/$defs/Scalar%3CElectricField%3E" },
+        "energy": { "$ref": "#/$defs/Scalar%3CEnergy%3E" },
+        "red_mass": { "$ref": "#/$defs/Scalar%3CMass%3E" }
+      },
+      "propertyNames": { "enum": ["electric_field", "energy", "red_mass"] },
+      "type": "object"
+    },
+    "NamedValue(3)": {
+      "maxProperties": 1,
+      "minProperties": 1,
+      "properties": {
+        "electric_field": { "$ref": "#/$defs/Scalar%3CElectricField%3E" },
+        "energy": { "$ref": "#/$defs/Scalar%3CEnergy%3E" },
+        "l": { "$ref": "#/$defs/OrbitalRecipe" },
+        "n_max": { "format": "uint32", "minimum": 0, "type": "integer" },
+        "n_tilde_max_p": { "format": "uint32", "minimum": 0, "type": "integer" },
+        "n_tilde_max_q": { "format": "uint32", "minimum": 0, "type": "integer" },
+        "r_match": { "$ref": "#/$defs/Scalar%3CLength%3E" },
+        "r_max": { "$ref": "#/$defs/Scalar%3CLength%3E" },
+        "r_min": { "$ref": "#/$defs/Scalar%3CLength%3E" },
+        "red_mass": { "$ref": "#/$defs/Scalar%3CMass%3E" },
+        "step_scaling": { "format": "double", "type": "number" }
+      },
+      "propertyNames": {
+        "enum": [
+          "electric_field",
+          "energy",
+          "l",
+          "n_max",
+          "n_tilde_max_p",
+          "n_tilde_max_q",
+          "r_match",
+          "r_max",
+          "r_min",
+          "red_mass",
+          "step_scaling"
+        ]
+      },
+      "type": "object"
+    },
+    "NamedValue(4)": {
+      "maxProperties": 1,
+      "minProperties": 1,
+      "properties": { "electric_field": { "$ref": "#/$defs/Scalar%3CElectricField%3E" } },
+      "propertyNames": { "enum": ["electric_field"] },
+      "type": "object"
+    },
+    "NamedValue(5)": {
+      "maxProperties": 1,
+      "minProperties": 1,
+      "properties": {
+        "electric_field": { "$ref": "#/$defs/Scalar%3CElectricField%3E" },
+        "energy": { "$ref": "#/$defs/Scalar%3CEnergy%3E" },
+        "entrance": { "format": "uint", "minimum": 0, "type": "integer" },
+        "l": { "$ref": "#/$defs/OrbitalRecipe" },
+        "n_max": { "format": "uint32", "minimum": 0, "type": "integer" },
+        "n_tilde_max_p": { "format": "uint32", "minimum": 0, "type": "integer" },
+        "n_tilde_max_q": { "format": "uint32", "minimum": 0, "type": "integer" },
+        "r_max": { "$ref": "#/$defs/Scalar%3CLength%3E" },
+        "r_min": { "$ref": "#/$defs/Scalar%3CLength%3E" },
+        "red_mass": { "$ref": "#/$defs/Scalar%3CMass%3E" },
+        "step_scaling": { "format": "double", "type": "number" }
+      },
+      "propertyNames": {
+        "enum": [
+          "electric_field",
+          "energy",
+          "entrance",
+          "l",
+          "n_max",
+          "n_tilde_max_p",
+          "n_tilde_max_q",
+          "r_max",
+          "r_min",
+          "red_mass",
+          "step_scaling"
+        ]
+      },
+      "type": "object"
+    },
+    "NamedValue(6)": {
+      "maxProperties": 1,
+      "minProperties": 1,
+      "properties": {
+        "electric_field": { "$ref": "#/$defs/Scalar%3CElectricField%3E" },
+        "l": { "$ref": "#/$defs/OrbitalRecipe" },
+        "n_max": { "format": "uint32", "minimum": 0, "type": "integer" },
+        "n_tilde_max_p": { "format": "uint32", "minimum": 0, "type": "integer" },
+        "n_tilde_max_q": { "format": "uint32", "minimum": 0, "type": "integer" },
+        "red_mass": { "$ref": "#/$defs/Scalar%3CMass%3E" }
+      },
+      "propertyNames": { "enum": ["electric_field", "l", "n_max", "n_tilde_max_p", "n_tilde_max_q", "red_mass"] },
+      "type": "object"
+    },
+    "NamedValue(7)": {
+      "maxProperties": 1,
+      "minProperties": 1,
+      "properties": {
+        "electric_field": { "$ref": "#/$defs/Scalar%3CElectricField%3E" },
+        "energy": { "$ref": "#/$defs/Scalar%3CEnergy%3E" },
+        "l": { "$ref": "#/$defs/OrbitalRecipe" },
+        "n_max": { "format": "uint32", "minimum": 0, "type": "integer" },
+        "n_tilde_max_p": { "format": "uint32", "minimum": 0, "type": "integer" },
+        "n_tilde_max_q": { "format": "uint32", "minimum": 0, "type": "integer" },
+        "r_max": { "$ref": "#/$defs/Scalar%3CLength%3E" },
+        "r_min": { "$ref": "#/$defs/Scalar%3CLength%3E" },
+        "red_mass": { "$ref": "#/$defs/Scalar%3CMass%3E" },
+        "step_scaling": { "format": "double", "type": "number" }
+      },
+      "propertyNames": {
+        "enum": [
+          "electric_field",
+          "energy",
+          "l",
+          "n_max",
+          "n_tilde_max_p",
+          "n_tilde_max_q",
+          "r_max",
+          "r_min",
+          "red_mass",
+          "step_scaling"
+        ]
+      },
+      "type": "object"
+    },
     "NodeMonotony": {
       "description": "The order of the located states, see [`StateOrder`].",
       "oneOf": [
@@ -1029,14 +1118,14 @@
         { "const": "seq", "description": "One point after another.", "type": "string" }
       ]
     },
-    "RegionParams": {
+    "RegionParams(1)": {
       "additionalProperties": false,
       "description": "The range of the parameter in which bound states are searched for. All fields have to name the\nsame parameter.",
       "properties": {
-        "err": { "$ref": "#/$defs/NamedValue", "description": "The accuracy to which the parameter is found." },
-        "max": { "$ref": "#/$defs/NamedValue", "description": "The upper limit of the range." },
+        "err": { "$ref": "#/$defs/NamedValue(2)", "description": "The accuracy to which the parameter is found." },
+        "max": { "$ref": "#/$defs/NamedValue(2)", "description": "The upper limit of the range." },
         "min": {
-          "$ref": "#/$defs/NamedValue",
+          "$ref": "#/$defs/NamedValue(2)",
           "description": "The lower limit of the range, e.g. `{ \"energy\": [-2, \"GHz\"] }`."
         }
       },
@@ -1166,40 +1255,366 @@
   "allOf": [
     {
       "if": { "properties": { "calculation": { "const": "adiabats scan" } }, "required": ["calculation"] },
-      "then": { "properties": { "calculation_parameters": { "$ref": "#/$defs/DependenceCalcInput%3CAdiabatsInput%3E" } } }
+      "then": {
+        "properties": {
+          "calculation_parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "distance": {
+                "$ref": "#/$defs/Scalar%3CLength%3E",
+                "default": [0.0, ""],
+                "description": "The distance at which the adiabats are calculated, usually set by the grid."
+              },
+              "entrance": {
+                "anyOf": [{ "$ref": "#/$defs/Entrance" }, { "type": "null" }],
+                "description": "The channel whose threshold is the zero of energy; without it the energies are absolute."
+              },
+              "grid": {
+                "allOf": [{ "$ref": "#/$defs/GridParameters(1)" }],
+                "anyOf": [{ "$ref": "#/$defs/GridParams" }, { "type": "null" }],
+                "description": "The points at which the calculation is repeated; without a grid it runs once."
+              },
+              "parallelism": {
+                "$ref": "#/$defs/Parallelism",
+                "description": "How the points of the grid are divided over threads, by default over all of the processor."
+              },
+              "save_filepath": {
+                "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
+                "type": "string"
+              }
+            },
+            "required": ["save_filepath"],
+            "type": "object"
+          }
+        }
+      }
     },
     {
       "if": { "properties": { "calculation": { "const": "bound states scan" } }, "required": ["calculation"] },
       "then": {
-        "properties": { "calculation_parameters": { "$ref": "#/$defs/DependenceCalcInput%3CBoundStateCalcInput%3E" } }
+        "properties": {
+          "calculation_parameters": {
+            "additionalProperties": false,
+            "description": "The input of a bound-state calculation.",
+            "properties": {
+              "boundaries": {
+                "description": "The boundary conditions at `r_min` and at `r_max`.",
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [{ "$ref": "#/$defs/Boundary" }, { "$ref": "#/$defs/Boundary" }],
+                "type": "array"
+              },
+              "dependant": {
+                "$ref": "#/$defs/RegionParams(1)",
+                "description": "The parameter whose values with a bound state are searched for, e.g. the energy or a\nmagnetic field."
+              },
+              "energy": {
+                "$ref": "#/$defs/Scalar%3CEnergy%3E",
+                "default": [0.0, ""],
+                "description": "The energy relative to the threshold of the entrance channel, negative below it. A search\nover the energy replaces it."
+              },
+              "entrance": {
+                "$ref": "#/$defs/Entrance",
+                "default": 0,
+                "description": "The channel whose threshold is the zero of `energy`."
+              },
+              "get_occupations": {
+                "default": false,
+                "description": "Whether to save the part of each channel in the norm of the states.",
+                "type": "boolean"
+              },
+              "get_wave_function": {
+                "default": false,
+                "description": "Whether to save the wave functions of the states.",
+                "type": "boolean"
+              },
+              "grid": {
+                "allOf": [{ "$ref": "#/$defs/GridParameters(2)" }],
+                "anyOf": [{ "$ref": "#/$defs/GridParams" }, { "type": "null" }],
+                "description": "The points at which the calculation is repeated; without a grid it runs once."
+              },
+              "node_monotony": {
+                "$ref": "#/$defs/NodeMonotony",
+                "description": "The order in which the states are searched for."
+              },
+              "node_range": {
+                "anyOf": [{ "$ref": "#/$defs/NodeRangeTarget" }, { "type": "null" }],
+                "description": "The states to search for by their number of nodes, by default all in the range of\n`dependant`."
+              },
+              "parallelism": {
+                "$ref": "#/$defs/Parallelism",
+                "description": "How the points of the grid are divided over threads, by default over all of the processor."
+              },
+              "propagator": {
+                "$ref": "#/$defs/CoupledChanPropagator",
+                "description": "The propagator outwards, and inwards unless `propagator_in` is given."
+              },
+              "propagator_in": {
+                "anyOf": [{ "$ref": "#/$defs/CoupledChanPropagator" }, { "type": "null" }],
+                "description": "The propagator inwards."
+              },
+              "r_match": {
+                "$ref": "#/$defs/Scalar%3CLength%3E",
+                "description": "The distance where the outward and the inward solution are matched."
+              },
+              "r_max": {
+                "$ref": "#/$defs/Scalar%3CLength%3E",
+                "description": "The distance where the inward propagation starts."
+              },
+              "r_min": {
+                "$ref": "#/$defs/Scalar%3CLength%3E",
+                "description": "The distance where the outward propagation starts."
+              },
+              "save_filepath": {
+                "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
+                "type": "string"
+              },
+              "search_method": {
+                "$ref": "#/$defs/BoundSearchMethod",
+                "description": "How a state is located, by default with `Brent` in at most 30 iterations."
+              }
+            },
+            "required": ["save_filepath", "dependant", "r_min", "r_match", "r_max", "propagator"],
+            "type": "object"
+          }
+        }
       }
     },
     {
       "if": { "properties": { "calculation": { "const": "hamiltonian terms" } }, "required": ["calculation"] },
       "then": {
-        "properties": { "calculation_parameters": { "$ref": "#/$defs/DependenceCalcInput%3CHamiltonianTermsInput%3E" } }
+        "properties": {
+          "calculation_parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "distance": {
+                "anyOf": [{ "$ref": "#/$defs/Scalar%3CLength%3E" }, { "type": "null" }],
+                "default": null,
+                "description": "The distance at which the radial terms are calculated; without it the terms are those of\nseparated particles."
+              },
+              "grid": {
+                "allOf": [{ "$ref": "#/$defs/GridParameters(1)" }],
+                "anyOf": [{ "$ref": "#/$defs/GridParams" }, { "type": "null" }],
+                "description": "The points at which the calculation is repeated; without a grid it runs once."
+              },
+              "parallelism": {
+                "$ref": "#/$defs/Parallelism",
+                "description": "How the points of the grid are divided over threads, by default over all of the processor."
+              },
+              "save_filepath": {
+                "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
+                "type": "string"
+              },
+              "term_name": {
+                "default": null,
+                "description": "The name of the only term to save; without it all terms are saved.",
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["save_filepath"],
+            "type": "object"
+          }
+        }
       }
     },
     {
       "if": { "properties": { "calculation": { "const": "levels scan" } }, "required": ["calculation"] },
-      "then": { "properties": { "calculation_parameters": { "$ref": "#/$defs/DependenceCalcInput%3Cnull%3E" } } }
+      "then": {
+        "properties": {
+          "calculation_parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "grid": {
+                "allOf": [{ "$ref": "#/$defs/GridParameters(3)" }],
+                "anyOf": [{ "$ref": "#/$defs/GridParams" }, { "type": "null" }],
+                "description": "The points at which the calculation is repeated; without a grid it runs once."
+              },
+              "parallelism": {
+                "$ref": "#/$defs/Parallelism",
+                "description": "How the points of the grid are divided over threads, by default over all of the processor."
+              },
+              "save_filepath": {
+                "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
+                "type": "string"
+              }
+            },
+            "required": ["save_filepath"],
+            "type": "object"
+          }
+        }
+      }
     },
     {
       "if": { "properties": { "calculation": { "const": "reactive scattering scan" } }, "required": ["calculation"] },
       "then": {
         "properties": {
-          "calculation_parameters": { "$ref": "#/$defs/DependenceCalcInput%3CReactiveScatteringCalcInput%3E" }
+          "calculation_parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "energy": {
+                "$ref": "#/$defs/Scalar%3CEnergy%3E",
+                "description": "The collision energy above the threshold of the entrance channel."
+              },
+              "entrance": { "$ref": "#/$defs/Entrance", "description": "The channel in which the particles collide." },
+              "grid": {
+                "allOf": [{ "$ref": "#/$defs/GridParameters(4)" }],
+                "anyOf": [{ "$ref": "#/$defs/GridParams" }, { "type": "null" }],
+                "description": "The points at which the calculation is repeated; without a grid it runs once."
+              },
+              "long_range_propagator": {
+                "anyOf": [{ "$ref": "#/$defs/CoupledChanPropagator" }, { "type": "null" }],
+                "description": "The propagator above `segment_change`; has an effect only if both are given."
+              },
+              "parallelism": {
+                "$ref": "#/$defs/Parallelism",
+                "description": "How the points of the grid are divided over threads, by default over all of the processor."
+              },
+              "propagator": {
+                "$ref": "#/$defs/CoupledChanPropagator",
+                "description": "The propagator, below `segment_change` if there are two segments."
+              },
+              "r_max": {
+                "$ref": "#/$defs/Scalar%3CLength%3E",
+                "description": "The distance where the solution is matched to that of free particles, where the potential is\nnegligible."
+              },
+              "r_min": {
+                "$ref": "#/$defs/Scalar%3CLength%3E",
+                "description": "The distance of the absorbing boundary condition; no outward flux in open channels is\npresent at this position."
+              },
+              "save_filepath": {
+                "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
+                "type": "string"
+              },
+              "segment_change": {
+                "anyOf": [{ "$ref": "#/$defs/Scalar%3CLength%3E" }, { "type": "null" }],
+                "default": null,
+                "description": "The distance above which `long_range_propagator` is used; has an effect only if both are\ngiven."
+              },
+              "short_range_reflection": {
+                "default": false,
+                "description": "Whether to save also the S matrix between the channels open at `r_min`, `s_00_matrix`, from\nwhich the results for a partial absorption can be obtained.",
+                "type": "boolean"
+              }
+            },
+            "required": ["save_filepath", "entrance", "energy", "r_min", "r_max", "propagator"],
+            "type": "object"
+          }
         }
       }
     },
     {
       "if": { "properties": { "calculation": { "const": "resonances scan" } }, "required": ["calculation"] },
-      "then": { "properties": { "calculation_parameters": { "$ref": "#/$defs/DependenceCalcInput%3CResonancesInput%3E" } } }
+      "then": {
+        "properties": {
+          "calculation_parameters": {
+            "additionalProperties": false,
+            "description": "The input of a resonance calculation, see [`refine_resonance`] for the fit.",
+            "properties": {
+              "bound_input": {
+                "$ref": "#/$defs/BoundStateCalcInput(1)",
+                "description": "The search of the bound states from which the resonances are located, over a parameter of\nthe problem, e.g. a magnetic field."
+              },
+              "eps": {
+                "default": 0.0001,
+                "description": "The accuracy of the resonance position, in units of `err` of the bound-state search.",
+                "format": "double",
+                "type": "number"
+              },
+              "grid": {
+                "allOf": [{ "$ref": "#/$defs/GridParameters(5)" }],
+                "anyOf": [{ "$ref": "#/$defs/GridParams" }, { "type": "null" }],
+                "description": "The points at which the calculation is repeated; without a grid it runs once."
+              },
+              "max_iter": {
+                "default": 20,
+                "description": "The largest number of iterations of the fit.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "parallelism": {
+                "$ref": "#/$defs/Parallelism",
+                "description": "How the points of the grid are divided over threads, by default over all of the processor."
+              },
+              "save_filepath": {
+                "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
+                "type": "string"
+              },
+              "scattering_input": {
+                "$ref": "#/$defs/ScatteringCalcInput",
+                "description": "The scattering calculation that gives the scattering length near a resonance."
+              },
+              "t_max": {
+                "default": 1.0,
+                "description": "The distance of the farthest point of the fit from the resonance is one to two times\n`t_max`, in units of the width.",
+                "format": "double",
+                "type": "number"
+              },
+              "t_min": {
+                "default": 0.1,
+                "description": "The distance of the middle point of the fit from the resonance is one to two times `t_min`,\nin units of the width.",
+                "format": "double",
+                "type": "number"
+              }
+            },
+            "required": ["save_filepath", "scattering_input", "bound_input"],
+            "type": "object"
+          }
+        }
+      }
     },
     {
       "if": { "properties": { "calculation": { "const": "scattering scan" } }, "required": ["calculation"] },
       "then": {
-        "properties": { "calculation_parameters": { "$ref": "#/$defs/DependenceCalcInput%3CScatteringCalcInput%3E" } }
+        "properties": {
+          "calculation_parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "boundary": { "$ref": "#/$defs/Boundary", "description": "The boundary condition at `r_min`." },
+              "energy": {
+                "$ref": "#/$defs/Scalar%3CEnergy%3E",
+                "description": "The collision energy above the threshold of the entrance channel."
+              },
+              "entrance": { "$ref": "#/$defs/Entrance", "description": "The channel in which the particles collide." },
+              "grid": {
+                "allOf": [{ "$ref": "#/$defs/GridParameters(6)" }],
+                "anyOf": [{ "$ref": "#/$defs/GridParams" }, { "type": "null" }],
+                "description": "The points at which the calculation is repeated; without a grid it runs once."
+              },
+              "long_range_propagator": {
+                "anyOf": [{ "$ref": "#/$defs/CoupledChanPropagator" }, { "type": "null" }],
+                "description": "The propagator above `segment_change`; has an effect only if both are given."
+              },
+              "parallelism": {
+                "$ref": "#/$defs/Parallelism",
+                "description": "How the points of the grid are divided over threads, by default over all of the processor."
+              },
+              "propagator": {
+                "$ref": "#/$defs/CoupledChanPropagator",
+                "description": "The propagator, below `segment_change` if there are two segments."
+              },
+              "r_max": {
+                "$ref": "#/$defs/Scalar%3CLength%3E",
+                "description": "The distance where the solution is matched to that of free particles, where the potential is\nnegligible."
+              },
+              "r_min": {
+                "$ref": "#/$defs/Scalar%3CLength%3E",
+                "description": "The distance where the propagation starts; all channels have to be classically forbidden\nthere."
+              },
+              "save_filepath": {
+                "description": "Directory of the dataset, created if it does not exist. Every run adds its own file to it.",
+                "type": "string"
+              },
+              "segment_change": {
+                "anyOf": [{ "$ref": "#/$defs/Scalar%3CLength%3E" }, { "type": "null" }],
+                "default": null,
+                "description": "The distance above which `long_range_propagator` is used; has an effect only if both are\ngiven."
+              }
+            },
+            "required": ["save_filepath", "entrance", "energy", "r_min", "r_max", "propagator"],
+            "type": "object"
+          }
+        }
       }
     }
   ],

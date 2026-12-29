@@ -43,7 +43,7 @@ pub enum GridParams {
     },
     /// Values of a parameter with a constant ratio of neighbouring ones.
     Log {
-        /// The first value, positive, e.g. `{ "magnetic_field": [0, "Gauss"] }`.
+        /// The first value, positive, e.g. `{ "magnetic_field": [1, "Gauss"] }`.
         start: NamedValue,
         /// The last value, of the same parameter.
         end: NamedValue,

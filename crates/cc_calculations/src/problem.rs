@@ -3,6 +3,7 @@
 use std::collections::{
     BTreeMap,
     HashMap,
+    HashSet,
 };
 
 use anyhow::{
@@ -31,6 +32,7 @@ use crate::dependence::{
     Parallelism,
 };
 use crate::modifier::ModifierRegistry;
+use crate::parameter_schema::remove_unused_definitions;
 use crate::scan::{
     Scan,
     ScanKind,
@@ -318,9 +320,13 @@ pub trait Calc<P: Problem>: Send + Sync {
         generator.subschema_for::<Self::Input>()
     }
 
-    /// Returns the schema of the input.
+    /// Returns the [`subschema`](Self::subschema) of the input with its definitions.
     fn schema(&self) -> Schema {
-        schemars::schema_for!(Self::Input)
+        let mut generator = SchemaGenerator::default();
+        let mut schema = self.subschema(&mut generator);
+        schema.insert("$defs".into(), generator.take_definitions(true).into());
+
+        schema
     }
 
     /// Checks the input beyond its schema.
@@ -464,6 +470,7 @@ fn problem_schema<B: JsonSchema, P: JsonSchema>(
     );
     object.insert("allOf".into(), Value::Array(calc_if_statements));
     object.insert("additionalProperties".into(), Value::Bool(true));
+    remove_unused_definitions(&mut schema);
 
     schema
 }
@@ -513,13 +520,16 @@ fn unknown_calculation<'a>(name: &str, names: impl Iterator<Item = &'a Box<str>>
     anyhow::anyhow!("Did not find calculation {name}, available calculations are {names:?}")
 }
 
-fn schema_validate(schema: &Value, value: &Value) -> Result<()> {
+pub(crate) fn schema_validate(schema: &Value, value: &Value) -> Result<()> {
     let validator = jsonschema::validator_for(schema).context("Invalid schema")?;
 
     let mut errors = Vec::new();
     for err in validator.iter_errors(value) {
         push_error(&err, &mut errors);
     }
+    // a value that has to match two schemas can have the same error in both
+    let mut seen = HashSet::new();
+    errors.retain(|x| seen.insert((x.path.clone(), x.message.clone())));
 
     if !errors.is_empty() {
         anyhow::bail!(ValidationErrors(errors))
@@ -568,11 +578,11 @@ fn push_error(err: &jsonschema::ValidationError<'_>, out: &mut Vec<ValidationErr
 
             not_allowed_message(err, &variant_names(err, context))
         }
-        ValidationErrorKind::Enum { options } => {
-            let options = options.as_array().expect("Enum options must be a JSON array");
-
-            not_allowed_message(err, &options.iter().collect::<Vec<_>>())
-        }
+        ValidationErrorKind::Enum { options } => not_in_enum_message(err, options),
+        ValidationErrorKind::PropertyNames { error } => match error.kind() {
+            ValidationErrorKind::Enum { options } => not_in_enum_message(error, options),
+            _ => err.to_string(),
+        },
         _ => err.to_string(),
     };
 
@@ -580,6 +590,13 @@ fn push_error(err: &jsonschema::ValidationError<'_>, out: &mut Vec<ValidationErr
         path: path_of(err),
         message,
     });
+}
+
+/// Returns the message of the value with the error `err` that is none of `options`, an array.
+fn not_in_enum_message(err: &jsonschema::ValidationError<'_>, options: &Value) -> String {
+    let options = options.as_array().expect("Enum options must be a JSON array");
+
+    not_allowed_message(err, &options.iter().collect::<Vec<_>>())
 }
 
 /// Returns the message of the value with the error `err` that is none of `allowed`.

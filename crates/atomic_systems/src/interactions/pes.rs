@@ -203,11 +203,15 @@ impl PesPolarizationScalings {
 #[derive(Clone, Copy, Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PesPolarizationScaling {
+    /// scaling factor
     pub scaling: f64,
+    /// part of the curves that is scaled, by default the whole curves
     #[serde(default)]
     pub scaling_type: PecScalingType,
+    /// total electronic spin of the scaled surface, all surfaces if absent
     #[serde(default)]
     pub configuration: Option<SpinConfiguration>,
+    /// components that are scaled, by default all
     #[serde(default)]
     pub legendre_components: LegendreComponents,
 }

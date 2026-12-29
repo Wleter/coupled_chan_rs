@@ -21,6 +21,11 @@ use coupled_chan::bound::{
     WaveFunction,
 };
 use coupled_chan::coupling::CollisionWMatrix;
+use schemars::{
+    JsonSchema,
+    Schema,
+    SchemaGenerator,
+};
 use serde::Deserialize;
 use serde_json::Number;
 use unit_systems::atomic_units;
@@ -45,6 +50,7 @@ use crate::modifier::{
     ModifierRegistry,
     Modify,
 };
+use crate::parameter_schema::name_searched_parameters;
 use crate::record::Record;
 
 /// The range of the parameter in which bound states are searched for. All fields have to name the
@@ -357,6 +363,14 @@ impl<I> SingleCalc<I> for BoundStatesCalc<I> {
     type Input = BoundStateCalcInput;
     type Data = BoundStateData;
 
+    /// Returns the schema of the input, in which `dependant` has the parameters of the modifiers.
+    fn input_schema(&self, generator: &mut SchemaGenerator) -> Schema {
+        let mut schema = BoundStateCalcInput::json_schema(generator);
+        name_searched_parameters(&mut schema, &self.registry, generator);
+
+        schema
+    }
+
     fn validate_input(&self, input: &BoundStateCalcInput) -> Result<()> {
         input.setup()?;
         DependantSearch::new(&self.registry, &input.dependant, &input.search)?;
@@ -530,6 +544,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::dependence::DependenceCalc;
+    use crate::problem::schema_validate;
     use crate::record::test_utils::{
         list,
         record_batch,
@@ -722,5 +738,79 @@ mod tests {
         data.wave_function = None;
         let row = record_batch(&data);
         assert!(row["distances"].is_null(0) && row["wave_function"].is_null(0));
+    }
+
+    /// Returns the problems of an input changed by `change`, by the schema of the calculation with
+    /// the grid parameters of `bound_states_mods` and the search parameters `energy` and `depth`.
+    fn schema_problems(change: serde_json::Value) -> String {
+        let search = bound_states_search_mods().with("depth", ModifierRecipe::set_input(|i: &ParamsInputs| i.depth));
+        let calc = DependenceCalc::new(BoundStatesCalc::new(search), bound_states_mods());
+        let mut generator = SchemaGenerator::default();
+        let mut schema = calc.input_schema_with_grid(&mut generator);
+        schema.insert("$defs".into(), generator.take_definitions(true).into());
+
+        let mut input = json!({
+            "save_filepath": "bounds",
+            "dependant": { "min": { "energy": [-1, "GHz"] }, "max": { "energy": [0, "GHz"] }, "err": { "energy": [1, "Hz"] } },
+            "r_min": [1, "bohr"],
+            "r_match": [2, "bohr"],
+            "r_max": [3, "bohr"],
+            "propagator": { "type": "johnson_log_deriv", "step": { "type": "fixed", "dr": [1, "bohr"] } },
+        });
+        for (key, value) in change.as_object().unwrap() {
+            input[key] = value.clone();
+        }
+
+        schema_validate(schema.as_value(), &input).map_or_else(|x| x.to_string(), |_| String::new())
+    }
+
+    #[test]
+    fn test_schema_names_parameters() {
+        let linear =
+            |start: serde_json::Value| json!({ "grid": { "type": "linear", "start": start, "end": start, "n": 2 } });
+        let points = |name: &str, value: serde_json::Value| {
+            let points = json!({ "type": "points", "name": name, "values": [value] });
+            json!({ "grid": { "type": "sum", "components": [points] } })
+        };
+        let search = |x: serde_json::Value| json!({ "dependant": { "min": x, "max": x, "err": x } });
+
+        for valid in [
+            json!({}),
+            linear(json!({ "r_max": [5, "bohr"] })),
+            points("r_max", json!([5, "bohr"])),
+            points("step_scaling", json!(0.5)),
+            search(json!({ "depth": 1.0 })),
+        ] {
+            assert_eq!(schema_problems(valid.clone()), "", "{valid}");
+        }
+
+        // `depth` can be searched, but is not in the modifiers of the grid
+        for (invalid, path, message) in [
+            (linear(json!({ "depth": 1.0 })), "`grid.start`", "\"r_max\", \"r_min\""),
+            (linear(json!({ "r_max": [5, "GHz"] })), "`grid.start.r_max.1`", "\"bohr\""),
+            (
+                points("depth", json!(1.0)),
+                "`grid.components.0.name`",
+                "\"r_max\", \"r_min\"",
+            ),
+            (
+                points("r_max", json!([5, "GHz"])),
+                "`grid.components.0.values.0.1`",
+                "\"bohr\"",
+            ),
+            (
+                search(json!({ "r_max": [5, "bohr"] })),
+                "`dependant.min`",
+                "\"depth\", \"energy\"",
+            ),
+        ] {
+            let problems = schema_problems(invalid);
+            assert!(problems.contains(path) && problems.contains(message), "{problems}");
+        }
+
+        // the limits are checked by the schema of the grid and by that of its parameters
+        let problems =
+            schema_problems(json!({ "grid": { "type": "linear", "start": 5, "end": { "r_max": [5, "bohr"] }, "n": 2 } }));
+        assert_eq!(problems.matches("`grid.start`").count(), 1, "{problems}");
     }
 }

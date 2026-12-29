@@ -29,7 +29,7 @@ pub enum ScanKind {
 ///
 /// The modifier has the name of the field, or that given after the scans, as in
 /// `#[parameter(scan, name = "magnetic_field")]`. The type of the field has to be a
-/// [`GridValue`](crate::GridValue) that can be deserialized.
+/// [`GridValue`](crate::GridValue) that can be deserialized and has a JSON schema.
 ///
 /// Fields inside a `#[parameter(nested)]` field cannot be scanned this way, also if they are marked
 /// in their own struct. They and changes other than setting a field need a

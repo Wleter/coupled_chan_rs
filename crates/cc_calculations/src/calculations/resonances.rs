@@ -3,6 +3,11 @@ use std::mem::swap;
 use anyhow::Result;
 use cc_system::System;
 use hilbert_space::faer::complex::Complex64;
+use schemars::{
+    JsonSchema,
+    Schema,
+    SchemaGenerator,
+};
 use serde::Deserialize;
 use unit_systems::quantities::phys_quantities::Length;
 
@@ -18,6 +23,7 @@ use crate::calculations::scattering::{
     ScatteringCalcInput,
 };
 use crate::dependence::SingleCalc;
+use crate::parameter_schema::set_property_type;
 use crate::record::Record;
 
 #[derive(Clone, Debug, Record)]
@@ -254,6 +260,15 @@ impl<I> ResonancesCalc<I> {
 impl<I> SingleCalc<I> for ResonancesCalc<I> {
     type Input = ResonancesInput;
     type Data = ResonancesData;
+
+    /// Returns the schema of the input, with that of the bound-state calculation in `bound_input`.
+    fn input_schema(&self, generator: &mut SchemaGenerator) -> Schema {
+        let mut schema = ResonancesInput::json_schema(generator);
+        let bound_input = self.bound.input_schema(generator);
+        set_property_type(&mut schema, "bound_input", "BoundStateCalcInput", bound_input, generator);
+
+        schema
+    }
 
     fn validate_input(&self, input: &ResonancesInput) -> Result<()> {
         self.bound.validate_input(&input.bound_input)

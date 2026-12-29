@@ -10,8 +10,14 @@ use cc_system::{
     Input,
     SystemInputs,
 };
+use schemars::{
+    JsonSchema,
+    Schema,
+    SchemaGenerator,
+};
 use serde::de::DeserializeOwned;
 use serde_json::{
+    Map,
     Number,
     Value,
 };
@@ -184,6 +190,8 @@ pub struct ModifierRecipe<I, C> {
     create: Box<Create<I, C>>,
     /// The [`GridValue::quantity`] of the values.
     quantity: Option<String>,
+    /// Returns the schema of the values.
+    value_schema: fn(&mut SchemaGenerator) -> Schema,
 }
 
 impl<I: 'static, C: 'static> ModifierRecipe<I, C> {
@@ -191,7 +199,7 @@ impl<I: 'static, C: 'static> ModifierRecipe<I, C> {
     /// `apply`.
     pub fn new<V>(apply: impl Fn(&V, &mut SystemInputs<'_, I>, &mut C) + Send + Sync + 'static) -> Self
     where
-        V: GridValue + DeserializeOwned + Send + Sync + 'static,
+        V: GridValue + DeserializeOwned + JsonSchema + Send + Sync + 'static,
     {
         let apply: Arc<Apply<V, I, C>> = Arc::new(apply);
 
@@ -208,6 +216,7 @@ impl<I: 'static, C: 'static> ModifierRecipe<I, C> {
         Self {
             create: Box::new(create),
             quantity: V::quantity(),
+            value_schema: SchemaGenerator::subschema_for::<V>,
         }
     }
 
@@ -215,7 +224,7 @@ impl<I: 'static, C: 'static> ModifierRecipe<I, C> {
     /// value.
     pub fn set_input<V>(select: impl Fn(&I) -> Input<V> + Send + Sync + 'static) -> Self
     where
-        V: GridValue + DeserializeOwned + Clone + PartialEq + Send + Sync + 'static,
+        V: GridValue + DeserializeOwned + JsonSchema + Clone + PartialEq + Send + Sync + 'static,
     {
         Self::new(move |value: &V, inputs, _| {
             let input = select(inputs.handles());
@@ -231,7 +240,7 @@ impl<I: 'static, C: 'static> ModifierRecipe<I, C> {
     ) -> Self
     where
         T: Clone + PartialEq + Send + Sync + 'static,
-        V: GridValue + DeserializeOwned + Send + Sync + 'static,
+        V: GridValue + DeserializeOwned + JsonSchema + Send + Sync + 'static,
     {
         Self::new(move |value: &V, inputs, _| {
             let input = select(inputs.handles());
@@ -243,7 +252,7 @@ impl<I: 'static, C: 'static> ModifierRecipe<I, C> {
     /// value.
     pub fn set_calc<V>(set: impl Fn(&mut C, &V) + Send + Sync + 'static) -> Self
     where
-        V: GridValue + DeserializeOwned + Send + Sync + 'static,
+        V: GridValue + DeserializeOwned + JsonSchema + Send + Sync + 'static,
     {
         Self::new(move |value: &V, _, calc| set(calc, value))
     }
@@ -287,6 +296,14 @@ impl<I, C> ModifierRegistry<I, C> {
     /// there is no such recipe.
     pub fn quantity(&self, name: &str) -> Option<&str> {
         self.0.get(name)?.quantity.as_deref()
+    }
+
+    /// Returns the schemas of the values of all recipes by the names of the recipes, with shared
+    /// definitions in `generator`.
+    pub fn value_schemas(&self, generator: &mut SchemaGenerator) -> Map<String, Value> {
+        (self.0.iter())
+            .map(|(name, recipe)| (name.to_string(), (recipe.value_schema)(generator).to_value()))
+            .collect()
     }
 
     /// Adds the recipes of `other`.

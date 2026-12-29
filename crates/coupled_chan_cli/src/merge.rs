@@ -1,5 +1,6 @@
 //! Merging of input files that override each other.
 
+use cc_calculations::parameter_schema::definition_name;
 use serde_json::{
     Map,
     Value,
@@ -74,26 +75,6 @@ fn is_variant(variant: &Value, value: &Map<String, Value>) -> bool {
     }
 }
 
-/// Decodes the characters written as `%` and two hexadecimal digits, e.g. `%3C` for `<`.
-fn percent_decode(text: &str) -> String {
-    let mut parts = text.split('%');
-    let mut decoded = parts.next().unwrap_or_default().as_bytes().to_vec();
-    for part in parts {
-        match part.get(..2).and_then(|x| u8::from_str_radix(x, 16).ok()) {
-            Some(byte) => {
-                decoded.push(byte);
-                decoded.extend(&part.as_bytes()[2..]);
-            }
-            None => {
-                decoded.push(b'%');
-                decoded.extend(part.as_bytes());
-            }
-        }
-    }
-
-    String::from_utf8_lossy(&decoded).into_owned()
-}
-
 /// Merging by the parts of the schema `root`, which refer to its definitions.
 struct Schemas<'a> {
     root: &'a Value,
@@ -143,8 +124,8 @@ impl<'a> Schemas<'a> {
     /// enum, to `variants`.
     fn push_variants(&self, schema: &'a Value, variants: &mut Vec<&'a Value>) {
         if let Some(reference) = schema["$ref"].as_str() {
-            let pointer = percent_decode(reference.trim_start_matches('#'));
-            self.push_variants(self.root.pointer(&pointer).unwrap_or(&Value::Null), variants);
+            let definition = definition_name(reference).and_then(|x| self.root["$defs"].get(x));
+            self.push_variants(definition.unwrap_or(&Value::Null), variants);
         } else if let Some(alternatives) = schema["oneOf"].as_array().or(schema["anyOf"].as_array()) {
             for schema in alternatives {
                 self.push_variants(schema, variants);
@@ -287,11 +268,5 @@ mod tests {
             Value::Object(merge_files(files.map(|x| x.as_object().unwrap().clone()).to_vec(), &schema)),
             json!({ "calculation": "second", "calculation_parameters": { "r": 1, "step": { "type": "b", "y": 1 } } })
         );
-    }
-
-    #[test]
-    fn test_percent_decode() {
-        assert_eq!(percent_decode("/a/B%3Cf64%3E"), "/a/B<f64>");
-        assert_eq!(percent_decode("%C3%A9 5% %zz"), "é 5% %zz");
     }
 }

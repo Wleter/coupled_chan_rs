@@ -18,6 +18,7 @@ pub mod calculations;
 pub mod dependence;
 pub mod grid;
 pub mod modifier;
+pub mod parameter_schema;
 mod potential_scalings;
 pub mod problem;
 pub mod record;

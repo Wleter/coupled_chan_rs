@@ -130,20 +130,25 @@ impl PecScaling {
 
 /// A new value `scaling` of the scaling type `scaling_type` of a [`PecScaling`] (see
 /// [`PecScaling::modify`]).
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PecScalingChange {
+    /// scaling factor
     pub scaling: f64,
+    /// part of the curve that is scaled, by default the whole curve
     #[serde(default)]
     pub scaling_type: PecScalingType,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PecPolarizationScaling {
+    /// scaling factor
     pub scaling: f64,
+    /// part of the curves that is scaled, by default the whole curves
     #[serde(default)]
     pub scaling_type: PecScalingType,
+    /// total electronic spin of the scaled curve, all curves if absent
     #[serde(default)]
     pub configuration: Option<SpinConfiguration>,
 }
