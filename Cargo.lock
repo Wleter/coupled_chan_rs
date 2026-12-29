@@ -575,7 +575,6 @@ dependencies = [
  "json_comments",
  "molecule_shielding",
  "rotor_atom_in_b_field",
- "serde",
  "serde_json",
  "single_channel_problem",
  "toml 1.2.3+spec-1.1.0",

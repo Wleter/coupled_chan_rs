@@ -7,11 +7,11 @@ use cc_calculations::AvailableProblems;
 
 #[derive(clap::Args, Debug)]
 pub struct SchemeArgs {
-    /// input file path
+    /// name of the problem
     #[arg(short, long)]
     problem_name: Box<str>,
 
-    /// input file path
+    /// path of the file to write the JSON schema to
     #[arg(short, long)]
     save_path: PathBuf,
 }
