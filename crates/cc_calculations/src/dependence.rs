@@ -70,6 +70,7 @@ use crate::record::{
     Record,
     with_quantity_name,
 };
+use crate::resume::CalculatedPoints;
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields, rename = "DependenceCalcInput<{C}>")]
@@ -255,6 +256,12 @@ pub trait SingleCalc<I>: Send + Sync {
 /// start of the run are removed at its end. They are kept if the run is interrupted or any
 /// calculation failed. Only a single worker can replace, because workers would remove the parts of
 /// each other.
+///
+/// With [`resume`](crate::problem::ProblemInput::resume), the points that already have a result in the
+/// dataset, or for which nothing was found, are skipped, and the others are written to a new part.
+/// Points with only errors are calculated again. A point with several results is skipped also if
+/// its calculation failed or was interrupted after some of them. Only results of the same problem
+/// input count, except for the grid, `parallelism` and `save_filepath`.
 pub struct DependenceCalc<I, S: SingleCalc<I>> {
     single_calc: S,
     registry: ModifierRegistry<I, S::Input>,
@@ -334,7 +341,57 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
         Ok(())
     }
 
-    /// Runs the calculation at the points of `grid` that belong to the worker, or once without a
+    /// Returns the grid parameters and all columns of a part, which start with those of the
+    /// parameters.
+    fn columns(&self, grid: Option<&GridParams>) -> Result<(Vec<ParameterName>, Vec<Field>)> {
+        let parameters = grid.map_or(Ok(vec![]), |grid| grid.names(&self.registry))?;
+        let mut columns: Vec<Field> = (parameters.iter())
+            .map(|name| {
+                let field = Option::<f64>::field(&name.to_string());
+
+                match self.registry.quantity(&name.modifier) {
+                    Some(quantity) => with_quantity_name(field, quantity.into()),
+                    None => field,
+                }
+            })
+            .collect();
+        columns.extend(result_columns::<S::Data>());
+
+        Ok((parameters, columns))
+    }
+
+    /// Returns the indices of the points of `grid` for the worker `worker` of `workers`: every
+    /// `workers`-th one from `worker` on, without those in `calculated`. Without a grid the only
+    /// point is 0, for every worker.
+    ///
+    /// The calculated points are left out last, so that the points of a worker do not depend on
+    /// what the others have calculated when it starts.
+    fn points(
+        &self,
+        grid: Option<&GridParams>,
+        worker: usize,
+        workers: usize,
+        calculated: &CalculatedPoints,
+    ) -> Result<Vec<usize>> {
+        let Some(grid) = grid else {
+            return Ok(if calculated.contains(&[]) { vec![] } else { vec![0] });
+        };
+        let parameters = grid.names(&self.registry)?;
+
+        let mut points = vec![];
+        for index in (0..grid.size()).skip(worker).step_by(workers) {
+            let point = grid
+                .get(index, &self.registry)
+                .with_context(|| format!("grid point {index}"))?;
+            if !calculated.contains(&parameter_values(&parameters, &point)) {
+                points.push(index);
+            }
+        }
+
+        Ok(points)
+    }
+
+    /// Runs the calculation at the points of `grid` given by `execution`, or once without a
     /// grid, and passes the point and each of its results to `save`, in arbitrary order. A point
     /// without results is passed once, with `None`, and one with inputs rejected by `validate`
     /// once, with the error.
@@ -374,13 +431,11 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
         };
 
         if let Some(grid) = grid {
-            let indices: Vec<usize> = (0..grid.size()).skip(execution.worker).step_by(execution.workers).collect();
-
-            // each split of the indices gets a copy of `system`, which `evaluate` copies again per
+            // each split of the points gets a copy of `system`, which `evaluate` copies again per
             // point, so that the split's copy stays at the built state
             ParallelExecutor::new(system)
                 .with_parallelism(execution.parallelism)
-                .par_execute(indices, |system, index| {
+                .par_execute(execution.points, |system, index| {
                     let point = grid
                         .get(index, &self.registry)
                         .with_context(|| format!("grid point {index}"))?;
@@ -427,27 +482,14 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
     where
         System<I>: Send,
     {
-        let parameters = grid.map_or(Ok(vec![]), |grid| grid.names(&self.registry))?;
-        let mut columns: Vec<Field> = (parameters.iter())
-            .map(|name| {
-                let field = Option::<f64>::field(&name.to_string());
-
-                match self.registry.quantity(&name.modifier) {
-                    Some(quantity) => with_quantity_name(field, quantity.into()),
-                    None => field,
-                }
-            })
-            .collect();
-        columns.extend(result_columns::<S::Data>());
+        let (parameters, columns) = self.columns(grid)?;
         let part = Mutex::new(create(columns.clone())?);
         let schema = Arc::new(ArrowSchema::new(columns));
 
         let failed = self.scan(system, calc, grid, execution, validate, |point, result| {
-            let parameter = |name: &ParameterName| {
-                let i = point.names.iter().position(|x| x == name)?;
-                point.numbers[i].as_f64()
-            };
-            let mut row: Vec<ArrayRef> = (parameters.iter()).map(|name| parameter(name).to_row()).collect();
+            let mut row: Vec<ArrayRef> = (parameter_values(&parameters, point).iter())
+                .map(ColumnValue::to_row)
+                .collect();
             match &result {
                 Ok(data) => row.extend(data.row()),
                 Err(_) => row.extend(None::<S::Data>.row()),
@@ -468,11 +510,21 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
 }
 
 /// The column with the error of a failed calculation, null for a successful one.
-const ERROR_COLUMN: &str = "error";
+pub(crate) const ERROR_COLUMN: &str = "error";
 
 /// Returns the columns after those of the grid parameters.
 fn result_columns<D: Record>() -> impl Iterator<Item = Field> {
     D::columns().into_iter().chain([Option::<String>::field(ERROR_COLUMN)])
+}
+
+/// Returns the numbers of `parameters` at `point`, `None` for those that it does not set.
+fn parameter_values<M: ?Sized>(parameters: &[ParameterName], point: &GridPoint<M>) -> Vec<Option<f64>> {
+    (parameters.iter())
+        .map(|name| {
+            let i = point.names.iter().position(|x| x == name)?;
+            point.numbers[i].as_f64()
+        })
+        .collect()
 }
 
 impl<P, S> Calc<P> for DependenceCalc<ProblemInputs<P>, S>
@@ -491,19 +543,36 @@ where
     }
 
     fn run(&self, input: TypedProblemInput<P::BasisRecipe, P::Params, Self::Input>) -> Result<()> {
-        let execution = input.execution(input.calc_parameters.parallelism);
         let header = input.header();
         ensure!(
             !input.replace || input.workers == 1,
             "results cannot be replaced by a run divided over workers"
+        );
+        ensure!(
+            !(input.replace && input.resume),
+            "a run cannot both resume and replace earlier ones"
         );
         let replace = input.replace;
         let DependenceCalcInput {
             save_filepath,
             calc,
             grid,
-            parallelism: _,
+            parallelism,
         } = input.calc_parameters;
+
+        let calculated = if input.resume {
+            let (parameters, columns) = self.columns(grid.as_ref())?;
+            CalculatedPoints::read(&save_filepath, &header, &columns, parameters.len())?
+        } else {
+            CalculatedPoints::default()
+        };
+        let points = self.points(grid.as_ref(), input.worker, input.workers, &calculated)?;
+        if input.resume {
+            println!("{} points left to calculate", points.len());
+            if points.is_empty() {
+                return Ok(());
+            }
+        }
 
         let replaced = if replace {
             list_parts(&save_filepath).with_context(|| format!("could not read {}", save_filepath.display()))?
@@ -512,6 +581,7 @@ where
         };
 
         let system = P::system(input.basis_recipe, input.parameters);
+        let execution = Execution { points, parallelism };
         let (mut file, failed) =
             self.write_part(system, &calc, grid.as_ref(), execution, validate_inputs::<P>, |columns| {
                 Ok(create_part(&save_filepath, columns, header)?)
@@ -533,13 +603,10 @@ where
     }
 }
 
-/// How the points of a grid are distributed: every `workers`-th point from `worker` on, over the
-/// threads of `parallelism`.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Execution {
-    pub(crate) parallelism: Parallelism,
-    pub(crate) worker: usize,
-    pub(crate) workers: usize,
+/// The indices of the points of a grid to calculate and the threads for them.
+struct Execution {
+    points: Vec<usize>,
+    parallelism: Parallelism,
 }
 
 /// Returns an error if any calculation of a scan failed.
@@ -873,17 +940,19 @@ mod tests {
     /// number of failed calculations.
     fn rows(grid: serde_json::Value, worker: usize, workers: usize) -> (Vec<Row>, usize) {
         let grid: Option<GridParams> = serde_json::from_value(grid).unwrap();
-        let execution = Execution {
-            parallelism: Parallelism::Rayon(2),
-            worker,
-            workers,
-        };
-        let (part, failed) = DependenceCalc::new(RootCalc, root_registry())
+        let calc = DependenceCalc::new(RootCalc, root_registry());
+        let points = calc
+            .points(grid.as_ref(), worker, workers, &CalculatedPoints::default())
+            .unwrap();
+        let (part, failed) = calc
             .write_part(
                 default_toy().system,
                 &RootInput { x: 9.0, scale: 1.0 },
                 grid.as_ref(),
-                execution,
+                Execution {
+                    points,
+                    parallelism: Parallelism::Rayon(2),
+                },
                 |_| Ok(()),
                 |columns| Ok(PartWriter::new(Vec::new(), columns, HashMap::new())?),
             )
@@ -933,6 +1002,31 @@ mod tests {
         assert_eq!(first, expected);
     }
 
+    /// The points of a worker are chosen before the calculated ones are left out, so that no point
+    /// is lost or repeated if the workers start at different times.
+    #[test]
+    fn test_points_left() {
+        let calc = DependenceCalc::new(RootCalc, root_registry());
+        let grid = json!({ "type": "sum", "components": [points("x", &[1.0, 2.0, 3.0, 4.0]), points("scale", &[2.0])] });
+        let grid: GridParams = serde_json::from_value(grid).unwrap();
+        let left = |worker, workers, calculated: &[[Option<f64>; 2]]| {
+            let calculated = CalculatedPoints(calculated.iter().map(|x| x.to_vec()).collect());
+
+            calc.points(Some(&grid), worker, workers, &calculated).unwrap()
+        };
+
+        assert_eq!(left(0, 1, &[]), [0, 1, 2, 3, 4]);
+        let calculated = [[Some(1.0), None], [Some(4.0), None], [None, Some(2.0)]];
+        assert_eq!(left(0, 1, &calculated), [1, 2]);
+        assert_eq!(left(0, 2, &calculated), [2]);
+        assert_eq!(left(1, 2, &calculated), [1]);
+
+        // the only point without a grid
+        for (calculated, expected) in [(vec![], vec![0]), (vec![vec![]], vec![])] {
+            assert_eq!(calc.points(None, 0, 1, &CalculatedPoints(calculated)).unwrap(), expected);
+        }
+    }
+
     /// A parameter is null at the points that do not set it, and has no column if the grid does
     /// not.
     #[test]
@@ -960,17 +1054,15 @@ mod tests {
         };
         let grid = json!({ "type": "cartesian", "components": [points("l_max", &[0, 1]), points("m_max", &[0, 1])] });
         let grid: GridParams = serde_json::from_value(grid).unwrap();
-        let execution = Execution {
-            parallelism: Parallelism::Rayon(2),
-            worker: 0,
-            workers: 1,
-        };
         let (part, failed) = trace_dependence()
             .write_part(
                 toy(Arc::clone(&builds)),
                 &TraceInput::default(),
                 Some(&grid),
-                execution,
+                Execution {
+                    points: (0..4).collect(),
+                    parallelism: Parallelism::Rayon(2),
+                },
                 validate,
                 |columns| Ok(PartWriter::new(Vec::new(), columns, HashMap::new())?),
             )
@@ -1005,17 +1097,15 @@ mod tests {
     /// Without a grid the inputs are those of the file, which are checked before the run.
     #[test]
     fn test_no_check_without_grid() {
-        let execution = Execution {
-            parallelism: Parallelism::Seq,
-            worker: 0,
-            workers: 1,
-        };
         let (_, failed) = trace_dependence()
             .write_part(
                 default_toy().system,
                 &TraceInput::default(),
                 None,
-                execution,
+                Execution {
+                    points: vec![0],
+                    parallelism: Parallelism::Seq,
+                },
                 |_| bail!("checked again"),
                 |columns| Ok(PartWriter::new(Vec::new(), columns, HashMap::new())?),
             )
@@ -1034,16 +1124,21 @@ mod tests {
             "components": [points("x", &[4.0]), { "type": "points", "name": "distance", "values": [[1.0, "nm"]] }]
         });
         let grid: GridParams = serde_json::from_value(grid).unwrap();
-        let execution = Execution {
-            parallelism: Parallelism::Seq,
-            worker: 0,
-            workers: 1,
-        };
 
         let input = RootInput { x: 0.0, scale: 1.0 };
         let create = |columns| Ok(PartWriter::new(Vec::new(), columns, HashMap::new())?);
         let (part, _) = calc
-            .write_part(default_toy().system, &input, Some(&grid), execution, |_| Ok(()), create)
+            .write_part(
+                default_toy().system,
+                &input,
+                Some(&grid),
+                Execution {
+                    points: vec![0],
+                    parallelism: Parallelism::Seq,
+                },
+                |_| Ok(()),
+                create,
+            )
             .unwrap();
 
         let schema = StreamReader::try_new(part.as_slice(), None).unwrap().schema();

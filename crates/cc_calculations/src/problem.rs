@@ -28,10 +28,6 @@ use serde_json::Value;
 
 use crate::InputData;
 use crate::calculations::standard::standard_calculations;
-use crate::dependence::{
-    Execution,
-    Parallelism,
-};
 use crate::modifier::ModifierRegistry;
 use crate::parameter_schema::{
     name_channel_fields,
@@ -57,6 +53,9 @@ pub struct ProblemInput {
     /// Whether the results replace those of earlier runs in the same dataset, see
     /// [`DependenceCalc`](crate::dependence::DependenceCalc).
     pub replace: bool,
+    /// Whether to skip the points that already have results in the dataset, see
+    /// [`DependenceCalc`](crate::dependence::DependenceCalc).
+    pub resume: bool,
 }
 
 /// The checked input of a [`Calc`]: that of the problem and that of the calculation.
@@ -74,17 +73,11 @@ pub struct TypedProblemInput<B: InputData, P: InputData, I: InputData> {
     pub workers: usize,
     /// Whether the results replace those of earlier runs, see [`ProblemInput::replace`].
     pub replace: bool,
+    /// Whether to skip the points that already have results, see [`ProblemInput::resume`].
+    pub resume: bool,
 }
 
 impl<B: InputData, P: InputData, I: InputData> TypedProblemInput<B, P, I> {
-    pub(crate) fn execution(&self, parallelism: Parallelism) -> Execution {
-        Execution {
-            parallelism,
-            worker: self.worker,
-            workers: self.workers,
-        }
-    }
-
     /// Returns the header of the dataset with the results, for
     /// [`create_part`](cc_dataset::create_part): the problem input (`input`, JSON), the
     /// `worker` and number of `workers`, the version of this crate (`code_version`) and the `units`
@@ -323,8 +316,8 @@ fn attribute_mods<P: Problem, C: 'static>(scan: ScanKind) -> ModifierRegistry<Pr
 ///
 /// Its [`run`](Self::run) then has to do what `DependenceCalc` does otherwise: go over the points,
 /// take the share of this worker, or reject more than one worker, check changed inputs of the
-/// problem with [`Problem::validate`], save the results, and follow or reject `replace`. The system
-/// is built by [`Problem::system`]. A dataset with the
+/// problem with [`Problem::validate`], save the results, and follow or reject `replace` and
+/// `resume`. The system is built by [`Problem::system`]. A dataset with the
 /// [`header`](TypedProblemInput::header) of the input can be read like those of the other
 /// calculations.
 pub trait Calc<P: Problem>: Send + Sync {
@@ -386,6 +379,7 @@ impl<P: Problem, C: Calc<P>> DynCalc<P> for C {
                 worker: input.worker,
                 workers: input.workers,
                 replace: input.replace,
+                resume: input.resume,
             },
         )
     }
@@ -520,6 +514,7 @@ fn parse_input<B: InputData, P: InputData>(
         worker: problem_input.worker,
         workers: problem_input.workers,
         replace: problem_input.replace,
+        resume: problem_input.resume,
     };
 
     Ok((problem_input.calculation, input))

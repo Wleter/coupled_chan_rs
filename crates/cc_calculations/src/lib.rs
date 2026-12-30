@@ -22,6 +22,7 @@ pub mod parameter_schema;
 mod potential_scalings;
 pub mod problem;
 pub mod record;
+mod resume;
 mod scan;
 #[cfg(test)]
 mod toy;

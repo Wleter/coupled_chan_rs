@@ -39,6 +39,12 @@ pub struct ProblemArgs {
     /// available with more than one worker
     #[arg(short, long)]
     replace: bool,
+
+    /// skip the points that already have results from the same input in the output directory, e.g.
+    /// of an interrupted run, also if only some of the bound states of a point were calculated;
+    /// points without any result that failed are calculated again
+    #[arg(long, conflicts_with = "replace")]
+    resume: bool,
 }
 
 impl ProblemArgs {
@@ -51,7 +57,13 @@ impl ProblemArgs {
         let schema = problems.scheme_for(problem_name)?;
         let input = merge_files(files, &schema);
 
-        problems.run(into_problem_input(input, self.worker, self.workers, self.replace)?)
+        problems.run(into_problem_input(
+            input,
+            self.worker,
+            self.workers,
+            self.replace,
+            self.resume,
+        )?)
     }
 }
 
@@ -141,13 +153,14 @@ pub fn parse_input(path: impl AsRef<Path>) -> Result<Value> {
 ///
 /// # Errors
 ///
-/// Returns an error if `input` lacks a field of the input or has an unknown one. The worker and
-/// `replace` are not fields of the input, as they differ between runs of it.
+/// Returns an error if `input` lacks a field of the input or has an unknown one. The worker,
+/// `replace` and `resume` are not fields of the input, as they differ between runs of it.
 pub fn into_problem_input(
     mut input: Map<String, Value>,
     worker: usize,
     workers: usize,
     replace: bool,
+    resume: bool,
 ) -> Result<ProblemInput> {
     input.remove("$schema");
 
@@ -155,6 +168,7 @@ pub fn into_problem_input(
         ("worker", worker.into()),
         ("workers", workers.into()),
         ("replace", replace.into()),
+        ("resume", resume.into()),
     ];
     for (key, value) in options {
         ensure!(

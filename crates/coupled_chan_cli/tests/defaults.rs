@@ -156,11 +156,14 @@ fn test_problem_input_fields() {
         });
         input[key] = value;
 
-        into_problem_input(input.as_object().unwrap().clone(), 1, 2, false)
+        into_problem_input(input.as_object().unwrap().clone(), 1, 2, false, true)
     };
 
     let input = with_field("$schema", "scheme.json".into()).unwrap();
-    assert_eq!((input.worker, input.workers, input.replace), (1, 2, false));
+    assert_eq!(
+        (input.worker, input.workers, input.replace, input.resume),
+        (1, 2, false, true)
+    );
 
     for (key, message) in [("parameter", "unknown field `parameter`"), ("worker", "command line")] {
         let error = format!("{:#}", with_field(key, 0.into()).err().unwrap());

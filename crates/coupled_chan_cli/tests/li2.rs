@@ -327,6 +327,36 @@ fn test_replace() {
     assert!(names.iter().all(|x| !earlier.contains(x)));
 }
 
+/// A resumed run calculates only the points that the dataset lacks.
+#[test]
+fn test_resume() {
+    let dir = empty_dir("resume");
+    let dataset = dir.join("bounds");
+    run_input(&dir, "bounds", &[]);
+    let single = read_rows(&dataset, "magnetic_field");
+    fs::remove_dir_all(&dataset).unwrap();
+
+    // 0 and 800 G, then the point between them
+    run_input(&dir, "bounds", &["-W", "2", "-w", "0"]);
+    assert_eq!(read_rows(&dataset, "magnetic_field").len(), 3);
+    run_input(&dir, "bounds", &["--resume"]);
+    let resumed = read_rows(&dataset, "magnetic_field");
+
+    assert_eq!(single.len(), resumed.len());
+    for (a, b) in single.iter().zip(&resumed) {
+        assert_eq!(a.columns(), b.columns());
+    }
+
+    // nothing is left, so no file is added
+    let files = file_names(&dataset);
+    assert_eq!(files.len(), 2);
+    run_input(&dir, "bounds", &["--resume"]);
+    assert_eq!(file_names(&dataset), files);
+
+    let both = output(&dir, &["problem", "-i", &input_path("bounds"), "--resume", "--replace"]);
+    assert!(!both.status.success());
+}
+
 /// The schemas in `example_inputs`, used by editors, are those of the problems.
 #[test]
 fn test_example_schemas() {

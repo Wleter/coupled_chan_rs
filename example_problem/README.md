@@ -28,8 +28,9 @@ build takes a few minutes, the calculations less than a second.
     cargo run -- problem -i input/excitation.json5
     cargo run -- problem -i input/scattering.json5
 
-Each calculation writes the dataset `outputs/<name>`. Running it again adds a file to the dataset; after changing
-anything but the grid, add `--replace` to remove the files of earlier runs. The Python package `coupled_chan_py` of the
+Each calculation writes the dataset `outputs/<name>`. Running it again adds a file to the dataset, with `--resume`
+only for points without results. After changing anything but the grid, add `--replace` to remove the files of earlier
+runs. The Python package `coupled_chan_py` of the
 repository reads the datasets:
 
     from cc_analysis.dataset import read

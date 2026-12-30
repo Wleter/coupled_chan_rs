@@ -94,6 +94,7 @@ fn levels(test: &str, names: [&str; 2], a_hifi: [f64; 2], grid: Option<Value>) -
         worker: 0,
         workers: 1,
         replace: false,
+        resume: false,
     });
 
     let parts = list_parts(&dir).unwrap();

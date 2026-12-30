@@ -33,8 +33,8 @@ The commands are for bash, the times for 12 threads.
         cargo run --release -p coupled_chan_cli -- problem -i example_inputs/2CaF/$name.json5
     done
 
-A calculation can be stopped: the points calculated so far are read, with a warning. For fewer points, lower `n` in the
-grid of the input.
+A calculation can be stopped: the points calculated so far are read, with a warning. Run it again with `--resume` to
+calculate only the missing and the failed points. For fewer points, lower `n` in the grid of the input.
 
 Each calculation writes the dataset `outputs/<script>/<name>`. Running it again adds a file to the dataset, which is
 useful to add points; of points calculated several times, the reader keeps the newest. After changing anything but the

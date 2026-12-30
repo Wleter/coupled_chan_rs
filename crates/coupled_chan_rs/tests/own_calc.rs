@@ -98,7 +98,7 @@ impl Calc<OneStateProblem> for EnergyChangesCalc {
     type Input = EnergyChangesInput;
 
     fn run(&self, input: TypedProblemInput<OneStateBasis, OneStateParams, EnergyChangesInput>) -> Result<()> {
-        ensure!(input.workers == 1 && !input.replace, "not supported");
+        ensure!(input.workers == 1 && !input.replace && !input.resume, "not supported");
         let header = input.header();
         let EnergyChangesInput { energies, save_filepath } = input.calc_parameters;
 
@@ -139,6 +139,7 @@ fn test_own_calc() {
         worker: 0,
         workers: 1,
         replace: false,
+        resume: false,
     };
     OneStateProblem.run(input).unwrap();
 
