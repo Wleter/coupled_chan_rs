@@ -120,11 +120,14 @@ impl RotorSpins {
         labels[self.s].m + labels[self.i_a].m + labels[self.i_b].m
     }
 
+    /// Names of the projections of the spins `s`, `i_a`, `i_b`.
+    pub(crate) const PROJECTIONS: [&'static str; 3] = ["m_s", "m_i_a", "m_i_b"];
+
     /// Returns the nonzero spins, whose projections distinguish states of the rotor, with the names
     /// of the projections: `m_s`, `m_i_a`, `m_i_b`.
     pub(crate) fn nonzero(&self, space: &FactorSpace) -> Vec<(&'static str, FactorId<Spin>)> {
-        [("m_s", self.s), ("m_i_a", self.i_a), ("m_i_b", self.i_b)]
-            .into_iter()
+        (Self::PROJECTIONS.into_iter())
+            .zip([self.s, self.i_a, self.i_b])
             .filter(|&(_, spin)| space.factor_labels(spin).len() > 1)
             .collect()
     }

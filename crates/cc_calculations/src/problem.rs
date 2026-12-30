@@ -12,6 +12,7 @@ use anyhow::{
 };
 use cc_system::{
     GraphBuilder,
+    NameFields,
     Parameters,
     System,
     SystemInputs,
@@ -32,7 +33,10 @@ use crate::dependence::{
     Parallelism,
 };
 use crate::modifier::ModifierRegistry;
-use crate::parameter_schema::remove_unused_definitions;
+use crate::parameter_schema::{
+    name_channel_fields,
+    remove_unused_definitions,
+};
 use crate::scan::{
     Scan,
     ScanKind,
@@ -233,6 +237,17 @@ pub trait Problem: Send + Sync + Sized + 'static {
     /// parameters.
     fn build(graph: GraphBuilder, inputs: ProblemInputs<Self>) -> System<ProblemInputs<Self>>;
 
+    /// Returns the fields that name the asymptotic channels, for the schema of the input; by
+    /// default `None`, for a system without named channels.
+    ///
+    /// A problem that gives its system [`channel_states`](cc_system::SystemBuilder::channel_states)
+    /// returns the fields of their names here. If the fields depend on the basis recipe, these are
+    /// all that can occur. They only describe the input: a name is looked up among the channels of
+    /// the system.
+    fn channel_fields() -> Option<NameFields> {
+        None
+    }
+
     /// Returns the modifiers of the basis recipe for the grids of scattering, bound-state and
     /// resonance calculations, by default those of its fields marked with `scan`.
     fn basis_mods<C: 'static>() -> ModifierRegistry<ProblemInputs<Self>, C> {
@@ -383,9 +398,12 @@ impl<P: Problem> DynProblem for P {
 
     fn schema(&self) -> Schema {
         problem_schema::<P::BasisRecipe, P::Params>(P::NAME, P::DESCRIPTION, |generator| {
-            (P::calculations().iter())
+            let calcs = (P::calculations().iter())
                 .map(|(name, calc)| (name.clone(), calc.subschema(generator)))
-                .collect()
+                .collect();
+            name_channel_fields(P::channel_fields().as_ref(), generator);
+
+            calcs
         })
     }
 

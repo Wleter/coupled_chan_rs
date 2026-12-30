@@ -44,6 +44,7 @@ use coupled_chan_rs::atomic_systems::rotor_rotor::{
 };
 use coupled_chan_rs::atomic_systems::selection::StateSelection;
 use coupled_chan_rs::cc_system::{
+    NameFields,
     RadialTerm,
     ScalarSource,
     au,
@@ -294,6 +295,10 @@ impl Problem for MoleculeShieldingProblem {
         system.channel_states(channel_states);
 
         builder.build()
+    }
+
+    fn channel_fields() -> Option<NameFields> {
+        Some(DressedRotorRotor::all_name_fields())
     }
 
     fn basis_mods<C: 'static>() -> ModifierRegistry<MoleculeShieldingInputs, C> {

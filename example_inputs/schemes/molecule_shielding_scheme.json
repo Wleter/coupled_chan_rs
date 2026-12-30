@@ -256,16 +256,36 @@
       "description": "The name of the entrance channel: the numbers of the channel by their fields, see\n[`ChannelNames::find`](cc_system::ChannelNames::find).",
       "oneOf": [
         {
-          "additionalProperties": { "$ref": "#/$defs/HalfI32Scheme" },
-          "description": "quantum numbers of the channel, e.g. `l`, `m_l` and `f`, `m_f` of each atom;\nthose of the relative motion can be left out for the lowest `l`",
-          "properties": { "type": { "const": "labels", "type": "string" } },
+          "additionalProperties": false,
+          "description": "quantum numbers of the channel, e.g. `l`, `m_l` and `f`, `m_f` of each atom, without those\nof zero spins of a molecule;\nthose of the relative motion can be left out for the lowest `l`",
+          "properties": {
+            "l": { "$ref": "#/$defs/HalfI32Scheme" },
+            "m_a": { "$ref": "#/$defs/HalfI32Scheme" },
+            "m_b": { "$ref": "#/$defs/HalfI32Scheme" },
+            "m_i_a_a": { "$ref": "#/$defs/HalfI32Scheme" },
+            "m_i_a_b": { "$ref": "#/$defs/HalfI32Scheme" },
+            "m_i_b_a": { "$ref": "#/$defs/HalfI32Scheme" },
+            "m_i_b_b": { "$ref": "#/$defs/HalfI32Scheme" },
+            "m_l": { "$ref": "#/$defs/HalfI32Scheme" },
+            "m_s_a": { "$ref": "#/$defs/HalfI32Scheme" },
+            "m_s_b": { "$ref": "#/$defs/HalfI32Scheme" },
+            "n_a": { "$ref": "#/$defs/HalfI32Scheme" },
+            "n_b": { "$ref": "#/$defs/HalfI32Scheme" },
+            "type": { "const": "labels", "type": "string" }
+          },
           "required": ["type"],
           "type": "object"
         },
         {
-          "additionalProperties": { "format": "int32", "type": "integer" },
+          "additionalProperties": false,
           "description": "quantum numbers of the relative motion and the energy level of each particle, counted from\n0; those of the relative motion can be left out for the lowest `l`",
-          "properties": { "type": { "const": "levels", "type": "string" } },
+          "properties": {
+            "l": { "format": "int32", "type": "integer" },
+            "level_a": { "format": "int32", "type": "integer" },
+            "level_b": { "format": "int32", "type": "integer" },
+            "m_l": { "format": "int32", "type": "integer" },
+            "type": { "const": "levels", "type": "string" }
+          },
           "required": ["type"],
           "type": "object"
         }

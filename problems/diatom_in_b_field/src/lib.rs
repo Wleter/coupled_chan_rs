@@ -130,6 +130,15 @@ fn pec_scaling<C: 'static>() -> ModifierRecipe<DiatomInputs, C> {
     pec_scaling_recipe(|i: &DiatomInputs| (i.params.pecs, i.params.scalings))
 }
 
+/// Returns the fields of the names of the channels: `l`, `m_l` and `f`, `m_f` of each atom.
+fn channel_fields() -> NameFields {
+    NameFields {
+        relative: ["l", "m_l"].map(Into::into).to_vec(),
+        labels: [["f_a", "m_f_a"], ["f_b", "m_f_b"]].map(|x| x.map(Into::into).to_vec()),
+        levels: ["level_a".into(), "level_b".into()],
+    }
+}
+
 impl Problem for DiatomInBFieldProblem {
     type BasisRecipe = DiatomInBFieldBasis;
     type Params = DiatomInBFieldParams;
@@ -235,11 +244,6 @@ impl Problem for DiatomInBFieldProblem {
                                                      transformation,
                                                      one_m_l| {
             let (_, diatom) = &*structure;
-            let fields = NameFields {
-                relative: ["l", "m_l"].map(Into::into).to_vec(),
-                labels: [["f_a", "m_f_a"], ["f_b", "m_f_b"]].map(|x| x.map(Into::into).to_vec()),
-                levels: ["level_a".into(), "level_b".into()],
-            };
 
             Some(named_channels(
                 &basis,
@@ -252,12 +256,16 @@ impl Problem for DiatomInBFieldProblem {
                 [&states_a.names, &states_b.names],
                 [&states_a.vectors, &states_b.vectors],
                 recipe.is_homonuclear(),
-                fields,
+                channel_fields(),
             ))
         });
         builder.system().channel_states(channel_states);
 
         builder.build()
+    }
+
+    fn channel_fields() -> Option<NameFields> {
+        Some(channel_fields())
     }
 
     fn basis_mods<C: 'static>() -> ModifierRegistry<DiatomInputs, C> {

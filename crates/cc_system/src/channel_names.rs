@@ -66,6 +66,19 @@ pub struct NameFields {
     pub levels: [Box<str>; 2],
 }
 
+impl NameFields {
+    /// Returns the fields of a name in the given form: first of the relative motion, then of the
+    /// particles.
+    pub fn fields(&self, form: NameForm) -> Vec<Box<str>> {
+        let states = match form {
+            NameForm::Labels => self.labels.concat(),
+            NameForm::Levels => self.levels.to_vec(),
+        };
+
+        [self.relative.clone(), states].concat()
+    }
+}
+
 /// The names of all asymptotic channels, in the order of the channels.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChannelNames {
@@ -141,12 +154,7 @@ impl ChannelNames {
     /// Returns the names of the [`numbers`](ChannelName::numbers) of a channel in the given form:
     /// first of the relative motion, then of the particles.
     pub fn fields(&self, form: NameForm) -> Vec<Box<str>> {
-        let states = match form {
-            NameForm::Labels => self.fields.labels.concat(),
-            NameForm::Levels => self.fields.levels.to_vec(),
-        };
-
-        [self.fields.relative.clone(), states].concat()
+        self.fields.fields(form)
     }
 
     /// Returns the index of the first channel with the given `name`, the numbers of the channel by

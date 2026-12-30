@@ -373,19 +373,13 @@ impl DressedRotorRotor {
 
     /// Returns the fields of the names in [`Self::channel_states`].
     fn name_fields(&self) -> NameFields {
-        let labels = [(self.spins_a, "a"), (self.spins_b, "b")].map(|(spins, rotor)| {
-            let spins = spins.nonzero(&self.space).into_iter().map(|x| x.0);
+        name_fields([self.spins_a, self.spins_b].map(|spins| spins.nonzero(&self.space).into_iter().map(|x| x.0)))
+    }
 
-            (["n", "m"].into_iter().chain(spins))
-                .map(|x| format!("{x}_{rotor}").into())
-                .collect()
-        });
-
-        NameFields {
-            relative: vec!["l".into(), "m_l".into()],
-            labels,
-            levels: ["level_a".into(), "level_b".into()],
-        }
+    /// Returns the fields of the names in [`Self::channel_states`] for rotors with all spins
+    /// nonzero; the projections of zero spins are not in the names.
+    pub fn all_name_fields() -> NameFields {
+        name_fields([RotorSpins::PROJECTIONS; 2])
     }
 
     /// Returns the factor indices of the exchange partner of the product state `x`, and the phase
@@ -400,6 +394,23 @@ impl DressedRotorRotor {
         let phase = if self.l(x).is_multiple_of(2) { 1.0 } else { -1.0 };
 
         (partner, phase)
+    }
+}
+
+/// Returns the fields of the names of channels of two rotors, whose spins have the given names of
+/// their `projections`.
+fn name_fields(projections: [impl IntoIterator<Item = &'static str>; 2]) -> NameFields {
+    let [a, b] = projections;
+    let labels = |projections: Vec<&str>, rotor: &str| {
+        (["n", "m"].into_iter().chain(projections))
+            .map(|x| format!("{x}_{rotor}").into())
+            .collect()
+    };
+
+    NameFields {
+        relative: vec!["l".into(), "m_l".into()],
+        labels: [labels(a.into_iter().collect(), "a"), labels(b.into_iter().collect(), "b")],
+        levels: ["level_a".into(), "level_b".into()],
     }
 }
 

@@ -3,7 +3,14 @@
 //! The types of an input leave the names open ([`NamedValue`](crate::grid::NamedValue)), only the
 //! [`ModifierRegistry`] of a calculation has them. The schemas of the inputs therefore get
 //! definitions for the registry, with the names filled in.
+//!
+//! The fields that name an entrance channel are likewise known only to the problem, and are filled
+//! in from [`Problem::channel_fields`](crate::Problem::channel_fields).
 
+use cc_system::{
+    NameFields,
+    NameForm,
+};
 use schemars::{
     JsonSchema,
     Schema,
@@ -115,6 +122,34 @@ pub(crate) fn set_property_type(
     set_reference(property_mut(schema, key), type_name, &name);
 }
 
+/// Restricts the names of the entrance channel in the definitions of `generator` to the given
+/// `fields`, or the entrance channel to an index if the channels have no names.
+pub(crate) fn name_channel_fields(fields: Option<&NameFields>, generator: &mut SchemaGenerator) {
+    let definitions = generator.definitions_mut();
+    let Some(fields) = fields else {
+        if let Some(entrance) = definitions.get_mut("Entrance") {
+            let variants = entrance["anyOf"].as_array_mut().expect("Entrance is an untagged enum");
+            variants.retain(|x| x.get("$ref").is_none());
+        }
+        return;
+    };
+
+    let Some(name) = definitions.get_mut("EntranceName") else {
+        return;
+    };
+    for variant in name["oneOf"].as_array_mut().expect("EntranceName is a tagged enum") {
+        let form = match variant["properties"]["type"]["const"].as_str() {
+            Some("labels") => NameForm::Labels,
+            Some("levels") => NameForm::Levels,
+            form => panic!("unknown form {form:?} of a channel name"),
+        };
+        let number = std::mem::replace(&mut variant["additionalProperties"], Value::Bool(false));
+        for field in fields.fields(form) {
+            variant["properties"][&*field] = number.clone();
+        }
+    }
+}
+
 /// Removes the definitions that nothing in `schema` refers to.
 pub(crate) fn remove_unused_definitions(schema: &mut Schema) {
     let Some(Value::Object(mut unused)) = schema.remove("$defs") else {
@@ -215,6 +250,7 @@ fn set_reference(schema: &mut Value, from: &str, to: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Entrance;
 
     #[test]
     fn test_definition_name() {
@@ -239,6 +275,40 @@ mod tests {
             generator.definitions()["T(2)"],
             json!({ "const": 1, "items": { "$ref": "#/$defs/T(2)" } })
         );
+    }
+
+    #[test]
+    fn test_name_channel_fields() {
+        let definitions = |fields: Option<&NameFields>| {
+            let mut generator = SchemaGenerator::default();
+            generator.subschema_for::<Entrance>();
+            name_channel_fields(fields, &mut generator);
+
+            generator.take_definitions(true)
+        };
+        let fields = NameFields {
+            relative: vec!["l".into()],
+            labels: [vec!["k".into()], vec!["s".into()]],
+            levels: ["level".into(), "level_s".into()],
+        };
+
+        let named = definitions(Some(&fields));
+        assert_eq!(named["Entrance"]["anyOf"].as_array().unwrap().len(), 2);
+        for (variant, form, fields) in [(0, "labels", ["k", "l", "s"]), (1, "levels", ["l", "level", "level_s"])] {
+            let variant = &named["EntranceName"]["oneOf"][variant];
+            let properties = variant["properties"].as_object().unwrap();
+            let mut names: Vec<&str> = properties.keys().map(String::as_str).filter(|x| *x != "type").collect();
+            names.sort();
+
+            assert_eq!(properties["type"]["const"], form);
+            assert_eq!(names, fields);
+            assert_eq!(variant["additionalProperties"], json!(false));
+        }
+
+        let unnamed = definitions(None);
+        let variants = unnamed["Entrance"]["anyOf"].as_array().unwrap();
+        assert_eq!(variants.len(), 1);
+        assert_eq!(variants[0]["type"], "integer");
     }
 
     #[test]

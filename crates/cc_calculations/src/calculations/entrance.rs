@@ -28,7 +28,8 @@ pub enum Entrance {
 #[serde(rename_all = "snake_case")]
 #[serde(tag = "type")]
 pub enum EntranceName {
-    /// quantum numbers of the channel, e.g. `l`, `m_l` and `f`, `m_f` of each atom;
+    /// quantum numbers of the channel, e.g. `l`, `m_l` and `f`, `m_f` of each atom, without those
+    /// of zero spins of a molecule;
     /// those of the relative motion can be left out for the lowest `l`
     Labels(#[schemars(with = "BTreeMap<String, atomic_systems::HalfI32Scheme>")] BTreeMap<Box<str>, QuantumNumber>),
     /// quantum numbers of the relative motion and the energy level of each particle, counted from
