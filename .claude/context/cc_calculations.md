@@ -1,4 +1,4 @@
-<!-- synced: 97eea33 -->
+<!-- synced: bfb1a36 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -36,8 +36,8 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 
 ### `src/problem.rs`
 - `ProblemInput` — raw JSON input (`problem_name`, `basis_recipe`, `parameters`, `calculation`,
-  `calculation_parameters`, `worker`, `workers`, `replace`); `TypedProblemInput<B, P, I>` — deserialized,
-  with the raw input (`source`), `execution(parallelism)` and `header()` (of the part: `input`, `worker`, `workers`, `code_version`, `units`).
+  `calculation_parameters`, `worker`, `workers`, `replace`, `resume`); `TypedProblemInput<B, P, I>` — deserialized,
+  with the raw input (`source`) and `header()` (of the part: `input`, `worker`, `workers`, `code_version`, `units`).
 - `Inputs<B, P> { basis, params }` (Copy), `ProblemInputs<P>`.
 - `Problem` (trait) — `BasisRecipe`/`Params: InputData + Scan`, `NAME`, `DESCRIPTION`,
   provided `validate(basis, params) -> Result` (called by `run` before the calculation,
@@ -75,9 +75,10 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   (failed results and rejected inputs are printed and counted; an invalid grid value or a failed write stops it), `evaluate`
   copies the system and calc input per point, applies all modifiers, checks the inputs with the `validate` function
   passed down from `run` (only with modifiers; an error is the only result of the point), then calculates; the method `validate`
-  rejects a `.jsonl` `save_filepath`. With `ProblemInput::replace`, `run` lists the parts present at its start and
+  rejects a `.jsonl` `save_filepath`. With `ProblemInput::resume`, `run` leaves out the points with a result (`src/resume.rs`), after
+  the share of the worker is taken from the full grid (private `points`). With `ProblemInput::replace`, `run` lists the parts present at its start and
   removes them after a run without failures (single worker only).
-- `Execution { parallelism, worker, workers }`, `check_failed(n)` (error if any failed).
+- Private `Execution { points, parallelism }` (indices of the grid points), `check_failed(n)` (error if any failed).
 - `DependenceCalcInput<C>` — `save_filepath` (a directory), flattened `calc`,
   `grid`, `parallelism`.
 - `ParallelExecutor<T>` — rayon (per-task clone) or sequential, optional progress bar, stops at the
@@ -105,6 +106,10 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   column name, which the Python reader splits at `[`.
 - `GridPoint<M: ?Sized> { names, numbers, modifiers: SmallVec<Box<M>> }`; `num_linspace`, `num_logspace`.
 - `NamedValue` — single-key object `{name: value}` (also in its schema, which the CLI merge uses). Test with a mock lookup.
+
+### `src/resume.rs`
+- `pub(crate) CalculatedPoints` — `read(dir, header, columns, parameters)`: points with at least one row without `error` in the parts with the same
+  columns and input (except `save_filepath`, `grid`, `parallelism`); `contains(point)` with the relative tolerance 1e-10 of the Python reader (linear search).
 
 ### `src/parameter_schema.rs`
 - Schemas of named parameters written from a `ModifierRegistry`, so the schema lists exactly the parameters that the run accepts:

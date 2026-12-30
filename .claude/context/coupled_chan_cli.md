@@ -1,4 +1,4 @@
-<!-- synced: d19a6f5 -->
+<!-- synced: bfb1a36 -->
 # coupled_chan_cli
 
 Command-line front end (`clap`): reads a problem input file (JSON/JSONC/JSON5/TOML, with optional
@@ -29,10 +29,10 @@ problems uses.
   themselves).
 
 ### `src/problem.rs`
-- `ProblemArgs { input, workers, worker, replace }` — `run_problems`.
+- `ProblemArgs { input, workers, worker, replace, resume }` — `run_problems`.
 - `read_files(path)` — the file and its `defaults`, recursively, as a list in override order (`push_files`, private: paths relative to the listing file, error for a cycle).
 - `parse_input(path)` — parses one file by its extension, without `defaults`.
-- `into_problem_input(input, worker, workers, replace)` — drops `$schema`, adds the worker fields, rejects unknown keys.
+- `into_problem_input(input, worker, workers, replace, resume)` — drops `$schema`, adds the worker fields, rejects unknown keys.
 
 ### `src/merge.rs`
 - `merge_files(files, schema)` — merges in order, key by key; by the problem schema (`scheme_for`) another enum variant (tag `type` or single key) or another key of a `maxProperties: 1` object replaces the whole value. `calculation_parameters` use the schema of the last `calculation` and always merge.
@@ -53,6 +53,7 @@ problems uses.
 ## Conventions and invariants
 
 - `--replace` (`-r`) removes the older files of the dataset after a successful run; an error with `-W` > 1.
+- `--resume` skips the points with results from the same input, not together with `--replace`; also with workers.
 - Input top-level keys: `problem_name`, `basis_recipe`, `parameters`, `calculation`,
   `calculation_parameters`, optional `defaults` and `$schema`; others are an error. Later defaults override earlier ones, each after its own `defaults`; the input overrides all.
 - Distributed runs: same input with `-W N -w i` for `i in 0..N`; the grid is split by index

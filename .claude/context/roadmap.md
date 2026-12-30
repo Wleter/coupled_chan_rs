@@ -34,7 +34,7 @@ whole; read a plan file only when working on it.
   for `diatom in B field` and `molecule shielding`; the rest is RM-10 and RM-11, which use its file —
   plans/named_channels.md
 - RM-8 **cc_dataset, cc_calculations, coupled_chan_py** — resume scans: skip points already in the
-  dataset; merge a dataset into one Parquet file — in progress (branch `experimental`; the reader of parts is done, questions open) — plans/resume.md
+  dataset; merge a dataset into one Parquet file — in progress (branch `experimental`; `--resume` is done, merging open) — plans/resume.md
 - RM-9 **cc_system, coupled_chan** — cache the block diagonalisation of the asymptotic Hamiltonian (the
   energy-independent part of `Asymptote::new_angular_blocks`) as a system output — done with RM-6, subtask 1b (`System::asymptotic_states`)
 - RM-10 **atomic_systems, problems** — channel names and fixed phases for `rotor + atom in B field`, with the
