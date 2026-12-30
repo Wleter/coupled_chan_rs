@@ -55,7 +55,7 @@ nalgebra = "0.35"
 ndarray = "0.17"
 schemars = "1.2"
 
-clebsch-gordan = { git = "https://github.com/Wleter/clebsch-gordan", features = ["serde"]}
+clebsch-gordan = { git = "https://github.com/Wleter/clebsch-gordan", features = ["serde"], rev = "913c49b368eeb7fba891dd6285730b81360bb3f9"}
 unit_systems = { path = "crates/unit_systems", features = ["au", "serde", "schemars"] }
 
 # Generic `faer` code is compiled in the crate that instantiates it, at that crate's opt-level, and
