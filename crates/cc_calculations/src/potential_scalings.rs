@@ -1,13 +1,16 @@
 //! Modifiers of the scalings of interaction curves.
 
 use anyhow::Result;
+use atomic_systems::interactions::SpinConfiguration;
 use atomic_systems::interactions::pec::{
     PecPolarizationScaling,
     PecPolarizationScalings,
     PecPolarizations,
     PecScalingChange,
+    PecScalingType,
 };
 use atomic_systems::interactions::pes::{
+    LegendreComponents,
     PesPolarizationScaling,
     PesPolarizationScalings,
     PesPolarizations,
@@ -20,8 +23,37 @@ use crate::modifier::{
     ModifierRecipe,
 };
 
+/// Returns the given parts separated by commas, `None` if there are none.
+fn join_parts<const N: usize>(parts: [Option<String>; N]) -> Option<String> {
+    let parts: Vec<String> = parts.into_iter().flatten().collect();
+
+    (!parts.is_empty()).then(|| parts.join(", "))
+}
+
+/// Returns the name of `configuration`, the same for equal ones, e.g. `singlet` also for the spin
+/// 0.
+fn configuration_name(configuration: SpinConfiguration) -> String {
+    let configurations = SpinConfiguration::get_configurations(configuration.as_spin());
+
+    configurations.last().expect("spin 0 is always included").to_string()
+}
+
+/// Returns the name of `scaling_type`, `None` for the full scaling.
+fn scaling_type_name(scaling_type: PecScalingType) -> Option<String> {
+    match scaling_type {
+        PecScalingType::Full => None,
+        PecScalingType::ShortRange => Some("short_range".into()),
+        PecScalingType::LongRange => Some("long_range".into()),
+    }
+}
+
 /// The number is the scaling value; setting it keeps the type.
 impl GridValue for PecScalingChange {
+    /// The type, unless it is the full scaling.
+    fn part(&self) -> Option<String> {
+        scaling_type_name(self.scaling_type)
+    }
+
     fn to_number(&self) -> Result<Number> {
         self.scaling.to_number()
     }
@@ -33,6 +65,14 @@ impl GridValue for PecScalingChange {
 
 /// The number is the scaling value; setting it keeps the type and configuration.
 impl GridValue for PecPolarizationScaling {
+    /// The configuration and the type, without those that are absent or the default ones.
+    fn part(&self) -> Option<String> {
+        join_parts([
+            self.configuration.map(configuration_name),
+            scaling_type_name(self.scaling_type),
+        ])
+    }
+
     fn to_number(&self) -> Result<Number> {
         self.scaling.to_number()
     }
@@ -56,6 +96,23 @@ pub fn pec_scaling_recipe<I: 'static, C: 'static>(
 
 /// The number is the scaling value; setting it keeps the type, configuration and components.
 impl GridValue for PesPolarizationScaling {
+    /// The configuration, the type and the components, without those that are absent or the default
+    /// ones.
+    fn part(&self) -> Option<String> {
+        let components = match self.legendre_components {
+            LegendreComponents::All => None,
+            LegendreComponents::Isotropic => Some("isotropic".into()),
+            LegendreComponents::Anisotropic => Some("anisotropic".into()),
+            LegendreComponents::LegendreComponent(lambda) => Some(format!("lambda = {lambda}")),
+        };
+
+        join_parts([
+            self.configuration.map(configuration_name),
+            scaling_type_name(self.scaling_type),
+            components,
+        ])
+    }
+
     fn to_number(&self) -> Result<Number> {
         self.scaling.to_number()
     }
@@ -79,22 +136,16 @@ pub fn pes_scaling_recipe<I: 'static, C: 'static>(
 
 #[cfg(test)]
 mod tests {
+    use atomic_systems::interactions::Interactions;
     use atomic_systems::interactions::pec::{
         PecScaling,
-        PecScalingType,
         ScalingValue,
     };
     use atomic_systems::interactions::pes::{
-        LegendreComponents,
         PesInteractions,
         PesScaling,
         PesScalings,
     };
-    use atomic_systems::interactions::{
-        Interactions,
-        SpinConfiguration,
-    };
-
     use cc_system::{
         GraphBuilder,
         Parameters,
@@ -103,6 +154,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::grid::GridParams;
     use crate::modifier::{
         ModifierLookup,
         ModifierRegistry,
@@ -188,6 +240,74 @@ mod tests {
             scaling(&scalings, SpinConfiguration::Triplet),
             PecScaling::new(2.0, PecScalingType::LongRange)
         );
+    }
+
+    /// Scalings of different parts of the curves are different parameters.
+    ///
+    /// Regression: a grid of the singlet and the triplet scaling was rejected as two values of
+    /// `pec_scaling` at a point.
+    #[test]
+    fn test_grid_of_parts() {
+        let linear = |start: (f64, &str), end: (f64, &str)| {
+            let [start, end] = [start, end].map(|(scaling, configuration)| {
+                json!({ "pec_scaling": {
+                    "scaling": scaling, "configuration": configuration, "scaling_type": "short_range"
+                } })
+            });
+            json!({ "type": "linear", "start": start, "end": end, "n": 3 })
+        };
+        let cartesian = |components: [serde_json::Value; 2]| -> GridParams {
+            serde_json::from_value(json!({ "type": "cartesian", "components": components })).unwrap()
+        };
+        let singlet = linear((0.5, "singlet"), (1.5, "singlet"));
+        let triplet = linear((2.0, "triplet"), (4.0, "triplet"));
+        let registry = registry();
+
+        let grid = cartesian([singlet.clone(), triplet]);
+        grid.validate_grid(&registry).unwrap();
+        let names = grid.names(&registry).unwrap();
+        let expected = ["pec_scaling[singlet, short_range]", "pec_scaling[triplet, short_range]"];
+        assert_eq!(names.iter().map(ToString::to_string).collect::<Vec<_>>(), expected);
+
+        // the second singlet and the third triplet scaling
+        let point = grid.get(5, &registry).unwrap();
+        assert_eq!(point.names.to_vec(), names);
+        let mut system = system();
+        for modifier in &point.modifiers {
+            modifier.apply(&mut system.inputs_mut(), &mut ());
+        }
+        let scalings = system.get(system.inputs().scalings);
+        assert_eq!(scaling(&scalings, SpinConfiguration::Singlet).short_range, ScalingValue(1.0));
+        assert_eq!(scaling(&scalings, SpinConfiguration::Triplet).short_range, ScalingValue(4.0));
+
+        let repeated = cartesian([singlet.clone(), singlet]).names(&registry).unwrap_err();
+        assert_eq!(
+            repeated.to_string(),
+            "more than one value of pec_scaling[singlet, short_range] at a grid point"
+        );
+
+        let mixed: GridParams = serde_json::from_value(linear((0.5, "singlet"), (1.5, "triplet"))).unwrap();
+        assert!(mixed.validate_grid(&registry).is_err());
+    }
+
+    #[test]
+    fn test_parts() {
+        let part = |name, value| registry().create(name, value).unwrap().part();
+
+        assert_eq!(part("pec_scaling", json!({"scaling": 0.5})), None);
+        for configuration in [json!("singlet"), json!({"spin": 0})] {
+            let value = json!({"scaling": 0.5, "configuration": configuration});
+            assert_eq!(part("pec_scaling", value).unwrap(), "singlet");
+        }
+        let value = json!({
+            "scaling": 0.5,
+            "scaling_type": "long_range",
+            "configuration": "doublet",
+            "legendre_components": {"LegendreComponent": 2}
+        });
+        assert_eq!(part("pes_scaling", value).unwrap(), "doublet, long_range, lambda = 2");
+        let value = json!({"scaling": 0.5, "legendre_components": "Isotropic"});
+        assert_eq!(part("pes_scaling", value).unwrap(), "isotropic");
     }
 
     /// A scaling of other components is added; one of the same components replaces it.

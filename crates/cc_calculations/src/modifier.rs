@@ -30,6 +30,9 @@ use unit_systems::quantities::{
 /// A modifier created from a grid value, with the number that represents its value in grids
 /// (interpolation between limits) and in the output.
 pub trait GridModifier {
+    /// Returns the part of the parameter that the value sets, see [`GridValue::part`].
+    fn part(&self) -> Option<String>;
+
     /// Returns the number of the value.
     fn as_number(&self) -> Result<Number>;
 
@@ -66,6 +69,15 @@ pub trait GridValue {
     /// Returns the name of the quantity of which the number is a value in atomic units, `None` for
     /// other numbers.
     fn quantity() -> Option<String> {
+        None
+    }
+
+    /// Returns the part of the parameter that the value sets, e.g. `singlet, short_range` of the
+    /// scalings of potential curves, `None` if it sets the whole parameter.
+    ///
+    /// Values of different parts are different parameters of a grid. The part cannot depend on the
+    /// number of the value.
+    fn part(&self) -> Option<String> {
         None
     }
 
@@ -168,6 +180,10 @@ struct Modifier<V, I, C> {
 }
 
 impl<V: GridValue, I, C> GridModifier for Modifier<V, I, C> {
+    fn part(&self) -> Option<String> {
+        self.value.part()
+    }
+
     fn as_number(&self) -> Result<Number> {
         self.value.to_number()
     }

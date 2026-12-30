@@ -1,3 +1,8 @@
+use std::fmt::{
+    self,
+    Display,
+};
+
 use anyhow::Result;
 use serde::{
     Deserialize,
@@ -95,12 +100,11 @@ impl GridParams {
     /// # Errors
     ///
     /// Returns an error if a value names a modifier unknown to `lookup` or is not a valid value
-    /// of its modifier.
+    /// of its modifier, or if the limits of a linear or log grid are of different parameters.
     ///
     /// # Panics
     ///
-    /// Panics if `index` is not smaller than [`size`](Self::size), or if the limits of a linear or
-    /// log grid name different modifiers (checked by [`validate_grid`](Self::validate_grid)).
+    /// Panics if `index` is not smaller than [`size`](Self::size).
     pub fn get<L: ModifierLookup>(&self, index: usize, lookup: &L) -> Result<GridPoint<L::Modifier>> {
         assert!(index < self.size(), "Index of GridParams larger than its size");
         let mut grid_point = GridPoint::empty();
@@ -134,7 +138,7 @@ impl GridParams {
                 let value = num_linspace(first, last, *n, index);
 
                 modifier.set_number(value.clone())?;
-                grid_point.names = smallvec::smallvec![start.name.clone()];
+                grid_point.names = smallvec::smallvec![ParameterName::new(&start.name, &*modifier)];
                 grid_point.numbers = smallvec::smallvec![value];
                 grid_point.modifiers = smallvec::smallvec![modifier];
             }
@@ -143,14 +147,14 @@ impl GridParams {
                 let value = num_logspace(first, last, *n, index);
 
                 modifier.set_number(value.clone())?;
-                grid_point.names = smallvec::smallvec![start.name.clone()];
+                grid_point.names = smallvec::smallvec![ParameterName::new(&start.name, &*modifier)];
                 grid_point.numbers = smallvec::smallvec![value];
                 grid_point.modifiers = smallvec::smallvec![modifier];
             }
             GridParams::Points { name, values } => {
                 let modifier = lookup.create(name, values[index].clone())?;
 
-                grid_point.names = smallvec::smallvec![name.clone()];
+                grid_point.names = smallvec::smallvec![ParameterName::new(name, &*modifier)];
                 grid_point.numbers = smallvec::smallvec![modifier.as_number()?];
                 grid_point.modifiers = smallvec::smallvec![modifier];
             }
@@ -176,19 +180,33 @@ impl GridParams {
     ///
     /// # Errors
     ///
-    /// Returns an error if a point of the grid has more than one value of a parameter.
-    pub fn names(&self) -> Result<Vec<&str>> {
+    /// Returns an error if a point of the grid can have more than one value of a parameter, or if a
+    /// value is not valid for `lookup`.
+    pub fn names<L: ModifierLookup>(&self, lookup: &L) -> Result<Vec<ParameterName>> {
+        let mut names = vec![];
         let components = match self {
-            GridParams::Linear { start, .. } | GridParams::Log { start, .. } => return Ok(vec![&start.name]),
-            GridParams::Points { name, .. } => return Ok(vec![name]),
+            GridParams::Linear { start, .. } | GridParams::Log { start, .. } => {
+                let modifier = lookup.create(&start.name, start.value.clone())?;
+
+                return Ok(vec![ParameterName::new(&start.name, &*modifier)]);
+            }
+            GridParams::Points { name, values } => {
+                for value in values {
+                    let name = ParameterName::new(name, &*lookup.create(name, value.clone())?);
+                    if !names.contains(&name) {
+                        names.push(name);
+                    }
+                }
+
+                return Ok(names);
+            }
             GridParams::Cartesian { components } | GridParams::Line { components } | GridParams::Sum { components } => {
                 components
             }
         };
 
-        let mut names = vec![];
         for component in components {
-            for name in component.names()? {
+            for name in component.names(lookup)? {
                 if !names.contains(&name) {
                     names.push(name);
                 } else if !matches!(self, GridParams::Sum { .. }) {
@@ -201,7 +219,7 @@ impl GridParams {
     }
 
     /// Checks that every value of the grid creates a modifier of `lookup` and that the limits of
-    /// each linear and log grid name the same modifier.
+    /// each linear and log grid are of the same parameter.
     pub fn validate_grid<L: ModifierLookup>(&self, lookup: &L) -> Result<()> {
         match self {
             GridParams::Cartesian { components } | GridParams::Line { components } | GridParams::Sum { components } => {
@@ -210,13 +228,6 @@ impl GridParams {
                 }
             }
             GridParams::Linear { start, end, n: _ } | GridParams::Log { start, end, n: _ } => {
-                if start.name != end.name {
-                    anyhow::bail!(
-                        "grid limits of different parameters - start: {}, end: {}",
-                        start.name,
-                        end.name
-                    );
-                }
                 interval(start, end, lookup)?;
             }
             GridParams::Points { name, values } => {
@@ -232,24 +243,61 @@ impl GridParams {
 
 /// Returns the numbers of the limits `start` and `end` of a linear or log grid and the modifier
 /// created from `start`.
+///
+/// # Errors
+///
+/// Returns an error if a limit is not valid for `lookup` or the limits are of different parameters.
 fn interval<L: ModifierLookup>(
     start: &NamedValue,
     end: &NamedValue,
     lookup: &L,
 ) -> Result<(Number, Number, Box<L::Modifier>)> {
-    assert_eq!(start.name, end.name, "grid limits of different parameters");
+    let first = lookup.create(&start.name, start.value.clone())?;
+    let last = lookup.create(&end.name, end.value.clone())?;
 
-    let modifier = lookup.create(&start.name, start.value.clone())?;
-    let start = modifier.as_number()?;
-    let end = lookup.create(&end.name, end.value.clone())?.as_number()?;
+    let start = ParameterName::new(&start.name, &*first);
+    let end = ParameterName::new(&end.name, &*last);
+    anyhow::ensure!(
+        start == end,
+        "grid limits of different parameters - start: {start}, end: {end}"
+    );
 
-    Ok((start, end, modifier))
+    Ok((first.as_number()?, last.as_number()?, first))
+}
+
+/// The name of a parameter of a grid: that of its modifier and, if the values set only a part of
+/// the parameter, the part (see [`GridValue::part`](crate::GridValue::part)).
+///
+/// It is written as `pec_scaling[singlet, short_range]`, without a part as `magnetic_field`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParameterName {
+    pub modifier: Box<str>,
+    pub part: Option<String>,
+}
+
+impl ParameterName {
+    /// Creates the name of the parameter that `modifier`, created under the name `name`, sets.
+    fn new(name: &str, modifier: &(impl GridModifier + ?Sized)) -> Self {
+        Self {
+            modifier: name.into(),
+            part: modifier.part(),
+        }
+    }
+}
+
+impl Display for ParameterName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.part {
+            Some(part) => write!(f, "{}[{part}]", self.modifier),
+            None => write!(f, "{}", self.modifier),
+        }
+    }
 }
 
 /// A point of a grid: the names and numbers of its values and the modifiers that set them, all in
 /// the same order.
 pub struct GridPoint<M: ?Sized> {
-    pub names: SmallVec<[Box<str>; 3]>,
+    pub names: SmallVec<[ParameterName; 3]>,
     pub numbers: SmallVec<[Number; 3]>,
     pub modifiers: SmallVec<[Box<M>; 3]>,
 }
@@ -384,6 +432,10 @@ mod tests {
     struct MockModifier(Number);
 
     impl GridModifier for MockModifier {
+        fn part(&self) -> Option<String> {
+            None
+        }
+
         fn as_number(&self) -> Result<Number> {
             Ok(self.0.clone())
         }
@@ -526,10 +578,12 @@ mod tests {
             components: vec![line(["b", "a"]), line(["c", "a"])],
         };
 
-        assert_eq!(sum.names().unwrap(), ["b", "a", "c"]);
-        let point = sum.get(1, &MockLookup(&["a", "b", "c"])).unwrap();
-        assert_eq!(point.names.to_vec(), ["c".into(), "a".into()] as [Box<str>; 2]);
+        let lookup = MockLookup(&["a", "b", "c"]);
+        let text = |names: &[ParameterName]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
+        assert_eq!(text(&sum.names(&lookup).unwrap()), ["b", "a", "c"]);
+        let point = sum.get(1, &lookup).unwrap();
+        assert_eq!(text(&point.names), ["c", "a"]);
 
-        assert!(line(["a", "a"]).names().is_err());
+        assert!(line(["a", "a"]).names(&lookup).is_err());
     }
 }

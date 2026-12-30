@@ -548,7 +548,8 @@ def read(path: str | Path) -> Dataset:
 
     Every result, e.g. a bound state, is a row. The columns are:
 
-    - the grid parameters by name, in atomic units;
+    - the grid parameters by name, in atomic units, with the part in brackets if the values set only a
+      part of the parameter, e.g. `pec_scaling[singlet, short_range]`;
     - `input.<path>` for each input that differs between the files, as written in the input files;
     - the results of the calculation by name, lists as arrays and `channels` as a list of dictionaries;
     - `error`, the message of a failed calculation, missing for a successful one.
@@ -645,7 +646,9 @@ def _read_part(path: Path) -> _Part | None:
         warnings.warn(f"{path} is not finished, {len(rows)} rows read")
 
     problem_input = json.loads(metadata["input"])
-    grid = list(dict.fromkeys(name for name, _ in _grid_values(problem_input["calculation_parameters"].get("grid"))))
+    # a column of a part of a parameter is named `parameter[part]`
+    modifiers = {name for name, _ in _grid_values(problem_input["calculation_parameters"].get("grid"))}
+    grid = [name for name in reader.schema.names if name.split("[")[0] in modifiers]
     results = [name for name in reader.schema.names if name not in grid]
 
     return _Part(problem_input, grid, results, rows, finished)

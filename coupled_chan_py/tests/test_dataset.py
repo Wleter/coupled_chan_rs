@@ -437,6 +437,26 @@ def test_grid_names(tmp_path):
     assert data["s_value"][0] == 0.6 + 0.8j
 
 
+def test_parts_of_parameter(tmp_path):
+    # the axes of the grid are parts of the same parameter
+    def scaling(value, configuration):
+        return {"pec_scaling": {"scaling": value, "configuration": configuration}}
+
+    axes = [
+        {"type": "linear", "start": scaling(1, x), "end": scaling(2, x), "n": 2} for x in ("singlet", "triplet")
+    ]
+    names = ["pec_scaling[singlet]", "pec_scaling[triplet]"]
+    schema = pa.schema([(x, pa.float64()) for x in (*names, "size")] + [("error", pa.string())])
+    points = [(1, 1), (1, 2), (2, 1), (2, 2)]
+    rows = [dict(zip(names, point)) | {"size": i, "error": None} for i, point in enumerate(points)]
+    write(tmp_path, "1", rows, schema=schema, grid={"type": "cartesian", "components": axes})
+
+    dataset = read(tmp_path)
+    assert dataset.parameters == names
+    assert dataset.results == ["size", "error"]
+    np.testing.assert_array_equal(dataset.data[names], points)
+
+
 def test_different_calculations(tmp_path):
     write(tmp_path, "1", [point(1.0)])
     write(tmp_path, "2", [state(1.0)], schema=BOUND_SCHEMA)

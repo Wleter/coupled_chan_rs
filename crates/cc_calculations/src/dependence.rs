@@ -51,6 +51,7 @@ use crate::InputData;
 use crate::grid::{
     GridParams,
     GridPoint,
+    ParameterName,
 };
 use crate::modifier::{
     ModifierRegistry,
@@ -241,8 +242,9 @@ pub trait SingleCalc<I>: Send + Sync {
 /// Every run writes one part with a row per result, as soon as it is calculated, and one row for a
 /// point without results. The columns are:
 ///
-/// - the parameters of the grid by name, in atomic units, marked with their quantity (null at
-///   points of a [`GridParams::Sum`] whose component does not set the parameter);
+/// - the parameters of the grid by [name](ParameterName), in atomic units, marked with their
+///   quantity (null at points that do not set the parameter, e.g. of another component of a
+///   [`GridParams::Sum`]);
 /// - the columns of the [`Record`], null if the calculation failed or found nothing;
 /// - `error`, the message of a failed calculation or of the check of the inputs.
 ///
@@ -403,7 +405,7 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
             );
         }
         if let Some(grid) = &input.grid {
-            grid.names()?;
+            grid.names(&self.registry)?;
             grid.validate_grid(&self.registry)?;
         }
 
@@ -425,12 +427,12 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
     where
         System<I>: Send,
     {
-        let parameters = grid.map_or(Ok(vec![]), GridParams::names)?;
+        let parameters = grid.map_or(Ok(vec![]), |grid| grid.names(&self.registry))?;
         let mut columns: Vec<Field> = (parameters.iter())
-            .map(|&name| {
-                let field = Option::<f64>::field(name);
+            .map(|name| {
+                let field = Option::<f64>::field(&name.to_string());
 
-                match self.registry.quantity(name) {
+                match self.registry.quantity(&name.modifier) {
                     Some(quantity) => with_quantity_name(field, quantity.into()),
                     None => field,
                 }
@@ -441,8 +443,8 @@ impl<I: Clone, S: SingleCalc<I>> DependenceCalc<I, S> {
         let schema = Arc::new(ArrowSchema::new(columns));
 
         let failed = self.scan(system, calc, grid, execution, validate, |point, result| {
-            let parameter = |name: &&str| {
-                let i = point.names.iter().position(|x| **x == **name)?;
+            let parameter = |name: &ParameterName| {
+                let i = point.names.iter().position(|x| x == name)?;
                 point.numbers[i].as_f64()
             };
             let mut row: Vec<ArrayRef> = (parameters.iter()).map(|name| parameter(name).to_row()).collect();
