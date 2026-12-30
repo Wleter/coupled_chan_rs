@@ -1,4 +1,4 @@
-<!-- synced: d19a6f5 -->
+<!-- synced: 97eea33 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -98,9 +98,11 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 
 ### `src/grid.rs`
 - `GridParams` (serde, tag `type`) — `Cartesian`, `Line`, `Linear`, `Log`, `Points`, `Sum`;
-  `size`, `names()` (each once, error on two values of one parameter at a point), `get(index, lookup) -> Result<GridPoint<L::Modifier>>`, `validate_grid(lookup)`
-  (creates the modifier of every leaf value; Linear/Log limits must name the same modifier);
+  `size`, `names(lookup) -> Vec<ParameterName>` (each once, error on two values of one parameter at a point), `get(index, lookup) -> Result<GridPoint<L::Modifier>>`, `validate_grid(lookup)`
+  (creates the modifier of every leaf value; Linear/Log limits must be of the same `ParameterName`);
   generic over `ModifierLookup`. Private `interval`.
+- `ParameterName { modifier, part }` — identity of a grid parameter; its `Display`, `pec_scaling[singlet, short_range]` or `magnetic_field`, is the
+  column name, which the Python reader splits at `[`.
 - `GridPoint<M: ?Sized> { names, numbers, modifiers: SmallVec<Box<M>> }`; `num_linspace`, `num_logspace`.
 - `NamedValue` — single-key object `{name: value}` (also in its schema, which the CLI merge uses). Test with a mock lookup.
 
@@ -116,10 +118,10 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   grid are reported once (`schema_validate`).
 
 ### `src/modifier.rs`
-- `GridModifier` (trait) — `as_number() -> Result<Number>`, `set_number(Number) -> Result`.
+- `GridModifier` (trait) — `part()`, `as_number() -> Result<Number>`, `set_number(Number) -> Result`.
 - `ModifierLookup` (trait) — `Modifier: GridModifier + ?Sized`, `create(name, value) -> Result<Box<_>>`.
 - `Modify<I, C>` (trait: `GridModifier` + `apply(&mut SystemInputs<I>, &mut C)`);
-  `GridValue` (trait: `to_number`, `set_number`, `quantity()` (name, only for `Scalar<Q>`; saved with the grid columns); impls `Scalar<Q>` (au, keeps unit, zero keeps
+  `GridValue` (trait: `to_number`, `set_number`, `part()` (which part of the parameter is set, default `None`), `quantity()` (name, only for `Scalar<Q>`; saved with the grid columns); impls `Scalar<Q>` (au, keeps unit, zero keeps
   unit, nonzero with unresolvable unit → error), `f64`, `u32`/`u64`/`usize`/`i32`/`i64`,
   `OrbitalRecipe` (l, keeps variant)); private `Modifier<V, I, C>` (value + `Arc` apply fn);
   `ModifierRecipe<I, C>` — `new(apply)`, `set_input(select)`, `update_input(select, update)`,
@@ -133,7 +135,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 
 ### `src/potential_scalings.rs`
 - `GridValue` for `PecScalingChange`, `PecPolarizationScaling` and `PesPolarizationScaling`
-  (number = scaling); `pec_scaling_recipe` / `pes_scaling_recipe` (`select` gives the (curves,
+  (number = scaling, part = configuration, type, components without defaults); `pec_scaling_recipe` / `pes_scaling_recipe` (`select` gives the (curves,
   scalings) inputs) — apply `Pec…`/`PesPolarizationScalings::apply`. Tested on a minimal system.
 
 ### `src/toy.rs` (`cfg(test)`)
