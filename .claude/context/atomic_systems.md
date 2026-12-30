@@ -105,6 +105,7 @@ definitions), `cc_calculations` (`potential_scalings.rs` uses the PEC/PES scalin
 - `DressedRotorRotor::channel_states(&symmetrised basis) -> cc_system::ChannelStates` — names `[l, m_l, n_a, m_a, …, n_b, m_b, …]`
   (`n` = `ñ`; then `m_s`, `m_i_a`, `m_i_b` of nonzero spins, suffix `_a`/`_b`), levels over all `ñ ≤ n_max` and spin
   projections; `U` is diagonal `±1`: positive coefficient of the product with the labels in the order of the name.
+  `DressedRotorRotor::all_name_fields()` — the fields with all spins nonzero, for the input schema.
 - Operators of `RotorRotor` are assembled in bases of the dressed `space()` as they are (undressed rotation factors have
   `(n_max + 1)²` states).
 

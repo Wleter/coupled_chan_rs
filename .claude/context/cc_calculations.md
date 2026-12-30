@@ -46,7 +46,8 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   provided modifiers `basis_mods<C>`, `params_mods<C>` (`ScanKind::Grid`), `bound_search_mods<C>` (parameters with monotonic phase integrals),
   `levels_mods<C>` — independent of each other, by default the attributes of the fields (the last two of basis and params, private `attribute_mods`); an override starts
   from `<Params>::scan_mods(kind, |i| i.params)` and adds hand-written recipes, see "Modifiers" in its docs; provided `calculations() -> Calculations<Self>`
-  (`BTreeMap` name → `Box<dyn DynCalc>`, default `standard_calculations`), provided `system(basis, params)`.
+  (`BTreeMap` name → `Box<dyn DynCalc>`, default `standard_calculations`), provided `system(basis, params)`; provided `channel_fields() -> Option<NameFields>`
+  (default `None`), the fields of named channels, only for the published schema; override it together with `SystemBuilder::channel_states`.
 - `DynProblem` (trait) — `name`, `schema()`, `run(ProblemInput)`; blanket impl for every
   `P: Problem`.
 - `AvailableProblems` (`Default`: empty) — name (sorted) → `Box<dyn DynProblem>`; `insert(impl DynProblem)`, `run`,
@@ -107,6 +108,8 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 - Schemas of named parameters written from a `ModifierRegistry`, so the schema lists exactly the parameters that the run accepts:
   `name_grid_parameters` (grid of a `DependenceCalc`), `name_searched_parameters` (`dependant` of a search), `set_property_type`,
   `remove_unused_definitions`, `definition_name` (name in a `$ref`, also used by the CLI merge).
+- `name_channel_fields` — fields of `Problem::channel_fields` in the definition `EntranceName`, or only an index in `Entrance` without names. Only in
+  `DynProblem::schema`: the schema that validates a run (`DynCalc::schema`) leaves the fields open, `ChannelNames::find` reports wrong ones.
 - `GridParams` is one shared definition with the structure (the CLI merge reads only this one). The `grid` of a calculation also has to match (`allOf`)
   `GridParameters(n)`: the names and value types at `start`, `end`, `name`/`values` and, recursively, `components`; `null` without modifiers.
 - `GridParameters`, `NamedValue`, `RegionParams` get a number per set of parameters; equal ones are shared. Errors found by both schemas of a

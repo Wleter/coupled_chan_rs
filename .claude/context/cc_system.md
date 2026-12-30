@@ -26,7 +26,7 @@ External: none.
 - `Parameters` (trait) — `Inputs: Copy + Send + Sync + 'static`, `add_inputs(self, &mut GraphBuilder)` moves values into graph inputs, `read_inputs(inputs, &mut Graph) -> Self` returns copies of their current values; implemented by the derive (`NameInputs` handle struct, nested via `#[parameter(nested)]`; other field types `Clone`).
 
 ### `src/channel_names.rs` (RM-6)
-- `QuantumNumber = HalfI32`; `ParticleState { level, labels }`, `ChannelName { relative, particles: [_; 2], degeneracy }` (`numbers(form)`), `NameForm` (`Labels`, `Levels`), `NameFields { relative, labels, levels }`.
+- `QuantumNumber = HalfI32`; `ParticleState { level, labels }`, `ChannelName { relative, particles: [_; 2], degeneracy }` (`numbers(form)`), `NameForm` (`Labels`, `Levels`), `NameFields { relative, labels, levels }` (`fields(form)`).
 - `ChannelNames` — `new(fields, names, identical)` (panics on duplicates, wrong lengths, or identical particles not in ascending label order), `names()`, `text(index)`, `fields(form)`, `find(form, &BTreeMap<field, QuantumNumber>) -> Result<usize, ChannelNameError>` (fields of the relative motion can be left out = any; identical particles in either order), `exchange_factor(index)` (2 for identical particles with equal labels, else 1).
 
 ### `src/channel_states.rs` (RM-6)
