@@ -27,7 +27,6 @@ rotor_atom_in_b_field = ["dep:rotor_atom_in_b_field"]
 single_channel_problem = ["dep:single_channel_problem"]
 
 [dev-dependencies]
-arrow-ipc = {workspace = true}
 cc_dataset = {path = "../cc_dataset"}
 cc_math_utils = {path = "../cc_math_utils"}
 unit_systems = {workspace = true}

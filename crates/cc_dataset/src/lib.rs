@@ -8,7 +8,8 @@
 //! of key–value pairs, followed by batches of rows. It is complete in itself and can be read by any
 //! Arrow implementation, for example `pyarrow.ipc.open_stream`. If a writer is interrupted, its
 //! part keeps all rows written before. Rows are forced to disk every few seconds ([`SyncedFile`]),
-//! so that a crash of the computer loses only the last ones.
+//! so that a crash of the computer loses only the last ones. The parts of a dataset are listed by
+//! [`list_parts`] and read by [`open_part`].
 //!
 //! [Arrow IPC stream]: https://arrow.apache.org/docs/format/Columnar.html#ipc-streaming-format
 
@@ -27,9 +28,11 @@ pub use part::{
     DatasetError,
     FORMAT_VERSION,
     PART_EXTENSION,
+    PartReader,
     PartWriter,
     create_part,
     list_parts,
+    open_part,
 };
 pub use synced_file::{
     SYNC_INTERVAL,

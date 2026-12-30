@@ -10,7 +10,10 @@ use std::hash::{
 };
 use std::io::{
     self,
+    BufReader,
     BufWriter,
+    Read,
+    Seek,
     Write,
 };
 use std::path::{
@@ -25,6 +28,7 @@ use std::time::{
 use arrow_array::RecordBatch;
 use arrow_array::temporal_conversions::timestamp_s_to_datetime;
 use arrow_ipc::MetadataVersion;
+use arrow_ipc::reader::StreamReader;
 use arrow_ipc::writer::{
     IpcWriteOptions,
     StreamWriter,
@@ -32,7 +36,10 @@ use arrow_ipc::writer::{
 use arrow_schema::{
     ArrowError,
     Field,
+    Fields,
+    Metadata,
     Schema,
+    SchemaRef,
 };
 
 use crate::SyncedFile;
@@ -43,7 +50,10 @@ pub const FORMAT_VERSION: u32 = 2;
 /// The file extension of parts.
 pub const PART_EXTENSION: &str = "arrows";
 
-/// The error type for creating and writing parts of a dataset.
+/// The number of bytes of the mark at the end of a finished part.
+const END_MARK_LENGTH: u64 = 8;
+
+/// The error type for creating, writing and reading parts of a dataset.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum DatasetError {
@@ -58,6 +68,27 @@ pub enum DatasetError {
     /// The header or the rows could not be written.
     #[error("could not write a part of a dataset")]
     Write(#[from] ArrowError),
+
+    /// The file of the part could not be opened.
+    #[error("could not open {}", path.display())]
+    Open {
+        /// The file.
+        path: PathBuf,
+        source: io::Error,
+    },
+
+    /// The part has no complete header, e.g. because its writer was interrupted at the start. It
+    /// has no rows.
+    #[error("a part of a dataset has no complete header")]
+    IncompleteHeader(#[source] ArrowError),
+
+    /// The part has another version of the layout than [`FORMAT_VERSION`], `None` if it has none.
+    #[error("a part of a dataset has format version {}, expected {FORMAT_VERSION}", .0.as_deref().unwrap_or("none"))]
+    Version(Option<String>),
+
+    /// The header or the rows could not be read from the input.
+    #[error("could not read a part of a dataset")]
+    Read(#[source] ArrowError),
 }
 
 /// Creates a new part of the dataset in the directory `dir`, which is created if it does not
@@ -185,8 +216,128 @@ impl<W: Write> PartWriter<W> {
     }
 }
 
+/// Opens the part in the file `path`, for example one of [`list_parts`].
+///
+/// # Errors
+///
+/// Returns an error if the file cannot be opened, or an error of [`PartReader::new`].
+pub fn open_part(path: &Path) -> Result<PartReader<File>, DatasetError> {
+    let file = File::open(path).map_err(|source| DatasetError::Open {
+        path: path.to_owned(),
+        source,
+    })?;
+
+    PartReader::new(file)
+}
+
+/// A reader of one part of a dataset from the input `R`, an iterator over its rows in batches as
+/// they were written.
+///
+/// A part whose writer was interrupted, or is still running, is read up to its last complete batch.
+/// This is not an error; [`is_finished`](Self::is_finished) tells such a part apart.
+pub struct PartReader<R> {
+    schema: SchemaRef,
+    stream: StreamReader<BufReader<R>>,
+    /// Whether there is nothing more to read.
+    ended: bool,
+    finished: bool,
+}
+
+impl<R: Read + Seek> PartReader<R> {
+    /// Creates a reader of the part in `input` and reads its header.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the header is incomplete, the part has another version than
+    /// [`FORMAT_VERSION`] or reading fails.
+    pub fn new(input: R) -> Result<Self, DatasetError> {
+        let stream = StreamReader::try_new_buffered(input, None).map_err(|error| {
+            if is_input_error(&error) {
+                DatasetError::Read(error)
+            } else {
+                DatasetError::IncompleteHeader(error)
+            }
+        })?;
+
+        let schema = stream.schema();
+        let version = schema.metadata().get("format_version");
+        if version != Some(&FORMAT_VERSION.to_string()) {
+            return Err(DatasetError::Version(version.cloned()));
+        }
+
+        Ok(Self {
+            schema,
+            stream,
+            ended: false,
+            finished: false,
+        })
+    }
+
+    /// Returns the header given to the writer, with `format_version`.
+    pub fn header(&self) -> &Metadata {
+        self.schema.metadata()
+    }
+
+    /// Returns the columns of the rows.
+    pub fn columns(&self) -> &Fields {
+        self.schema.fields()
+    }
+
+    /// Returns whether the end mark of [`PartWriter::finish`] was read, so that the part has all
+    /// rows of its writer. It is `false` until the iterator has returned `None`.
+    pub fn is_finished(&self) -> bool {
+        self.finished
+    }
+
+    /// Returns the next batch, or `None` at the end mark, at the end of the input and at an
+    /// incomplete or damaged batch.
+    fn read_batch(&mut self) -> Result<Option<RecordBatch>, ArrowError> {
+        let start = self.stream.get_mut().stream_position()?;
+
+        match self.stream.next() {
+            Some(Ok(rows)) => Ok(Some(rows)),
+            Some(Err(error)) if is_input_error(&error) => Err(error),
+            Some(Err(_)) => Ok(None),
+            None => {
+                // the stream ends in the same way at the end of the input, without the mark
+                let end = self.stream.get_mut().stream_position()?;
+                self.finished = end - start == END_MARK_LENGTH;
+
+                Ok(None)
+            }
+        }
+    }
+}
+
+impl<R: Read + Seek> Iterator for PartReader<R> {
+    type Item = Result<RecordBatch, DatasetError>;
+
+    /// Returns the next batch of rows, or an error if reading from the input fails, after which
+    /// there are no more batches.
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.ended {
+            return None;
+        }
+
+        let rows = self.read_batch().map_err(DatasetError::Read).transpose();
+        self.ended = !matches!(rows, Some(Ok(_)));
+
+        rows
+    }
+}
+
+/// Returns whether `error` is a failure of the input, e.g. of the disk, and not of its content,
+/// which ends too early or is damaged.
+fn is_input_error(error: &ArrowError) -> bool {
+    matches!(error, ArrowError::IoError(_, source) if source.kind() != io::ErrorKind::UnexpectedEof)
+}
+
 #[cfg(test)]
 mod tests {
+    use std::io::{
+        Cursor,
+        SeekFrom,
+    };
     use std::sync::Arc;
 
     use arrow_array::{
@@ -194,7 +345,6 @@ mod tests {
         Float64Array,
         UInt32Array,
     };
-    use arrow_ipc::reader::StreamReader;
     use arrow_schema::DataType;
 
     use super::*;
@@ -218,29 +368,43 @@ mod tests {
         HashMap::from([("input".into(), r#"{"entrance": 0}"#.into())])
     }
 
-    /// Returns the columns of a batch without the schema, whose header the written rows lack.
-    fn read(part: &[u8]) -> Vec<Result<Vec<ArrayRef>, ArrowError>> {
-        StreamReader::try_new(part, None)
-            .unwrap()
-            .map(|batch| batch.map(|x| x.columns().to_vec()))
-            .collect()
+    /// Returns the columns of the first `n` rows, without the schema: that of read rows has the
+    /// header, which the written ones lack.
+    fn expected(n: u32) -> Vec<Vec<ArrayRef>> {
+        (0..n).map(|i| row(i).columns().to_vec()).collect()
+    }
+
+    /// Returns the columns of the rows that `reader` has left.
+    fn read<R: Read + Seek>(reader: &mut PartReader<R>) -> Vec<Vec<ArrayRef>> {
+        reader.map(|rows| rows.unwrap().columns().to_vec()).collect()
+    }
+
+    /// Returns a finished part with 3 rows and the numbers of bytes up to the end of the header and
+    /// of each row.
+    fn part() -> (Vec<u8>, Vec<usize>) {
+        let mut writer = PartWriter::new(Vec::new(), columns(), header()).unwrap();
+        // the output has the header and every row without `finish`
+        let mut ends = vec![writer.stream.get_ref().get_ref().len()];
+        for i in 0..3 {
+            writer.write(&row(i)).unwrap();
+            ends.push(writer.stream.get_ref().get_ref().len());
+        }
+
+        (writer.finish().unwrap(), ends)
     }
 
     #[test]
     fn test_round_trip() {
-        let mut writer = PartWriter::new(Vec::new(), columns(), header()).unwrap();
-        for i in 0..3 {
-            writer.write(&row(i)).unwrap();
-        }
-        let part = writer.finish().unwrap();
+        let mut reader = PartReader::new(Cursor::new(part().0)).unwrap();
 
-        let schema = StreamReader::try_new(part.as_slice(), None).unwrap().schema();
-        assert_eq!(schema.metadata()["input"], r#"{"entrance": 0}"#);
-        assert_eq!(schema.metadata()["format_version"], FORMAT_VERSION.to_string());
+        assert_eq!(reader.header()["input"], r#"{"entrance": 0}"#);
+        assert_eq!(reader.header()["format_version"], FORMAT_VERSION.to_string());
+        assert_eq!(*reader.columns(), columns().into());
 
-        let rows: Vec<_> = read(&part).into_iter().map(Result::unwrap).collect();
-        let expected: Vec<_> = (0..3).map(|i| row(i).columns().to_vec()).collect();
-        assert_eq!(rows, expected);
+        assert!(!reader.is_finished());
+        assert_eq!(read(&mut reader), expected(3));
+        assert!(reader.is_finished());
+        assert!(reader.next().is_none());
     }
 
     #[test]
@@ -253,20 +417,79 @@ mod tests {
 
     #[test]
     fn test_interrupted() {
-        let mut writer = PartWriter::new(Vec::new(), columns(), header()).unwrap();
-        let mut ends = vec![];
-        for i in 0..3 {
-            writer.write(&row(i)).unwrap();
-            // the output has the row without `finish`
-            ends.push(writer.stream.get_ref().get_ref().len());
-        }
-        let part = writer.finish().unwrap();
+        let (part, ends) = part();
 
-        // cut anywhere from the end of the second row to just before the end of the third
-        for cut in ends[1]..ends[2] {
-            let rows: Vec<_> = read(&part[..cut]).into_iter().map_while(Result::ok).collect();
-            let expected: Vec<_> = (0..2).map(|i| row(i).columns().to_vec()).collect();
-            assert_eq!(rows, expected, "cut at {cut} of {}", ends[2]);
+        for cut in 0..part.len() {
+            let reader = PartReader::new(Cursor::new(&part[..cut]));
+            if cut < ends[0] {
+                assert!(matches!(reader, Err(DatasetError::IncompleteHeader(_))), "cut at {cut}");
+                continue;
+            }
+
+            let mut reader = reader.unwrap();
+            let complete = ends[1..].iter().filter(|&&end| end <= cut).count();
+            assert_eq!(read(&mut reader), expected(complete as u32), "cut at {cut} of {ends:?}");
+            assert!(!reader.is_finished(), "cut at {cut} of {ends:?}");
+        }
+    }
+
+    /// After a crash of the computer, a file can have zeros in place of the last data.
+    #[test]
+    fn test_zeros_at_end() {
+        let (mut part, ends) = part();
+        part[ends[2]..].fill(0);
+        let mut reader = PartReader::new(Cursor::new(part)).unwrap();
+
+        assert_eq!(read(&mut reader), expected(2));
+        assert!(!reader.is_finished());
+    }
+
+    #[test]
+    fn test_other_version() {
+        for version in [None, Some("1")] {
+            let header = version.map(|x| ("format_version".to_owned(), x.to_owned()));
+            let schema = Schema::new_with_metadata(columns(), header.into_iter().collect::<Metadata>());
+            let part = StreamWriter::try_new(Vec::new(), &schema).unwrap().into_inner().unwrap();
+
+            let Err(DatasetError::Version(found)) = PartReader::new(Cursor::new(part)) else {
+                panic!("version {version:?} should be rejected")
+            };
+            assert_eq!(found.as_deref(), version);
+        }
+    }
+
+    /// An input that fails instead of reading beyond its content.
+    struct FailingInput(Cursor<Vec<u8>>);
+
+    impl Read for FailingInput {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            match self.0.read(buf)? {
+                0 => Err(io::Error::other("disk failure")),
+                n => Ok(n),
+            }
+        }
+    }
+
+    impl Seek for FailingInput {
+        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+            self.0.seek(pos)
+        }
+    }
+
+    #[test]
+    fn test_failing_input() {
+        let (part, ends) = part();
+        let input = |end: usize| FailingInput(Cursor::new(part[..end].to_vec()));
+
+        assert!(matches!(PartReader::new(input(ends[0] - 1)), Err(DatasetError::Read(_))));
+
+        // between two rows and inside of one
+        for end in [ends[1], ends[2] - 1] {
+            let mut reader = PartReader::new(input(end)).unwrap();
+            assert!(reader.next().unwrap().is_ok());
+            assert!(matches!(reader.next(), Some(Err(DatasetError::Read(_)))));
+            assert!(reader.next().is_none());
+            assert!(!reader.is_finished());
         }
     }
 

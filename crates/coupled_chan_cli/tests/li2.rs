@@ -7,10 +7,7 @@
 //! from them, which is the error of the propagation in the examples.
 
 use std::ffi::OsString;
-use std::fs::{
-    self,
-    File,
-};
+use std::fs;
 use std::path::{
     Path,
     PathBuf,
@@ -20,12 +17,15 @@ use std::process::{
     Output,
 };
 
-use arrow_ipc::reader::StreamReader;
 use cc_dataset::arrow_array::RecordBatch;
 use cc_dataset::arrow_array::cast::AsArray;
 use cc_dataset::arrow_array::types::{
     Float64Type,
     UInt64Type,
+};
+use cc_dataset::{
+    list_parts,
+    open_part,
 };
 use cc_math_utils::assert_approx_eq;
 use hilbert_space::faer::c64;
@@ -87,9 +87,10 @@ fn run_input(dir: &Path, name: &str, args: &[&str]) {
 /// are in the order of their calculation.
 fn read_rows(dataset: &Path, parameter: &str) -> Vec<RecordBatch> {
     let mut rows = Vec::new();
-    for file in fs::read_dir(dataset).unwrap() {
-        let file = File::open(file.unwrap().path()).unwrap();
-        rows.extend(StreamReader::try_new(file, None).unwrap().map(Result::unwrap));
+    for path in list_parts(dataset).unwrap() {
+        let mut part = open_part(&path).unwrap();
+        rows.extend(part.by_ref().map(Result::unwrap));
+        assert!(part.is_finished(), "{}", path.display());
     }
     rows.sort_by(|a, b| number(a, parameter).total_cmp(&number(b, parameter)));
 
