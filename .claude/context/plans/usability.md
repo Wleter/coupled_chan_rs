@@ -28,4 +28,3 @@ Taken up by RM-14 (`problem_api.md`).
 | ID | Pitfall | Improvement | Size |
 |----|---------|-------------|------|
 | R5 | Channels are numbered, not named: the CaF example switches `entrance` at a crossing by counting grid points | RM-6 | L |
-| R6 | Results cannot be read back in Rust | A reader in `cc_dataset`, also useful for RM-8 | M |
