@@ -84,65 +84,68 @@ pub fn brent_root_method(
         return Err(RootError::RootOutside);
     }
 
-    let (mut a, mut ya, mut b, mut yb) = sort_secant(lower[0], lower[1], upper[0], upper[1]);
-
-    let (mut c, mut yc, mut d) = (a, ya, a);
-    let mut bisection_last = true;
+    let ([mut a, mut ya], [mut b, mut yb]) = (lower, upper);
+    // `b` is the best point so far, `c` the other end of the bracket, `a` the previous `b`
+    let (mut c, mut yc) = (a, ya);
+    let mut step = b - a;
+    let mut step_before = step;
 
     for i in 0..max_iter {
-        if yb == 0. || (a - b).abs() < err {
+        if yc.abs() < yb.abs() {
+            (a, ya, b, yb, c, yc) = (b, yb, c, yc, b, yb);
+        }
+        if yb == 0. || (c - b).abs() < err {
             return Ok(b);
         }
 
-        let yab = ya - yb;
-        let yac = ya - yc;
-        let ybc = yb - yc;
-
-        // written with ratios of function values so that tiny values do not underflow
-        let mut s = if (ya != yc) && (yb != yc) {
-            a * (yb / yab) * (yc / yac) - b * (ya / yab) * (yc / ybc) + c * (ya / yac) * (yb / ybc)
-        } else {
-            b + (b - a) * (yb / yab)
-        };
-
-        let cond1 = (s - b) * (s - (3. * a + b) / 4.) > 0.;
-        let cond2 = bisection_last && (s - b).abs() >= (b - c).abs() / 2.;
-        let cond3 = !bisection_last && (s - b).abs() >= (c - d).abs() / 2.;
-        let cond4 = bisection_last && (b - c).abs() < err;
-        let cond5 = !bisection_last && (c - d).abs() < err;
-
-        if cond1 || cond2 || cond3 || cond4 || cond5 {
-            s = (a + b) / 2.;
-            bisection_last = true;
-        } else {
-            bisection_last = false;
+        let half = 0.5 * (c - b);
+        // The interpolated step is `p / q`, written with ratios of function values so that tiny
+        // values do not underflow. It has to stay within 3/4 of the bracket and be shorter than
+        // half of the step before the last one, otherwise the bracket is halved.
+        let interpolated = (ya.abs() > yb.abs()).then(|| {
+            let s = yb / ya;
+            let (p, q) = if a == c {
+                (2. * half * s, 1. - s)
+            } else {
+                let (t, r) = (ya / yc, yb / yc);
+                (
+                    s * (2. * half * t * (t - r) - (b - a) * (r - 1.)),
+                    (t - 1.) * (r - 1.) * (s - 1.),
+                )
+            };
+            if p > 0. { (p, -q) } else { (-p, q) }
+        });
+        match interpolated {
+            Some((p, q)) if 2. * p < (3. * half * q).min((step_before * q).abs()) => {
+                step_before = step;
+                step = p / q;
+            }
+            _ => {
+                step = half;
+                step_before = half;
+            }
         }
 
         // Second stop, as in MOLSCAT: a step below `err` counts as convergence. Near a simple root
         // the interpolation approaches from one side and the far bracket end barely moves, so the
         // bracket stop above would take several more evaluations to trigger. At a multiple root
         // small steps occur far from the root, so this stop is inaccurate there.
-        if (s - b).abs() < err && i != 0 {
-            return Ok(s);
+        if step.abs() < err && i != 0 {
+            return Ok(b + step);
         }
 
-        let ys = f(s);
-        d = c;
-        c = b;
-        yc = yb;
-        // signs are compared directly because the product `ya * ys` can underflow to zero
-        if (ya < 0.) != (ys < 0.) {
-            (a, ya, b, yb) = sort_secant(a, ya, s, ys)
-        } else {
-            (a, ya, b, yb) = sort_secant(s, ys, b, yb)
+        (a, ya) = (b, yb);
+        b += step;
+        yb = f(b);
+        // signs are compared directly because the product `yb * yc` can underflow to zero
+        if (yb < 0.) == (yc < 0.) {
+            (c, yc) = (a, ya);
+            step = b - a;
+            step_before = step;
         }
     }
 
     Err(RootError::NoConvergence)
-}
-
-fn sort_secant(a: f64, ya: f64, b: f64, yb: f64) -> (f64, f64, f64, f64) {
-    if ya.abs() > yb.abs() { (a, ya, b, yb) } else { (b, yb, a, ya) }
 }
 
 /// Asserts that two `f64` values are approximately equal in the sense of [`approx_eq!`].
@@ -302,6 +305,31 @@ mod tests {
             let found = brent(f, lower, upper, err).unwrap();
             assert!((found - root).abs() <= err, "found {found}, expected {root}");
         }
+    }
+
+    /// A function that is flat on one side of the root and steep on the other, like the matching
+    /// eigenvalue of a bound state where two eigenvalues cross.
+    ///
+    /// Regression: after a bisection that did not improve the best point, the method only bisected.
+    #[test]
+    fn test_brent_root_method_kink() {
+        let mut most = 0;
+        for i in 0..50 {
+            let root = 0.3 + 0.007 * i as f64;
+            let f = |x: f64| (1e5 * (root - x) * (1. + 0.3 * (root - x))).min(1.);
+            let mut evaluations = 0;
+            let count = |x| {
+                evaluations += 1;
+                f(x)
+            };
+            let found = brent_root_method([0., f(0.)], [1., f(1.)], count, 1e-12, 100).unwrap();
+
+            assert!((found - root).abs() <= 1e-12, "found {found}, expected {root}");
+            most = most.max(evaluations);
+        }
+
+        // bisection alone needs 40; 28 with this method
+        assert!(most <= 30, "{most} evaluations");
     }
 
     #[test]

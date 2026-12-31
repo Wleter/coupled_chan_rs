@@ -654,9 +654,6 @@ mod tests {
             [json!([range[0], "au"]), json!([range[1], "au"]), json!([1e-12, "au"])],
             0.0,
         );
-        // the states with 8 and 9 nodes are 2e-3 apart, where the channels' matching eigenvalues
-        // cross; Brent's method needs more than the default 30 iterations there (MATH-4)
-        input.search.search_method = BoundSearchMethod::Brent(100);
         let states: Vec<BoundStateData> = calc()
             .calculate(&mut toy.system, &mut input)
             .into_iter()

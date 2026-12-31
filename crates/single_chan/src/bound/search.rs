@@ -32,7 +32,8 @@ pub trait Mismatch {
 pub enum SearchMethod {
     /// Bisection on the node count until the bracket ends have node counts `t` and `t + 1` and root
     /// values of the right signs, then Brent's method on [`Mismatch::root_value`] with at most
-    /// `max_iter` iterations. Fewer evaluations than [`Self::Bisection`] for the same tolerance.
+    /// `max_iter` iterations. If they are not enough, bisection finishes from the bracket reached.
+    /// Fewer evaluations than [`Self::Bisection`] for the same tolerance.
     Brent {
         /// The iteration limit of Brent's method.
         max_iter: u32,
@@ -236,10 +237,7 @@ impl<M: Mismatch, F: FnMut(f64) -> M> Iterator for BoundStates<M, F> {
 
         let parameter = match self.method {
             SearchMethod::Brent { max_iter } => self.brent(target, max_iter),
-            SearchMethod::Bisection => {
-                let Bisected::Narrow(parameter) = self.bisect(target, |_, _| None::<Infallible>);
-                Ok(parameter)
-            }
+            SearchMethod::Bisection => Ok(self.bisect_to_tolerance(target)),
         };
 
         Some(parameter.map(|parameter| BoundState {
@@ -277,6 +275,13 @@ impl<M: Mismatch, F: FnMut(f64) -> M> BoundStates<M, F> {
         }
     }
 
+    /// Locates the state with `target` nodes by bisection on the node count alone.
+    fn bisect_to_tolerance(&mut self, target: u64) -> f64 {
+        let Bisected::Narrow(parameter) = self.bisect(target, |_, _| None::<Infallible>);
+
+        parameter
+    }
+
     /// Locates the state with `target` nodes with [`SearchMethod::Brent`].
     fn brent(&mut self, target: u64, max_iter: u32) -> Result<f64, BoundSearchError> {
         let ends = self.bisect(target, |lower, upper| {
@@ -294,18 +299,21 @@ impl<M: Mismatch, F: FnMut(f64) -> M> BoundStates<M, F> {
         };
 
         let mut lost = false;
-        let mismatch = &mut self.mismatch;
+        let (mismatch, brackets) = (&mut self.mismatch, &mut self.brackets);
         let root = brent_root_method(
             lower,
             upper,
-            |p| match mismatch(p).root_value(target) {
-                Some(value) => value,
-                None => {
+            |p| {
+                let point = Point::evaluate(p, mismatch);
+                let value = point.mismatch.root_value(target);
+                brackets.insert(point);
+
+                value.unwrap_or_else(|| {
                     // A zero value makes Brent's method stop at its next iteration without
                     // evaluating again; the result is discarded below.
                     lost = true;
                     0.
-                }
+                })
             },
             self.tolerance,
             max_iter,
@@ -314,7 +322,11 @@ impl<M: Mismatch, F: FnMut(f64) -> M> BoundStates<M, F> {
         if lost {
             return Err(BoundSearchError::LostBracket { nodes: target });
         }
-        root.map_err(|error| BoundSearchError::Root { nodes: target, error })
+        match root {
+            // the points of Brent's method have narrowed the bracket
+            Err(RootError::NoConvergence) => Ok(self.bisect_to_tolerance(target)),
+            root => root.map_err(|error| BoundSearchError::Root { nodes: target, error }),
+        }
     }
 }
 
@@ -616,18 +628,17 @@ mod tests {
         assert_eq!(evaluations.get(), 3);
     }
 
+    /// Brent's method runs out of iterations, and bisection finishes from the bracket it reached.
     #[test]
-    fn test_find_brent_no_convergence() {
-        let search = BoundSearch::new([0.6, 1.4], TOLERANCE)
-            .unwrap()
-            .with_method(SearchMethod::Brent { max_iter: 1 });
-        let states: Vec<_> = search.find(Model::new).collect();
+    fn test_find_brent_iteration_limit() {
+        for max_iter in [0, 1, 3] {
+            let search = BoundSearch::new([0.5, 2.3], TOLERANCE)
+                .unwrap()
+                .with_method(SearchMethod::Brent { max_iter });
+            let states = states(search, |p| p * p);
 
-        let error = BoundSearchError::Root {
-            nodes: 1,
-            error: RootError::NoConvergence,
-        };
-        assert_eq!(states, [Err(error)]);
+            check(&states, &[1, 2, 3, 4, 5], |n| (n as f64).sqrt(), TOLERANCE);
+        }
     }
 
     #[test]
