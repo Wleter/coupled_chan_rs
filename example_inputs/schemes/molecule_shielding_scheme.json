@@ -96,6 +96,13 @@
         "search_method": {
           "$ref": "#/$defs/BoundSearchMethod",
           "description": "How a state is located, by default with `Brent` in at most 30 iterations."
+        },
+        "wave_function_tolerance": {
+          "default": 1e-6,
+          "description": "The accuracy of the saved wave functions, relative to their largest value. Only the\ndistances needed by a spline of degree 5 to reproduce the calculated values to within it are\nsaved; all of them for 0.",
+          "format": "double",
+          "minimum": 0,
+          "type": "number"
         }
       },
       "required": ["dependant", "r_min", "r_match", "r_max", "propagator"],
@@ -1392,6 +1399,13 @@
               "search_method": {
                 "$ref": "#/$defs/BoundSearchMethod",
                 "description": "How a state is located, by default with `Brent` in at most 30 iterations."
+              },
+              "wave_function_tolerance": {
+                "default": 1e-6,
+                "description": "The accuracy of the saved wave functions, relative to their largest value. Only the\ndistances needed by a spline of degree 5 to reproduce the calculated values to within it are\nsaved; all of them for 0.",
+                "format": "double",
+                "minimum": 0,
+                "type": "number"
               }
             },
             "required": ["save_filepath", "dependant", "r_min", "r_match", "r_max", "propagator"],

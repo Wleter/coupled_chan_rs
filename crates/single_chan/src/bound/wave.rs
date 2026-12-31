@@ -22,6 +22,9 @@ pub struct WaveFunction<T> {
 }
 
 impl<T> WaveFunction<T> {
+    /// The degree of the interpolating splines, see [Integrals](WaveFunction#integrals).
+    pub const SPLINE_DEGREE: usize = 5;
+
     /// Joins the halves of a bound-state wave function propagated outwards and inwards to the
     /// matching radius.
     ///
@@ -60,6 +63,26 @@ impl<T> WaveFunction<T> {
 
         Self { distances, values }
     }
+
+    /// Returns the wave function at the radii given by [`spline_points`] for the values `channels`,
+    /// or at all of them for `tolerance` 0.
+    fn with_spline_points(self, channels: &[Vec<f64>], tolerance: f64) -> Self {
+        assert!(tolerance >= 0., "the tolerance {tolerance} is not positive or 0");
+        if tolerance == 0. {
+            return self;
+        }
+
+        let mut kept = vec![false; self.distances.len()];
+        for i in spline_points(&self.distances, channels, tolerance) {
+            kept[i] = true
+        }
+
+        let (distances, values) = (self.distances.into_iter().zip(self.values))
+            .zip(kept)
+            .filter_map(|(point, kept)| kept.then_some(point))
+            .unzip();
+        Self { distances, values }
+    }
 }
 
 impl WaveFunction<f64> {
@@ -76,6 +99,21 @@ impl WaveFunction<f64> {
         }
 
         self
+    }
+
+    /// Returns the wave function at a part of its radii, chosen so that the spline through the
+    /// remaining values (see [Integrals](WaveFunction#integrals)) reproduces the others to within
+    /// `tolerance` times the largest absolute value.
+    ///
+    /// The first and the last radius are kept, and all of them for `tolerance` 0. The values are
+    /// not changed, so the norm differs slightly.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `tolerance` is negative or NaN.
+    pub fn reduced(self, tolerance: f64) -> Self {
+        let channels = [self.values.clone()];
+        self.with_spline_points(&channels, tolerance)
     }
 }
 
@@ -102,19 +140,33 @@ impl WaveFunction<Vec<f64>> {
     ///
     /// Panics if a value has fewer channels than the first.
     pub fn occupations(&self) -> Vec<f64> {
-        let channels = self.values.first().map_or(0, Vec::len);
-
-        (0..channels)
-            .map(|i| {
-                let values: Vec<f64> = self.values.iter().map(|v| v[i]).collect();
-                spline_square_integral(&self.distances, &values)
-            })
+        (self.channels().iter())
+            .map(|values| spline_square_integral(&self.distances, values))
             .collect()
     }
-}
 
-/// The highest degree of the splines through the values of a wave function.
-const SPLINE_DEGREE: usize = 5;
+    /// Returns the wave function at a part of its radii, chosen so that the spline through the
+    /// remaining values (see [Integrals](WaveFunction#integrals)) reproduces the others to within
+    /// `tolerance` times the largest absolute value in any channel.
+    ///
+    /// The first and the last radius are kept, and all of them for `tolerance` 0. The values are
+    /// not changed, so the norm differs slightly.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `tolerance` is negative or NaN, or if a value has fewer channels than the first.
+    pub fn reduced(self, tolerance: f64) -> Self {
+        let channels = self.channels();
+        self.with_spline_points(&channels, tolerance)
+    }
+
+    /// Returns the values of each channel at all radii.
+    fn channels(&self) -> Vec<Vec<f64>> {
+        let channels = self.values.first().map_or(0, Vec::len);
+
+        (0..channels).map(|i| self.values.iter().map(|v| v[i]).collect()).collect()
+    }
+}
 
 /// The positive abscissas and the weights of the 6-point Gauss–Legendre rule on `[-1, 1]`
 /// (Abramowitz & Stegun, table 25.4), exact for polynomials up to degree 11.
@@ -124,6 +176,55 @@ const GAUSS_LEGENDRE: [(f64, f64); 3] = [
     (0.932469514203152, 0.171324492379170),
 ];
 
+/// The spline interpolating values of one channel.
+struct Spline {
+    knots: Vec<f64>,
+    coefficients: Vec<f64>,
+    degree: usize,
+}
+
+impl Spline {
+    /// Returns the spline of degree [`WaveFunction::SPLINE_DEGREE`] interpolating `values` at the
+    /// increasing radii `r`, or of the highest degree that fewer points determine.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there are fewer than two radii, or if `r` and `values` differ in number.
+    fn interpolating(r: &[f64], values: &[f64]) -> Self {
+        let degree = WaveFunction::<f64>::SPLINE_DEGREE.min(r.len() - 1);
+        let (knots, coefficients, degree) =
+            splrep(r, values, None, None, None, Some(degree), None, None, None, None, None, None);
+
+        Self {
+            knots,
+            coefficients,
+            degree,
+        }
+    }
+
+    fn values(&self, r: &[f64]) -> Vec<f64> {
+        splev(&self.knots, &self.coefficients, self.degree, r, 0)
+    }
+
+    /// Returns the integral of the square of the spline over the interpolated radii.
+    fn square_integral(&self) -> f64 {
+        // between the knots the square is a polynomial of at most degree 10, so the rule is exact
+        let (points, weights): (Vec<f64>, Vec<f64>) = self.knots[self.degree..self.knots.len() - self.degree]
+            .windows(2)
+            .flat_map(|k| {
+                let middle = 0.5 * (k[0] + k[1]);
+                let half = 0.5 * (k[1] - k[0]);
+
+                GAUSS_LEGENDRE
+                    .into_iter()
+                    .flat_map(move |(x, w)| [(middle - half * x, half * w), (middle + half * x, half * w)])
+            })
+            .unzip();
+
+        self.values(&points).iter().zip(&weights).map(|(v, w)| w * v * v).sum()
+    }
+}
+
 /// Returns the integral over the increasing radii `r` of the square of the spline interpolating
 /// `values`.
 fn spline_square_integral(r: &[f64], values: &[f64]) -> f64 {
@@ -132,27 +233,50 @@ fn spline_square_integral(r: &[f64], values: &[f64]) -> f64 {
         return 0.;
     }
 
-    let degree = SPLINE_DEGREE.min(r.len() - 1);
-    let (knots, coefficients, _) = splrep(r, values, None, None, None, Some(degree), None, None, None, None, None, None);
+    Spline::interpolating(r, values).square_integral()
+}
 
-    // between the knots the square is a polynomial of at most degree 10, so the rule is exact
-    let (points, weights): (Vec<f64>, Vec<f64>) = knots[degree..knots.len() - degree]
-        .windows(2)
-        .flat_map(|k| {
-            let middle = 0.5 * (k[0] + k[1]);
-            let half = 0.5 * (k[1] - k[0]);
+/// Returns the increasing indices of the radii `r` whose splines reproduce the values of all
+/// `channels` at the other radii to within `tolerance` times the largest absolute value.
+///
+/// Starts from a few radii and halves (by the number of radii) the intervals between them in which
+/// a value is not reproduced, until there are none.
+fn spline_points(r: &[f64], channels: &[Vec<f64>], tolerance: f64) -> Vec<usize> {
+    const INITIAL_INTERVALS: usize = 10;
 
-            GAUSS_LEGENDRE
-                .into_iter()
-                .flat_map(move |(x, w)| [(middle - half * x, half * w), (middle + half * x, half * w)])
-        })
-        .unzip();
+    let last = r.len().saturating_sub(1);
+    let intervals = INITIAL_INTERVALS.min(last);
+    if intervals == 0 {
+        return (0..r.len()).collect();
+    }
 
-    splev(&knots, &coefficients, degree, &points, 0)
-        .iter()
-        .zip(&weights)
-        .map(|(v, w)| w * v * v)
-        .sum()
+    let largest = channels.iter().flatten().fold(0., |max: f64, v| max.max(v.abs()));
+    let mut kept: Vec<usize> = (0..=intervals).map(|i| i * last / intervals).collect();
+    loop {
+        let kept_r: Vec<f64> = kept.iter().map(|&i| r[i]).collect();
+        let mut reproduced = vec![true; kept.len() - 1];
+        for values in channels {
+            let kept_values: Vec<f64> = kept.iter().map(|&i| values[i]).collect();
+            let spline = Spline::interpolating(&kept_r, &kept_values).values(r);
+
+            for (reproduced, ends) in reproduced.iter_mut().zip(kept.windows(2)) {
+                *reproduced &= (ends[0] + 1..ends[1]).all(|i| (spline[i] - values[i]).abs() <= tolerance * largest);
+            }
+        }
+
+        let middles: Vec<usize> = kept
+            .windows(2)
+            .zip(&reproduced)
+            .filter(|(_, reproduced)| !**reproduced)
+            .map(|(ends, _)| ends[0].midpoint(ends[1]))
+            .collect();
+        if middles.is_empty() {
+            return kept;
+        }
+
+        kept.extend(middles);
+        kept.sort_unstable();
+    }
 }
 
 #[cfg(test)]
@@ -247,5 +371,71 @@ mod tests {
         let (coarse, fine) = (error(200), error(400));
         assert!(coarse < 2e-6, "error = {coarse}");
         assert!(coarse / fine > 64., "errors = {coarse}, {fine}");
+    }
+
+    /// Two channels with different oscillations, `sin(10 r) e^(-r)` and `0.1 cos(25 r)`, at 4000
+    /// radii with spacings growing 20 times.
+    fn two_channels() -> WaveFunction<Vec<f64>> {
+        let distances: Vec<f64> = (0..4000).map(|i| PI * (20f64.powf(i as f64 / 3999.) - 1.) / 19.).collect();
+        let values = distances.iter().map(|&r| two_channels_at(r).to_vec()).collect();
+
+        WaveFunction { distances, values }
+    }
+
+    fn two_channels_at(r: f64) -> [f64; 2] {
+        [(10. * r).sin() * (-r).exp(), 0.1 * (25. * r).cos()]
+    }
+
+    /// The spline through the kept radii follows the analytic functions also between the original
+    /// radii, to within the tolerance times the largest value (0.86), for both channels (at most
+    /// 0.99 of it, with 10% allowed between the original radii). It keeps 86, 170 and 360 radii.
+    #[test]
+    fn test_reduced() {
+        let wave = two_channels();
+        for (tolerance, max_radii) in [(1e-4, 130), (1e-6, 260), (1e-8, 540)] {
+            let reduced = wave.clone().reduced(tolerance);
+
+            assert!(reduced.distances.len() < max_radii, "{} radii", reduced.distances.len());
+            assert_eq!(reduced.distances.first(), wave.distances.first());
+            assert_eq!(reduced.distances.last(), wave.distances.last());
+            for (&r, values) in reduced.distances.iter().zip(&reduced.values) {
+                assert_eq!(values[..], two_channels_at(r));
+            }
+
+            let r: Vec<f64> = (0..=20000).map(|i| PI * i as f64 / 20000.).collect();
+            for (channel, values) in reduced.channels().iter().enumerate() {
+                let spline = Spline::interpolating(&reduced.distances, values).values(&r);
+                let error = (r.iter().zip(&spline))
+                    .map(|(&r, v)| (v - two_channels_at(r)[channel]).abs())
+                    .fold(0., f64::max);
+                assert!(
+                    error < 1.1 * 0.86 * tolerance,
+                    "tolerance = {tolerance}, channel {channel}, error = {error}"
+                );
+            }
+        }
+    }
+
+    /// A polynomial of degree 5 needs only the initial radii, in one channel as well as in many.
+    /// With `tolerance` 0 and with too few radii to drop any, all are kept.
+    #[test]
+    fn test_reduced_kept_radii() {
+        let polynomial = |n: usize| {
+            let distances: Vec<f64> = (0..n).map(|i| i as f64 / 100.).collect();
+            let values = distances.iter().map(|r| r.powi(5) - r).collect();
+            WaveFunction { distances, values }
+        };
+
+        assert_eq!(polynomial(101).reduced(1e-12).distances.len(), 11);
+        assert_eq!(polynomial(101).reduced(0.), polynomial(101));
+        for n in [0, 1, 2, 11] {
+            assert_eq!(polynomial(n).reduced(1.), polynomial(n));
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "is not positive or 0")]
+    fn test_reduced_negative_tolerance() {
+        two_channels().reduced(-1e-6);
     }
 }

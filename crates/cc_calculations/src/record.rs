@@ -94,12 +94,16 @@ impl<T: Record> Record for Option<T> {
 }
 
 /// The distances (`distances`) and the values (`wave_function`) with the indices of the distance
-/// and the channel.
+/// and the channel. The values between the distances are given by the interpolating spline, whose
+/// degree is in the metadata of `wave_function` ([`SPLINE_DEGREE_KEY`]).
 impl Record for WaveFunction<Vec<f64>> {
     fn columns() -> Vec<Field> {
         vec![
             with_quantity(Vec::<f64>::field("distances"), Length),
-            Tensor::<f64, 2>::field("wave_function"),
+            Tensor::<f64, 2>::field("wave_function").with_metadata(HashMap::from([(
+                SPLINE_DEGREE_KEY.to_string(),
+                Self::SPLINE_DEGREE.to_string(),
+            )])),
         ]
     }
 
@@ -123,6 +127,10 @@ impl Record for WaveFunction<f64> {
         vec![self.distances.to_row(), values.to_row()]
     }
 }
+
+/// The key of the metadata of a column of sampled functions with the degree of the splines that
+/// interpolate them.
+pub const SPLINE_DEGREE_KEY: &str = "spline_degree";
 
 /// The key of the metadata of a column with the name of its quantity, see [`with_quantity`].
 pub const QUANTITY_KEY: &str = "quantity";

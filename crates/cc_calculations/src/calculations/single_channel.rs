@@ -50,6 +50,7 @@ use crate::calculations::bound_states::{
     BoundSearchSettings,
     DependantSearch,
     RegionParams,
+    WaveFunctionSettings,
     bound_region,
     locate_states,
     set_parameter,
@@ -295,9 +296,8 @@ pub struct SingleChanBoundInput {
     #[serde(default)]
     pub propagator_in: Option<SingleChanPropagator>,
 
-    /// Whether to save the wave functions of the states.
-    #[serde(default)]
-    pub get_wave_function: bool,
+    #[serde(flatten)]
+    pub wave_function: WaveFunctionSettings,
 
     #[serde(flatten)]
     pub search: BoundSearchSettings,
@@ -363,6 +363,7 @@ impl<I> SingleCalc<I> for SingleChanBoundStatesCalc<I> {
 
     fn validate_input(&self, input: &SingleChanBoundInput) -> Result<()> {
         input.setup()?;
+        input.wave_function.saved_tolerance()?;
         DependantSearch::new(&self.registry, &input.dependant, &input.search)?;
 
         Ok(())
@@ -375,15 +376,16 @@ impl<I> SingleCalc<I> for SingleChanBoundStatesCalc<I> {
         system: &mut System<I>,
         input: &mut SingleChanBoundInput,
     ) -> impl IntoIterator<Item = Result<SingleChanBoundData>> {
-        let get_wave_function = input.get_wave_function;
         let prepared = input.setup().and_then(|setup| {
             collision_w_function(system, 0.0)?;
             let dependant = DependantSearch::new(&self.registry, &input.dependant, &input.search)?;
+            let wave_tolerance = input.wave_function.saved_tolerance()?;
             let evaluator = Evaluator {
                 system,
                 input,
                 modifier: dependant.modifier,
                 setup,
+                wave_tolerance,
             };
 
             Ok((dependant.search, evaluator))
@@ -396,10 +398,11 @@ impl<I> SingleCalc<I> for SingleChanBoundStatesCalc<I> {
                     .expect("the dependant accepts the searched values and the system has one channel, checked before");
                 evaluator.setup.mismatch(&w_function)
             },
-            move |evaluator, state| {
-                let wave_function = if get_wave_function {
+            |evaluator, state| {
+                let wave_function = if let Some(tolerance) = evaluator.wave_tolerance {
                     let w_function = evaluator.w_function(state.parameter)?;
-                    Some(evaluator.setup.wave_function(&w_function))
+                    let wave = evaluator.setup.wave_function(&w_function);
+                    Some(wave.reduced(tolerance).normalized())
                 } else {
                     None
                 };
@@ -421,6 +424,8 @@ struct Evaluator<'s, 'i, I> {
     input: &'i mut SingleChanBoundInput,
     modifier: Box<dyn Modify<I, SingleChanBoundInput>>,
     setup: BoundSetup<SingleChanPropagator>,
+    /// The tolerance of the saved wave functions, `None` if they are not saved.
+    wave_tolerance: Option<f64>,
 }
 
 impl<I> Evaluator<'_, '_, I> {
@@ -626,7 +631,11 @@ mod tests {
         for (n, state) in states.iter().enumerate() {
             assert_eq!(state.nodes, n as u64);
             assert_approx_eq!(state.parameter, box_energy(n as u64, depth), 1e-12, "n = {n}");
-            assert!(state.wave_function.is_some());
+
+            // `cos(n pi (r - r_min) / L)` needs far fewer distances than the 1e-3 steps
+            let wave = state.wave_function.as_ref().unwrap();
+            assert!(wave.distances.len() < 100, "n = {n}, {} distances", wave.distances.len());
+            assert_approx_eq!(wave.squared_norm(), 1.0, 1e-13, "n = {n}");
         }
     }
 

@@ -4,6 +4,7 @@ use std::rc::Rc;
 use anyhow::{
     Context,
     Result,
+    ensure,
 };
 use cc_system::{
     Coupling,
@@ -108,9 +109,8 @@ pub struct BoundStateCalcInput {
     /// Whether to save the part of each channel in the norm of the states.
     #[serde(default)]
     pub get_occupations: bool,
-    /// Whether to save the wave functions of the states.
-    #[serde(default)]
-    pub get_wave_function: bool,
+    #[serde(flatten)]
+    pub wave_function: WaveFunctionSettings,
 
     #[serde(flatten)]
     pub search: BoundSearchSettings,
@@ -128,6 +128,42 @@ impl BoundStateCalcInput {
         let inwards = self.propagator_in.as_ref().unwrap_or(&self.propagator).clone();
 
         Ok(BoundSetup::new(region, self.propagator.clone(), inwards))
+    }
+}
+
+/// The input settings of the saved wave functions of bound states.
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+pub struct WaveFunctionSettings {
+    /// Whether to save the wave functions of the states.
+    #[serde(default)]
+    pub get_wave_function: bool,
+    /// The accuracy of the saved wave functions, relative to their largest value. Only the
+    /// distances needed by a spline of degree 5 to reproduce the calculated values to within it are
+    /// saved; all of them for 0.
+    #[serde(default = "default_wave_function_tolerance")]
+    #[schemars(range(min = 0))]
+    pub wave_function_tolerance: f64,
+}
+
+fn default_wave_function_tolerance() -> f64 {
+    1e-6
+}
+
+impl WaveFunctionSettings {
+    /// Returns the tolerance of the saved wave functions (see [`WaveFunction::reduced`]), or `None`
+    /// if they are not saved.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `wave_function_tolerance` is negative or not finite.
+    pub fn saved_tolerance(&self) -> anyhow::Result<Option<f64>> {
+        let tolerance = self.wave_function_tolerance;
+        ensure!(
+            tolerance.is_finite() && tolerance >= 0.,
+            "wave_function_tolerance has to be positive or 0, got {tolerance}"
+        );
+
+        Ok(self.get_wave_function.then_some(tolerance))
     }
 }
 
@@ -263,21 +299,28 @@ pub struct BoundStateData {
 #[derive(Clone, Copy, Debug)]
 pub struct StateOutputs {
     pub occupations: bool,
-    pub wave_function: bool,
+    /// The tolerance of the saved wave function (see [`WaveFunction::reduced`]), `None` if it is
+    /// not asked for.
+    pub wave_function: Option<f64>,
 }
 
 impl StateOutputs {
     /// Returns the outputs `input` asks for.
-    pub fn of(input: &BoundStateCalcInput) -> Self {
-        Self {
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the tolerance of the wave functions is invalid.
+    pub fn of(input: &BoundStateCalcInput) -> anyhow::Result<Self> {
+        Ok(Self {
             occupations: input.get_occupations,
-            wave_function: input.get_wave_function,
-        }
+            wave_function: input.wave_function.saved_tolerance()?,
+        })
     }
 
     /// Returns the data of `state`, calling `wave_function` for its wave function (see
     /// [`BoundSetup::wave_function`]) only if an output needs it; `None` from it (no matching
-    /// eigenvalue for the state) is an error.
+    /// eigenvalue for the state) is an error. The occupations are of the wave function at all
+    /// radii; the saved one is normalised after it is reduced.
     pub fn data(
         self,
         state: BoundState,
@@ -286,7 +329,7 @@ impl StateOutputs {
         let mut occupations = None;
         let mut wave = None;
 
-        if self.occupations || self.wave_function {
+        if self.occupations || self.wave_function.is_some() {
             let function = wave_function()?.ok_or_else(|| {
                 anyhow::anyhow!(
                     "no matching eigenvalue for the state with {} nodes at {}",
@@ -298,8 +341,8 @@ impl StateOutputs {
             if self.occupations {
                 occupations = Some(function.occupations())
             }
-            if self.wave_function {
-                wave = Some(function)
+            if let Some(tolerance) = self.wave_function {
+                wave = Some(function.reduced(tolerance).normalized())
             }
         }
 
@@ -373,6 +416,7 @@ impl<I> SingleCalc<I> for BoundStatesCalc<I> {
 
     fn validate_input(&self, input: &BoundStateCalcInput) -> Result<()> {
         input.setup()?;
+        StateOutputs::of(input)?;
         DependantSearch::new(&self.registry, &input.dependant, &input.search)?;
 
         Ok(())
@@ -385,16 +429,17 @@ impl<I> SingleCalc<I> for BoundStatesCalc<I> {
         system: &mut System<I>,
         input: &mut BoundStateCalcInput,
     ) -> impl IntoIterator<Item = Result<BoundStateData>> {
-        let outputs = StateOutputs::of(input);
         let prepared = input.setup().and_then(|setup| {
             let dependant = DependantSearch::new(&self.registry, &input.dependant, &input.search)?;
             // the dependant does not change the basis, so the channel exists at all of its values
             input.entrance.index(&system.asymptotic_states())?;
+            let outputs = StateOutputs::of(input)?;
             let evaluator = Evaluator {
                 system,
                 input,
                 modifier: dependant.modifier,
                 setup,
+                outputs,
             };
 
             Ok((dependant.search, evaluator))
@@ -407,8 +452,8 @@ impl<I> SingleCalc<I> for BoundStatesCalc<I> {
                     (evaluator.w_matrix(p)).expect("the dependant and the entrance channel are checked before the search");
                 evaluator.setup.mismatch(&w_matrix)
             },
-            move |evaluator, state| {
-                outputs.data(state, || {
+            |evaluator, state| {
+                evaluator.outputs.data(state, || {
                     let w_matrix = evaluator.w_matrix(state.parameter)?;
                     Ok(evaluator.setup.wave_function(&w_matrix, state.nodes))
                 })
@@ -479,6 +524,7 @@ struct Evaluator<'s, 'i, I> {
     input: &'i mut BoundStateCalcInput,
     modifier: Box<dyn Modify<I, BoundStateCalcInput>>,
     setup: BoundSetup<CoupledChanPropagator>,
+    outputs: StateOutputs,
 }
 
 impl<I> Evaluator<'_, '_, I> {
@@ -546,6 +592,7 @@ mod tests {
     use super::*;
     use crate::dependence::DependenceCalc;
     use crate::problem::schema_validate;
+    use crate::record::SPLINE_DEGREE_KEY;
     use crate::record::test_utils::{
         list,
         record_batch,
@@ -711,6 +758,62 @@ mod tests {
         assert!(results.pop().unwrap().is_err());
     }
 
+    /// The saved wave function is reduced and normalised, the occupations are of the full one: for
+    /// `(sin(r), 2 sin(r))` from 0 to `pi` they are `pi / 2` and `2 pi`.
+    #[test]
+    fn test_state_outputs() {
+        let distances: Vec<f64> = (0..=1000).map(|i| PI * i as f64 / 1000.0).collect();
+        let values = distances.iter().map(|r| vec![r.sin(), 2.0 * r.sin()]).collect();
+        let wave = WaveFunction { distances, values };
+        let state = BoundState {
+            nodes: 0,
+            parameter: -0.5,
+        };
+        let data = |occupations, wave_function| {
+            let outputs = StateOutputs {
+                occupations,
+                wave_function,
+            };
+            outputs.data(state, || Ok(Some(wave.clone()))).unwrap()
+        };
+
+        let reduced = data(true, Some(1e-6));
+        assert_approx_eq!(iter => reduced.occupations.unwrap(), [PI / 2.0, 2.0 * PI], 1e-13);
+        let reduced = reduced.wave_function.unwrap();
+        assert!(reduced.distances.len() < 50, "{} distances", reduced.distances.len());
+        assert_approx_eq!(iter => reduced.occupations(), [0.2, 0.8], 1e-13);
+
+        let full = data(false, Some(0.0));
+        assert!(full.occupations.is_none());
+        assert_eq!(full.wave_function.unwrap().distances, wave.distances);
+
+        assert!(data(true, None).wave_function.is_none());
+    }
+
+    /// `wave_function_tolerance` is `1e-6` by default and has to be positive or 0.
+    #[test]
+    fn test_wave_function_tolerance() {
+        let tolerance = |settings| {
+            let settings: WaveFunctionSettings = serde_json::from_value(settings).unwrap();
+            settings.saved_tolerance()
+        };
+
+        assert_eq!(tolerance(json!({})).unwrap(), None);
+        assert_eq!(tolerance(json!({ "get_wave_function": true })).unwrap(), Some(1e-6));
+        let zero = json!({ "get_wave_function": true, "wave_function_tolerance": 0 });
+        assert_eq!(tolerance(zero).unwrap(), Some(0.0));
+
+        let error = tolerance(json!({ "wave_function_tolerance": -1e-6 })).unwrap_err();
+        assert!(error.to_string().contains("positive or 0"), "{error}");
+
+        let mut input = box_input("depth", [json!(-3.5), json!(-2.5), json!(1e-6)], 0.0);
+        input.wave_function.wave_function_tolerance = -1e-6;
+        assert!(calc().validate_input(&input).is_err());
+        let mut toy = box_toy();
+        let results: Vec<_> = (calc().calculate(&mut toy.system, &mut input).into_iter()).collect();
+        assert!(matches!(results[..], [Err(_)]));
+    }
+
     #[test]
     fn test_record() {
         let mut data = BoundStateData {
@@ -731,6 +834,9 @@ mod tests {
             (vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6], vec![3, 2])
         );
         assert_eq!(list(&row, "occupations"), [0.25, 0.75]);
+        let schema = row.schema();
+        let wave_function = schema.field_with_name("wave_function").unwrap();
+        assert_eq!(wave_function.metadata()[SPLINE_DEGREE_KEY], "5");
 
         data.wave_function = None;
         let row = record_batch(&data);
