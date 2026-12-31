@@ -50,7 +50,7 @@ whole; read a plan file only when working on it.
 - RM-14 **cc_system, problems, cc_calculations, atomic_systems, cc_derive** — defining a problem in steps that are easy to follow:
   `HamiltonianBuilder`, named channels as steps or by energy, use from outside, modifiers from the derive — done (branch `experimental`) — plans/problem_api.md
 
-- RM-15 **problems, cc_system** — `custom` problem: `l` blocks, Hamiltonian terms and interactions as matrices in the input — in progress (1 of 4 done) — plans/custom_problem.md
+- RM-15 **problems, cc_system** — `custom` problem: `l` blocks, Hamiltonian terms and interactions as matrices in the input — in progress (2 of 4 done) — plans/custom_problem.md
 
 Obstacles to creating problems and calculations and to reading results, not yet plans:
 `plans/usability.md`.

@@ -1,7 +1,7 @@
 # RM-15: custom problem, a system written in the input file
 
 Goal: calculate a system given only by its matrices, without writing Rust: blocks of channels by `l`, terms of the
-asymptotic Hamiltonian and potentials with their coupling matrices. Status: subtask 1 done.
+asymptotic Hamiltonian and potentials with their coupling matrices. Status: subtasks 1 and 2 done.
 
 `W(r)` comes from `H = Σ unit · (product of factors) · blocks` (constant, diagonal in `l`) `+ Σ V(r) · matrix` (any `l`, `l'`)
 `+ l(l + 1) / 2μr²` (added by the program). New crate `problems/custom_problem`, name `custom`.
@@ -51,7 +51,7 @@ differential cross sections (CC-5).
 
 1. `cc_system::Channels::new(l, sizes)`; crate with the input, checks, `build`, scan of `red_mass`; tests:
    analytic two-channel levels, maskings in the full basis, every check — done.
-2. `factor` and `potential_scaling`.
+2. `factor` and `potential_scaling` — done.
 3. Feature in the CLI, schema, example input, READMEs; test: matrices of 6Li2 written by `hamiltonian terms`, equal levels and S matrix.
 4. Matrices from numpy files (`.npy`) as an alternative to lists in the input.
 
@@ -59,6 +59,6 @@ differential cross sections (CC-5).
 
 1. Factors are numbers without units, and the term has the unit after the multiplication. Less safe than factors with units, but
    the problem is for quick prototyping, so simple input comes first.
-2. An unknown name in a bound-state search, which `validate` does not see, panics with a message that lists the names. All factors
-   should be scannable; if that is not possible, an explicit list first.
+2. An unknown name in a bound-state search, which `validate` does not see, panics with a message that lists the names (also in grids). All factors
+   are scannable by name.
 3. Numpy matrices as input: last subtask.
