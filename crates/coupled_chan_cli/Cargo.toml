@@ -13,6 +13,7 @@ anyhow = {workspace = true}
 cc_calculations = {path = "../cc_calculations"}
 hilbert_space = {path = "../hilbert_space"}
 
+custom_problem = { path = "../../problems/custom_problem", optional = true }
 diatom_in_b_field = { path = "../../problems/diatom_in_b_field", optional = true }
 molecule_shielding = { path = "../../problems/molecule_shielding", optional = true }
 rotor_atom_in_b_field = { path = "../../problems/rotor_atom_in_b_field", optional = true }
@@ -20,7 +21,8 @@ single_channel_problem = { path = "../../problems/single_channel_problem", optio
 
 # one feature per problem in `available_problems`
 [features]
-default = ["diatom_in_b_field", "molecule_shielding", "rotor_atom_in_b_field", "single_channel_problem"]
+default = ["custom_problem", "diatom_in_b_field", "molecule_shielding", "rotor_atom_in_b_field", "single_channel_problem"]
+custom_problem = ["dep:custom_problem"]
 diatom_in_b_field = ["dep:diatom_in_b_field"]
 molecule_shielding = ["dep:molecule_shielding"]
 rotor_atom_in_b_field = ["dep:rotor_atom_in_b_field"]

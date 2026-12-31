@@ -1,0 +1,19 @@
+// Partial waves at several collision energies. The channels have the same signs for every `l`, so the S matrices can be
+// added in differential cross sections. The particles are taken as distinguishable.
+{
+  $schema: "../schemes/custom_single_l_scheme.json",
+  defaults: ["single_l.json5", "../2li6/propagation.json5"],
+  calculation: "scattering scan",
+  calculation_parameters: {
+    entrance: { type: "labels", state: 0 },
+    boundary: { type: "vanishing_wkb" },
+    grid: {
+      type: "cartesian",
+      components: [
+        { type: "points", name: "energy", values: [[1, "MHz"], [10, "MHz"], [100, "MHz"]] },
+        { type: "linear", start: { l: 0 }, end: { l: 10 }, n: 11 },
+      ]
+    },
+    save_filepath: "./example_analysis/outputs/custom/partial_waves",
+  }
+}

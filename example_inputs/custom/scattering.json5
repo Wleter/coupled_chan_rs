@@ -1,0 +1,16 @@
+// Scattering over the magnetic field, a scan of a factor.
+{
+  $schema: "../schemes/custom_single_l_scheme.json",
+  defaults: ["single_l.json5", "../2li6/propagation.json5"],
+  calculation: "scattering scan",
+  calculation_parameters: {
+    boundary: { type: "vanishing_wkb" },
+    grid: {
+      type: "linear",
+      start: { factor: { name: "b_field", value: 400 } },
+      end: { factor: { name: "b_field", value: 700 } },
+      n: 301
+    },
+    save_filepath: "./example_analysis/outputs/custom/scattering",
+  }
+}

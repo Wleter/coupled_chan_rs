@@ -3,12 +3,16 @@
 use anyhow::Result;
 use coupled_chan_rs::atomic_systems::interactions::pec::PecScalingChange;
 use coupled_chan_rs::cc_calculations::GridValue;
-use coupled_chan_rs::cc_system::SystemInputs;
+use coupled_chan_rs::cc_system::Input;
 use coupled_chan_rs::prelude::*;
 use serde::Deserialize;
 use serde_json::Number;
 
-use crate::CustomInputs;
+use crate::input::{
+    Factors,
+    Named,
+    Scalings,
+};
 
 /// A new value of one of the factors.
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
@@ -65,42 +69,41 @@ impl GridValue for PotentialScalingChange {
     }
 }
 
-/// Returns the recipe of the modifier `factor`, which sets one of the factors.
+/// Returns the recipe of the modifier `factor`, which sets one of the factors selected by `select`.
 ///
 /// The modifier panics if the input has no factor of its name.
-pub(crate) fn factor<C: 'static>() -> ModifierRecipe<CustomInputs, C> {
-    ModifierRecipe::new(|change: &FactorChange, inputs: &mut SystemInputs<'_, CustomInputs>, _| {
-        let factors = inputs.handles().params.factors;
-        inputs.update(factors, |factors| {
-            let names: Vec<_> = factors.keys().cloned().collect();
-            let factor = (factors.get_mut(&change.name))
-                .unwrap_or_else(|| panic!("no factor {} to scan, there are {names:?}", change.name));
+pub(crate) fn factor<I: 'static, C: 'static>(
+    select: impl Fn(&I) -> Input<Factors> + Send + Sync + 'static,
+) -> ModifierRecipe<I, C> {
+    ModifierRecipe::update_input(select, |factors: &mut Factors, change: &FactorChange| {
+        let names: Vec<_> = factors.keys().cloned().collect();
+        let factor = (factors.get_mut(&change.name))
+            .unwrap_or_else(|| panic!("no factor {} to scan, there are {names:?}", change.name));
 
-            *factor = change.value;
-        })
+        *factor = change.value;
     })
 }
 
 /// Returns the recipe of the modifier `potential_scaling`, which changes one scaling type of the
-/// potential of one of the interactions.
+/// potential of one of the interactions `(interactions, scalings)` selected by `select`.
 ///
 /// The modifier panics if the input has no interaction of its name.
-pub(crate) fn potential_scaling<C: 'static>() -> ModifierRecipe<CustomInputs, C> {
-    ModifierRecipe::new(
-        |scaling: &PotentialScalingChange, inputs: &mut SystemInputs<'_, CustomInputs>, _| {
-            let PotentialScalingChange { interaction, change } = scaling;
-            let params = inputs.handles().params;
+pub(crate) fn potential_scaling<I: 'static, T: Named + Send + Sync + 'static, C: 'static>(
+    select: impl Fn(&I) -> (Input<Vec<T>>, Input<Scalings>) + Send + Sync + 'static,
+) -> ModifierRecipe<I, C> {
+    ModifierRecipe::new(move |scaling: &PotentialScalingChange, inputs, _| {
+        let PotentialScalingChange { interaction, change } = scaling;
+        let (interactions, scalings) = select(inputs.handles());
 
-            let interactions = inputs.get(params.interactions);
-            let names: Vec<_> = interactions.iter().map(|term| &term.name).collect();
-            assert!(
-                names.contains(&interaction),
-                "no interaction {interaction} to scale, there are {names:?}"
-            );
+        let interactions = inputs.get(interactions);
+        let names: Vec<_> = interactions.iter().map(Named::name).collect();
+        assert!(
+            names.contains(&&**interaction),
+            "no interaction {interaction} to scale, there are {names:?}"
+        );
 
-            inputs.update(params.scalings, |scalings| {
-                (scalings.entry(interaction.clone()).or_default()).modify(change.scaling, change.scaling_type)
-            })
-        },
-    )
+        inputs.update(scalings, |scalings| {
+            (scalings.entry(interaction.clone()).or_default()).modify(change.scaling, change.scaling_type)
+        })
+    })
 }

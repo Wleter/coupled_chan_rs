@@ -1,0 +1,50 @@
+// Two blocks of channels, `l = 0` and `l = 2`, coupled by a potential ~ 1 / r³ like the interaction of two dipoles.
+{
+  $schema: "../schemes/custom_scheme.json",
+  defaults: "../2li6/propagation.json5",
+  problem_name: "custom",
+  basis_recipe: { blocks: [{ l: 0, size: 2 }, { l: 2, size: 1 }] },
+  parameters: {
+    red_mass: [3.007561, "u"],
+    // the field in Gauss
+    factors: { b_field: 500 },
+    hamiltonian: [
+      {
+        name: "zeeman", unit: "MHz", factors: ["b_field"],
+        blocks: [{ l: 0, matrix: { diagonal: [-2.8, 0] } }, { l: 2, matrix: [[-2.8]] }]
+      },
+      { name: "hyperfine", unit: "MHz", blocks: [{ l: 0, matrix: [[0, 20], [20, 0]] }] },
+    ],
+    interactions: [
+      {
+        name: "isotropic",
+        potential: {
+          analytic: {
+            power_law: [
+              { n: 6, d: [-1381.0, "Hartree"], r_e: [1, "bohr"] },
+              { n: 12, d: [2.19348e8, "Hartree"], r_e: [1, "bohr"] },
+            ]
+          }
+        },
+        blocks: [{ l: [0, 0], matrix: { diagonal: [1, 1] } }, { l: [2, 2], matrix: [[1]] }]
+      },
+      {
+        name: "anisotropic",
+        potential: { analytic: { power_law: [{ n: 3, d: [1e-3, "Hartree"], r_e: [1, "bohr"] }] } },
+        // the block l = [2, 0] is the transposed one
+        blocks: [{ l: [0, 2], matrix: [[1], [0.5]] }]
+      },
+    ],
+  },
+  calculation: "scattering scan",
+  calculation_parameters: {
+    boundary: { type: "vanishing_wkb" },
+    grid: {
+      type: "linear",
+      start: { factor: { name: "b_field", value: 400 } },
+      end: { factor: { name: "b_field", value: 700 } },
+      n: 4
+    },
+    save_filepath: "./example_analysis/outputs/custom/coupled_l",
+  }
+}

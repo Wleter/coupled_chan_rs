@@ -11,7 +11,9 @@ use anyhow::{
     bail,
     ensure,
 };
+use coupled_chan_rs::atomic_systems::interactions::pec::PecScaling;
 use coupled_chan_rs::cc_system::Channels;
+use coupled_chan_rs::coupled_chan::DynInteraction;
 use coupled_chan_rs::coupled_chan::coupling::AngularBlocks;
 use coupled_chan_rs::coupled_chan::multi_channel::Matrix;
 use coupled_chan_rs::prelude::*;
@@ -24,6 +26,67 @@ const SYMMETRY_TOLERANCE: f64 = 1e-12;
 
 /// The factors by name.
 pub type Factors = BTreeMap<Box<str>, f64>;
+
+/// The scalings of the potentials by the names of their terms.
+pub type Scalings = BTreeMap<Box<str>, PecScaling>;
+
+/// A term of the input.
+pub(crate) trait Named {
+    fn name(&self) -> &str;
+}
+
+/// Returns an error if two of the `terms` have the same name.
+pub(crate) fn ensure_unique(terms: &[impl Named]) -> Result<()> {
+    let mut seen = HashSet::new();
+    for term in terms {
+        ensure!(seen.insert(term.name()), "two terms named {}", term.name());
+    }
+
+    Ok(())
+}
+
+/// Returns an error if one of the `scalings` is not of one of the `interactions`.
+pub(crate) fn ensure_scalings(scalings: &Scalings, interactions: &[impl Named]) -> Result<()> {
+    for name in scalings.keys() {
+        ensure!(
+            interactions.iter().any(|term| term.name() == &**name),
+            "scalings: no interaction {name}"
+        );
+    }
+
+    Ok(())
+}
+
+/// Returns the value converted from inputs that [`Problem::validate`] accepts.
+///
+/// # Panics
+///
+/// Panics with the error of the conversion if the inputs were not validated.
+pub(crate) fn validated<T>(converted: Result<T>) -> T {
+    converted.unwrap_or_else(|err| panic!("invalid input of the custom problem: {err:#}"))
+}
+
+/// Returns `unit` times the product of the factors `names`, in atomic units.
+///
+/// # Errors
+///
+/// Returns an error if the unit is not one of energy or if a factor is not in `factors`.
+pub(crate) fn energy_factor(unit: &str, names: &[Box<str>], factors: &Factors) -> Result<f64> {
+    let mut product = units_converter().try_scalar_value(&Scalar::new(1.0, Energy, unit))?;
+    for name in names {
+        let Some(factor) = factors.get(name) else {
+            bail!("no factor {name}, there are {:?}", factors.keys());
+        };
+        product *= factor;
+    }
+
+    Ok(product)
+}
+
+/// Returns the curve of `potential`, the one of the term `name`, with its scaling if it has one.
+pub(crate) fn scaled_curve(potential: &Interactions, name: &str, scalings: &Scalings) -> DynInteraction {
+    potential.scaled_interactions(scalings.get(name).copied().unwrap_or_default())
+}
 
 /// The channels of one partial wave.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
@@ -103,7 +166,7 @@ impl MatrixInput {
 
     /// Returns the symmetric matrix of the size `size`, or an error if it is not symmetric or has
     /// another shape.
-    fn symmetric_matrix(&self, size: usize) -> Result<Matrix> {
+    pub(crate) fn symmetric_matrix(&self, size: usize) -> Result<Matrix> {
         let matrix = self.matrix(size, size)?;
 
         let tolerance = SYMMETRY_TOLERANCE * matrix.norm_max();
@@ -148,6 +211,12 @@ pub struct HamiltonianTerm {
     pub blocks: Vec<HamiltonianBlock>,
 }
 
+impl Named for HamiltonianTerm {
+    fn name(&self) -> &str {
+        &self.name
+    }
+}
+
 impl HamiltonianTerm {
     /// Returns the matrices of the term in all blocks of `channels`.
     ///
@@ -176,15 +245,7 @@ impl HamiltonianTerm {
     ///
     /// Returns an error if the unit is not one of energy or if a factor is not in `factors`.
     pub fn factor(&self, factors: &Factors) -> Result<f64> {
-        let mut product = units_converter().try_scalar_value(&Scalar::new(1.0, Energy, &self.unit))?;
-        for name in &self.factors {
-            let Some(factor) = factors.get(name) else {
-                bail!("no factor {name}, there are {:?}", factors.keys());
-            };
-            product *= factor;
-        }
-
-        Ok(product)
+        energy_factor(&self.unit, &self.factors, factors)
     }
 }
 
@@ -209,6 +270,12 @@ pub struct InteractionTerm {
     pub potential: Interactions,
     /// matrices between the partial waves, zero for those not given
     pub blocks: Vec<InteractionBlock>,
+}
+
+impl Named for InteractionTerm {
+    fn name(&self) -> &str {
+        &self.name
+    }
 }
 
 impl InteractionTerm {

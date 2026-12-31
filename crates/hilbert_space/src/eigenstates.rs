@@ -115,7 +115,7 @@ impl<K> Eigenstates<K> {
 /// # Panics
 ///
 /// Panics if `matrix` is empty or the eigendecomposition fails.
-pub(crate) fn signed_eigenvectors(matrix: MatRef<f64>) -> (Vec<f64>, Mat<f64>) {
+pub fn signed_eigenvectors(matrix: MatRef<f64>) -> (Vec<f64>, Mat<f64>) {
     let (values, vectors) = diagonalize(matrix);
     let signs: Vec<f64> = (vectors.col_iter())
         .map(|vector| {

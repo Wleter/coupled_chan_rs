@@ -568,6 +568,7 @@ dependencies = [
  "cc_dataset",
  "cc_math_utils",
  "clap",
+ "custom_problem",
  "diatom_in_b_field",
  "hilbert_space",
  "json5",

@@ -368,6 +368,10 @@ fn test_example_schemas() {
         ("diatom in B field", "diatom_in_b_field_scheme.json"),
         #[cfg(feature = "molecule_shielding")]
         ("molecule shielding", "molecule_shielding_scheme.json"),
+        #[cfg(feature = "custom_problem")]
+        ("custom", "custom_scheme.json"),
+        #[cfg(feature = "custom_problem")]
+        ("custom single l", "custom_single_l_scheme.json"),
     ] {
         run(&dir, &["scheme", "-p", problem, "-s", file]);
 
@@ -388,4 +392,209 @@ fn test_other_variants_than_defaults() {
         .collect();
 
     assert_approx_eq!(iter => fields, [0.0, field(600.0, "Gauss")], 1e-14);
+}
+
+/// The problems of `custom_problem` with the matrices of 6Li2, as written by the calculation
+/// `hamiltonian terms`.
+#[cfg(feature = "custom_problem")]
+mod custom {
+    use super::*;
+
+    /// Runs `input` as a file in the directory `dir` and returns its rows sorted by `parameter`.
+    fn calculate_json(dir: &Path, name: &str, mut input: Value, parameter: &str) -> Vec<RecordBatch> {
+        input["calculation_parameters"]["save_filepath"] = json!(format!("./{name}"));
+        fs::write(dir.join(format!("{name}.json")), input.to_string()).unwrap();
+        run(dir, &["problem", "-i", &format!("{name}.json")]);
+
+        read_rows(&dir.join(name), parameter)
+    }
+
+    /// Returns the path of a file of the example inputs of 6Li2.
+    fn example(name: &str) -> String {
+        format!("{}/../../example_inputs/2li6/{name}.json5", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    /// Returns the terms of 6Li2 in a field of 1 Gauss: the names with the matrices, multiplied by
+    /// the factors of asymptotic terms in Hartree. With a `distance` in bohr they are the matrices
+    /// of the potentials.
+    fn terms(dir: &Path, distance: Option<f64>) -> Vec<(String, Vec<Vec<f64>>)> {
+        let input = json!({
+            "defaults": [example("6li_2")],
+            "parameters": { "b_field": [1.0, "Gauss"] },
+            "calculation": "hamiltonian terms",
+            "calculation_parameters": { "distance": distance.map(|r| json!([r, "bohr"])) },
+        });
+        let name = if distance.is_some() { "radial" } else { "asymptotic" };
+        let rows = calculate_json(dir, name, input, "couplings");
+        let [row] = &rows[..] else { panic!("expected one row") };
+
+        let names = row["names"].as_list::<i32>().value(0);
+        let couplings = list(row, "couplings");
+        let elements = row["matrices"].as_struct()["data"].as_list::<i32>().value(0);
+        let elements = elements.as_primitive::<Float64Type>().values().to_vec();
+        let size = (elements.len() / couplings.len()).isqrt();
+
+        (names
+            .as_string::<i32>()
+            .iter()
+            .zip(couplings)
+            .zip(elements.chunks(size * size)))
+        .map(|((name, coupling), matrix)| {
+            let factor = if distance.is_some() { 1.0 } else { coupling };
+            let rows = matrix.chunks(size).map(|row| row.iter().map(|x| factor * x).collect());
+
+            (name.unwrap().to_owned(), rows.collect())
+        })
+        .collect()
+    }
+
+    /// Returns the parameters of `custom single l` with the terms of 6Li2 and the number of
+    /// channels. The factor `b_field` is the field in Gauss.
+    fn single_l_parameters(dir: &Path) -> (Value, usize) {
+        let asymptotic = terms(dir, None);
+        let size = asymptotic[0].1.len();
+        let hamiltonian: Vec<_> = (asymptotic.into_iter())
+            .map(|(name, matrix)| {
+                let factors = if name.contains("zeeman") { vec!["b_field"] } else { vec![] };
+
+                json!({ "name": name, "unit": "Hartree", "factors": factors, "matrix": matrix })
+            })
+            .collect();
+
+        let power_law = |d_12: f64| {
+            json!({ "analytic": { "power_law": [
+                { "n": 6, "d": [-1381.0, "Hartree"], "r_e": [1, "bohr"] },
+                { "n": 12, "d": [d_12, "Hartree"], "r_e": [1, "bohr"] },
+            ] } })
+        };
+        let interactions: Vec<_> = (terms(dir, Some(10.0)).into_iter())
+            .map(|(name, matrix)| {
+                let d_12 = match &name[..] {
+                    "0" => 1.112e7,
+                    "1" => 2.19348e8,
+                    _ => panic!("unexpected potential {name}"),
+                };
+
+                json!({ "name": name, "potential": power_law(d_12), "matrix": matrix })
+            })
+            .collect();
+        assert_eq!(interactions.len(), 2);
+
+        let parameters = json!({
+            "red_mass": [3.007561, "u"],
+            "factors": { "b_field": 0.0 },
+            "hamiltonian": hamiltonian,
+            "interactions": interactions,
+        });
+
+        (parameters, size)
+    }
+
+    /// Returns the parameters of `custom` with one block `l = 0` of the matrices of `parameters`,
+    /// for `custom single l`.
+    fn with_blocks(mut parameters: Value) -> Value {
+        for (terms, l) in [("hamiltonian", json!(0)), ("interactions", json!([0, 0]))] {
+            for term in parameters[terms].as_array_mut().unwrap() {
+                let matrix = term.as_object_mut().unwrap().remove("matrix").unwrap();
+                term["blocks"] = json!([{ "l": l, "matrix": matrix }]);
+            }
+        }
+
+        parameters
+    }
+
+    /// Both problems have the levels and the scattering of `diatom in B field`, up to rounding
+    /// errors (at most 6e-11 in the scattering length).
+    #[test]
+    fn test_custom_problems() {
+        let dir = empty_dir("custom");
+        let (parameters, size) = single_l_parameters(&dir);
+        let problems = [
+            ("custom single l", json!({ "l": 0, "size": size }), parameters.clone()),
+            (
+                "custom",
+                json!({ "blocks": [{ "l": 0, "size": size }] }),
+                with_blocks(parameters),
+            ),
+        ];
+
+        let [levels, scattering] = ["levels", "scattering"].map(|name| {
+            run_input(&dir, name, &[]);
+            read_rows(&dir.join(name), "magnetic_field")
+        });
+        for (problem, basis, parameters) in problems {
+            let grid = |values: [f64; 4]| {
+                let values = values.map(|value| json!({ "name": "b_field", "value": value }));
+                json!({ "type": "points", "name": "factor", "values": values })
+            };
+
+            let input = json!({
+                "problem_name": problem,
+                "basis_recipe": basis,
+                "parameters": parameters,
+                "calculation": "levels scan",
+                "calculation_parameters": { "grid": grid([0.0, 300.0, 600.0, 900.0]) },
+            });
+            let rows = calculate_json(&dir, &format!("levels of {problem}"), input, "factor[b_field]");
+            assert_eq!(rows.len(), 4);
+            for (row, expected) in rows.iter().zip(&levels) {
+                assert_approx_eq!(iter => list(row, "energies"), list(expected, "energies"), 1e-12, "{problem}");
+            }
+
+            let input = json!({
+                "defaults": [example("propagation")],
+                "problem_name": problem,
+                "basis_recipe": basis,
+                "parameters": parameters,
+                "calculation_parameters": {
+                    "boundary": { "type": "vanishing_wkb" },
+                    "grid": grid([0.0, 400.0, 800.0, 1100.0]),
+                },
+            });
+            let rows = calculate_json(&dir, &format!("scattering of {problem}"), input, "factor[b_field]");
+            assert_eq!(rows.len(), 4);
+            for (row, expected) in rows.iter().zip(&scattering) {
+                let error = (scattering_length(row) / scattering_length(expected) - 1.0).norm();
+                assert!(error < 2e-10, "{problem}: {error:e}");
+            }
+        }
+    }
+
+    /// The scan of `l` has the scattering of `diatom in B field` at each `l`. The states of its
+    /// atoms are the same for all even `l`. The S matrix is close to 1 for `l = 4`, which increases
+    /// the relative rounding error to 6e-10.
+    #[test]
+    fn test_scan_of_l() {
+        let dir = empty_dir("custom_l");
+        let (mut parameters, size) = single_l_parameters(&dir);
+        parameters["factors"]["b_field"] = json!(400.0);
+
+        let calculation_parameters = |values: Value| {
+            json!({
+                "energy": [5e-3, "Kelvin"],
+                "boundary": { "type": "vanishing_wkb" },
+                "grid": { "type": "points", "name": "l", "values": values },
+            })
+        };
+        let diatom = json!({
+            "defaults": [example("6li_2"), example("propagation")],
+            "parameters": { "b_field": [400.0, "Gauss"] },
+            "calculation_parameters": calculation_parameters(json!([{ "single": 0 }, { "single": 2 }, { "single": 4 }])),
+        });
+        let custom = json!({
+            "defaults": [example("propagation")],
+            "problem_name": "custom single l",
+            "basis_recipe": { "l": 0, "size": size },
+            "parameters": parameters,
+            "calculation_parameters": calculation_parameters(json!([0, 2, 4])),
+        });
+
+        let expected = calculate_json(&dir, "diatom", diatom, "l");
+        let rows = calculate_json(&dir, "custom", custom, "l");
+        assert_eq!((rows.len(), expected.len()), (3, 3));
+        for (row, expected) in rows.iter().zip(&expected) {
+            let error = (scattering_length(row) / scattering_length(expected) - 1.0).norm();
+            assert!(error < 2e-9, "{error:e}");
+        }
+    }
 }

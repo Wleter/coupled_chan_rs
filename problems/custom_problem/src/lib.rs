@@ -30,22 +30,20 @@
 //!
 //! Each name is a parameter of its own, saved as `factor[b_field]` and
 //! `potential_scaling[singlet]`, so a grid may have several of them.
+//!
+//! For matrices that are the same for every partial wave see [`single_l`], with a scan over `l` and
+//! named channels.
 
 mod input;
 mod scans;
+pub mod single_l;
 
-use std::collections::{
-    BTreeMap,
-    HashSet,
-};
 use std::sync::Arc;
 
 use anyhow::{
     Context,
     Result,
-    ensure,
 };
-use coupled_chan_rs::atomic_systems::interactions::pec::PecScaling;
 use coupled_chan_rs::cc_system::{
     AsymptoticTerm,
     RadialTerm,
@@ -61,6 +59,13 @@ pub use input::{
     InteractionBlock,
     InteractionTerm,
     MatrixInput,
+    Scalings,
+};
+use input::{
+    ensure_scalings,
+    ensure_unique,
+    scaled_curve,
+    validated,
 };
 pub use scans::{
     FactorChange,
@@ -94,7 +99,7 @@ pub struct CustomParams {
     pub interactions: Vec<InteractionTerm>,
     /// scalings of the potentials by the names of `interactions`, not scaled if absent
     #[serde(default)]
-    pub scalings: BTreeMap<Box<str>, PecScaling>,
+    pub scalings: Scalings,
 }
 
 type CustomInputs = ProblemInputs<CustomProblem>;
@@ -106,24 +111,12 @@ type CustomInputs = ProblemInputs<CustomProblem>;
 /// The last two panic if the input has no factor or interaction of the given name.
 pub struct CustomProblem;
 
-/// Returns an error if two of the `names` of terms are equal.
-fn ensure_unique<'a>(names: impl IntoIterator<Item = &'a Box<str>>) -> Result<()> {
-    let mut seen = HashSet::new();
-    for name in names {
-        ensure!(seen.insert(name), "two terms named {name}");
-    }
-
-    Ok(())
+fn factor<C: 'static>() -> ModifierRecipe<CustomInputs, C> {
+    scans::factor(|i: &CustomInputs| i.params.factors)
 }
 
-/// Returns the value converted from inputs that [`CustomProblem::validate`](Problem::validate)
-/// accepts.
-///
-/// # Panics
-///
-/// Panics with the error of the conversion if the inputs were not validated.
-fn validated<T>(converted: Result<T>) -> T {
-    converted.unwrap_or_else(|err| panic!("invalid input of the custom problem: {err:#}"))
+fn potential_scaling<C: 'static>() -> ModifierRecipe<CustomInputs, C> {
+    scans::potential_scaling(|i: &CustomInputs| (i.params.interactions, i.params.scalings))
 }
 
 impl Problem for CustomProblem {
@@ -137,25 +130,19 @@ impl Problem for CustomProblem {
     fn validate(basis_recipe: &Self::BasisRecipe, params: &Self::Params) -> Result<()> {
         let channels = input::channels(&basis_recipe.blocks)?;
 
-        ensure_unique(params.hamiltonian.iter().map(|term| &term.name)).context("hamiltonian")?;
+        ensure_unique(&params.hamiltonian).context("hamiltonian")?;
         for term in &params.hamiltonian {
             (term.angular_blocks(&channels))
                 .and_then(|_| term.factor(&params.factors))
                 .with_context(|| format!("hamiltonian term {}", term.name))?;
         }
 
-        ensure_unique(params.interactions.iter().map(|term| &term.name)).context("interactions")?;
+        ensure_unique(&params.interactions).context("interactions")?;
         for term in &params.interactions {
             (term.masking(&channels)).with_context(|| format!("interaction {}", term.name))?;
         }
-        for name in params.scalings.keys() {
-            ensure!(
-                params.interactions.iter().any(|term| term.name == *name),
-                "scalings: no interaction {name}"
-            );
-        }
 
-        Ok(())
+        ensure_scalings(&params.scalings, &params.interactions)
     }
 
     fn build(mut graph: GraphBuilder, inputs: CustomInputs) -> System<CustomInputs> {
@@ -199,9 +186,7 @@ impl Problem for CustomProblem {
                 .map(|(term, masking)| RadialTerm {
                     name: term.name.clone(),
                     masking: Arc::clone(masking),
-                    curve: term
-                        .potential
-                        .scaled_interactions(scalings.get(&term.name).copied().unwrap_or_default()),
+                    curve: scaled_curve(&term.potential, &term.name, &scalings),
                 })
                 .collect::<Vec<_>>()
         });
@@ -215,25 +200,28 @@ impl Problem for CustomProblem {
 
     fn params_mods<C: 'static>() -> ModifierRegistry<CustomInputs, C> {
         CustomParams::scan_mods(ScanKind::Grid, |i: &CustomInputs| i.params)
-            .with("factor", scans::factor())
-            .with("potential_scaling", scans::potential_scaling())
+            .with("factor", factor())
+            .with("potential_scaling", potential_scaling())
     }
 
     fn bound_search_mods<C: 'static>() -> ModifierRegistry<CustomInputs, C> {
         CustomParams::scan_mods(ScanKind::BoundSearch, |i: &CustomInputs| i.params)
-            .with("factor", scans::factor())
-            .with("potential_scaling", scans::potential_scaling())
+            .with("factor", factor())
+            .with("potential_scaling", potential_scaling())
     }
 
     fn levels_mods<C: 'static>() -> ModifierRegistry<CustomInputs, C> {
-        ModifierRegistry::new().with("factor", scans::factor())
+        ModifierRegistry::new().with("factor", factor())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use cc_math_utils::assert_approx_eq;
-    use coupled_chan_rs::atomic_systems::interactions::pec::PecScalingType;
+    use coupled_chan_rs::atomic_systems::interactions::pec::{
+        PecScaling,
+        PecScalingType,
+    };
     use coupled_chan_rs::cc_calculations::collision_w_matrix;
     use coupled_chan_rs::cc_calculations::grid::GridParams;
     use coupled_chan_rs::cc_calculations::modifier::ModifierLookup;

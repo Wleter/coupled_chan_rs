@@ -1,0 +1,42 @@
+// Model of a Feshbach resonance of 6Li2 with two channels, given by its matrices: an open channel with the triplet
+// potential and a closed one with the singlet potential. The energy of the open channel falls by 2.8 MHz per Gauss.
+{
+  $schema: "../schemes/custom_single_l_scheme.json",
+  problem_name: "custom single l",
+  basis_recipe: { l: 0, size: 2 },
+  parameters: {
+    red_mass: [3.007561, "u"],
+    // the field in Gauss
+    factors: { b_field: 500 },
+    hamiltonian: [
+      { name: "zeeman", unit: "MHz", factors: ["b_field"], matrix: { diagonal: [-2.8, 0] } },
+      { name: "hyperfine", unit: "MHz", matrix: [[0, 20], [20, 0]] },
+    ],
+    interactions: [
+      {
+        name: "triplet",
+        potential: {
+          analytic: {
+            power_law: [
+              { n: 6, d: [-1381.0, "Hartree"], r_e: [1, "bohr"] },
+              { n: 12, d: [2.19348e8, "Hartree"], r_e: [1, "bohr"] },
+            ]
+          }
+        },
+        matrix: { diagonal: [1, 0] }
+      },
+      {
+        name: "singlet",
+        potential: {
+          analytic: {
+            power_law: [
+              { n: 6, d: [-1381.0, "Hartree"], r_e: [1, "bohr"] },
+              { n: 12, d: [1.112e7, "Hartree"], r_e: [1, "bohr"] },
+            ]
+          }
+        },
+        matrix: { diagonal: [0, 1] }
+      },
+    ],
+  },
+}

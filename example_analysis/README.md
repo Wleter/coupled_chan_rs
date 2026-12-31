@@ -41,6 +41,13 @@ useful to add points; of points calculated several times, the reader keeps the n
 grid, add `--replace` to the command, which removes the files of earlier runs once the new one has succeeded. Otherwise
 the points of both versions are read.
 
+The inputs in `example_inputs/custom` have no script. They define their systems by matrices in the input, without Rust code,
+with the problems `custom single l` (`scattering`, `partial_waves`) and `custom` (`coupled_l`), and take a few seconds:
+
+    for name in scattering partial_waves coupled_l; do
+        cargo run --release -p coupled_chan_cli -- problem -i example_inputs/custom/$name.json5
+    done
+
 ## Running the analysis
 
 Open the script as a notebook, in VS Code or in Jupyter with jupytext, with this directory as the working directory. To

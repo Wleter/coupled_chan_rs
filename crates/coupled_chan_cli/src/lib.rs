@@ -58,15 +58,19 @@ impl CoupledChanCli {
 
 /// Returns the problems of the enabled features.
 ///
-/// Each problem is a crate with a feature of the same name, all enabled by default:
-/// `diatom_in_b_field`, `molecule_shielding`, `rotor_atom_in_b_field` and
-/// `single_channel_problem`. Without any of them the result is empty. A program with problems of
-/// its own can add them to the result, or disable the default features and start from
-/// [`AvailableProblems::default`].
+/// Each crate of problems has a feature of the same name, all enabled by default:
+/// `custom_problem` (with two problems), `diatom_in_b_field`, `molecule_shielding`,
+/// `rotor_atom_in_b_field` and `single_channel_problem`. Without any of them the result is empty. A
+/// program with problems of its own can add them to the result, or disable the default features and
+/// start from [`AvailableProblems::default`].
 pub fn available_problems() -> AvailableProblems {
     // not mutated without features of problems
     #[allow(unused_mut)]
     let mut problems = AvailableProblems::default();
+    #[cfg(feature = "custom_problem")]
+    problems
+        .insert(custom_problem::CustomProblem)
+        .insert(custom_problem::single_l::CustomSingleLProblem);
     #[cfg(feature = "diatom_in_b_field")]
     problems.insert(diatom_in_b_field::DiatomInBFieldProblem);
     #[cfg(feature = "molecule_shielding")]
