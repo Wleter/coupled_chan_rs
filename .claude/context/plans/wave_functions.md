@@ -6,8 +6,8 @@ author's request: save the curve as a spline.
 ## Subtasks
 
 1. Norm and occupations as exact integrals of the interpolating quintic spline (`WaveFunction`, SCH-3) — done (294cd65).
-2. Saving: `WaveFunction` reduced to the points whose quintic spline reproduces the dropped ones, optional input
-   field for the tolerance, option to save every point — todo.
+2. Saving: `WaveFunction::reduced`, input field `wave_function_tolerance` (default 1e-6, 0 saves every point), metadata
+   `spline_degree` — done (509838c).
 3. Python: helper that rebuilds the spline (values, integrals, overlaps of states on different grids) — todo.
 
 ## Decisions
@@ -18,7 +18,7 @@ author's request: save the curve as a spline.
 - Rejected: cubic spline (up to 3x more points at 1e-6), quintic Hermite (fewer points, but 3 values per channel and
   derivatives needed from the propagators).
 - `splrep` with degree 5 and no smoothing has the not-a-knot ends of scipy's `make_interp_spline(k=5)`, so both should
-  give the same curve; to be tested in subtask 3.
+  give the same curve; checked by hand: the scipy norm of saved 2li6 states is 1 to 1e-15.
 
 ## Measurements
 
@@ -26,3 +26,5 @@ author's request: save the curve as a spline.
 - 2li6 `bound_propagation.json5` (Airy inwards, steps up to 10 bohr), near-threshold states at 300-700 G: the spline
   through all points agrees with a run with steps <= 0.05 bohr to 3e-7 - 7e-6 of the maximum, so values without
   derivatives are enough there.
+- The same 2li6 states saved: 3290 points reduce to 201-233 at 1e-6 and 108-121 at 1e-4, file of 5 states 797 kB -> 61 kB / 35 kB;
+  errors within the tolerance also between the points, no measurable change of the run time.

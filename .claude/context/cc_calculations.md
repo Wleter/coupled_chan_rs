@@ -95,6 +95,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   `Tensor<T, N>` (struct `data`, `shape`; `new(values, shape)`, `From<MatRef>`; shape saved per row).
 - `with_quantity(field, Q)` — name of the `PhysQuantity` in the column metadata (`QUANTITY_KEY`), used by the
   Python reader for units.
+- `SPLINE_DEGREE_KEY` (`spline_degree`) — metadata of the column `wave_function`: degree of the spline interpolating the values.
 - `test_utils` (`cfg(test)`: `record_batch`, `list`, `tensor`, `complex_tensor`, `complex`).
 
 ### `src/grid.rs`
@@ -201,7 +202,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 ### `src/calculations/bound_states.rs`
 Serde front end of `coupled_chan::bound`; the search and matching live there.
 - `BoundStateCalcInput` — energy, `dependant: RegionParams`, radii, `boundaries`, propagators,
-  output options, flattened `search: BoundSearchSettings`; `setup()` →
+  `get_occupations`, flattened `wave_function: WaveFunctionSettings` and `search: BoundSearchSettings`; `setup()` →
   `BoundSetup<CoupledChanPropagator>`.
 - `RegionParams { min, max, err }` (`NamedValue`s), `is_compatible()`.
 - `bound_region([r_min, r_match, r_max], boundaries)` → `BoundRegion` (atomic units).
@@ -210,7 +211,8 @@ Serde front end of `coupled_chan::bound`; the search and matching live there.
   `NodeRangeTarget` convert (`From`) to `StateOrder`, `SearchMethod`, `NodeRange`.
 - `locate_states(prepared, mismatch, data)` — lazy iterator over the states, both closures
   sharing one context (`Rc<RefCell>`); an error in `prepared` is the only item.
-- `StateOutputs { occupations, wave_function }` — `of(input)`, `data(state, wave_function)` →
+- `WaveFunctionSettings { get_wave_function, wave_function_tolerance }` (default 1e-6, 0 saves all distances; also in `SingleChanBoundInput`) — `saved_tolerance() -> Result<Option<f64>>`.
+- `StateOutputs { occupations, wave_function: Option<f64> }` (tolerance; saved wave function reduced, then normalised) — `of(input) -> Result`, `data(state, wave_function)` →
   `BoundStateData` (calls the wave-function closure only if an output is requested; `None` →
   error).
 - `BoundStateData` — `Record` with columns `nodes`, `parameter`, `occupations`, `distances`,
@@ -242,7 +244,7 @@ Calculations on any one-channel `System<I>`.
 - `PotentialValuesCalc` (`PotentialInput { distance }` → `EnergyLevelsData` with
   `V + l(l+1)/2μr²`), `SingleChanScatteringCalc` (`SingleChanScatteringInput` → `SValueData`),
   `SingleChanBoundStatesCalc<I> { registry }` (`SingleChanBoundInput` with flattened
-  `BoundSearchSettings`, `setup()`; → `SingleChanBoundData { nodes, parameter, wave_function }`, a `Record`;
+  `WaveFunctionSettings` and `BoundSearchSettings`, `setup()`; → `SingleChanBoundData { nodes, parameter, wave_function }`, a `Record`;
   private `Evaluator`, uses `DependantSearch`/`set_parameter`).
 - Registries `potential_mods`, `single_chan_scattering_mods`, `single_chan_bound_states_mods`
   (energy, radii incl. `r_match`, `step_scaling`), `single_chan_bound_states_search_mods`
