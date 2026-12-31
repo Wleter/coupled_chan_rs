@@ -17,7 +17,7 @@ Grids, root finding and test macros.
 - `linspace(start, end, n)` (fn) — `n` evenly spaced points, endpoints included.
 - `logspace(start, end, n)` (fn) — `n` points on `[10^start, 10^end]`, evenly spaced in the exponent.
 - `RootError` (enum) — `NoConvergence` / `RootOutside`.
-- `brent_root_method(lower, upper, f, err, max_iter)` (fn) — Brent's method on `[x, f(x)]` bracket ends; MOLSCAT-style step stop.
+- `brent_root_method(lower, upper, f, err, max_iter)` (fn) — Brent's method on `[x, f(x)]` bracket ends, step control of the classic `zeroin`; MOLSCAT-style step stop.
 - `sort_secant` (private fn) — orders two bracket points so that `|f(b)| <= |f(a)|`.
 - `assert_approx_eq!` (macro, exported) — scalar, `iter =>` and `mat =>` forms, optional message.
 - `approx_eq!` (macro, exported) — `f64` approximate equality (see conventions).

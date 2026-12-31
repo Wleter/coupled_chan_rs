@@ -30,7 +30,8 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - CALC-5 **cc_calculations** — integer `num_linspace` runs past `end` when `|end - start| < n - 1`
 - CALC-13 **cc_calculations** — `refine_resonance` samples at the fitted pole; a NaN fit counts as converged
 - CALC-15 **cc_calculations** — `refine_resonance` rejects broad resonances: fixed ±50·`err` window around the bound-state crossing
-- MATH-4 **cc_math_utils** — `brent_root_method` needs > 30 iterations on a kinked root function (possible)
+- CALC-27 **cc_calculations** — `refine_resonance`: `a_bg` of a broad resonance depends on `err` by 21%
+- SCH-2 **single_chan, coupled_chan** — bound-state search degrades to bisection for large `r_match`; kink of the sorted eigenvalue
 - CC-5 **coupled_chan** — without given channel states (rotor + atom) sign and degenerate mixing of asymptotic eigenvectors not fixed (marked in the output): saved `S` unusable for differential cross sections
 - PY-1 **coupled_chan_py** — cross sections without channel names (rotor + atom) silently lack the weight `2N + 1`
 

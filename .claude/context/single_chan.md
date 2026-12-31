@@ -34,12 +34,12 @@ External: `num-complex`, `spline-interpolation` (author's git repo, re-exported 
 
 ### `src/bound/search.rs`
 - `Mismatch` (trait) — matching result at one parameter `p`: `nodes()` (states on the falling side of `p`) and `root_value(target)` (positive on the `N = target` side of the state, negative on `N = target + 1`, `None` if unavailable).
-- `SearchMethod` — `Brent { max_iter }` (default 30: bisection on node count until the ends bracket with correct signs, then `brent_root_method`) / `Bisection`.
+- `SearchMethod` — `Brent { max_iter }` (default 30: bisection on node count until the ends bracket with correct signs, then `brent_root_method`; bisection finishes if `max_iter` is not enough) / `Bisection`.
 - `NodeRange` — `Between(min, max)` inclusive, `Lowest(n)`, `Highest(n)`; private `restrict` (empty, not underflowing, when out of range).
 - `StateOrder` — `Ascending` (default) / `Descending`.
 - `BoundState { nodes, parameter }`.
 - `BoundSearch` — `new(range, tolerance) -> Result` (finite range, finite positive tolerance), `with_method`, `with_node_range`, `with_order`, `find(FnMut(f64) -> M) -> BoundStates` (evaluates the range ends eagerly).
-- `BoundStates<M, F>` — lazy `Iterator<Item = Result<BoundState, BoundSearchError>>`; private `bisect` (shared by both methods, stop condition as closure) and `brent` (a missing root value during Brent returns 0 so it stops, then `LostBracket`).
+- `BoundStates<M, F>` — lazy `Iterator<Item = Result<BoundState, BoundSearchError>>`; private `bisect` (shared by both methods, stop condition as closure) and `brent` (a missing root value during Brent returns 0 so it stops, then `LostBracket`; its points go into `Brackets`).
 - `Brackets<M>` (private) — arena of evaluated points with per-target `lower`/`upper` closest-point indices; `insert`, `bracket(target)`.
 - `BoundSearchError` — `InvalidRange`, `InvalidTolerance`, `Root { nodes, error: RootError }`, `LostBracket { nodes }`.
 
