@@ -52,7 +52,7 @@ Cargo workspace.
 
 `example_problem/` (workspace member) defines its own problem through the facade, for users to copy, see `coupled_chan_rs.md`.
 
-`example_inputs/` (tracked inputs `2li6` with shared propagation files, `2CaF` shielding with a shared adiabats file, problem schemas) and `example_analysis/` (jupytext scripts reading `outputs/<script>/`, untracked data;
+`example_inputs/` (tracked inputs `2li6` with shared propagation files, `2CaF` shielding with a shared adiabats file, `custom` systems given by matrices, problem schemas) and `example_analysis/` (jupytext scripts reading `outputs/<script>/`, untracked data;
 README on how to calculate them) are the examples; `inputs/`, `analysis/`, `data/` are the author's untracked files.
 
 ## Dependency layers

@@ -1,4 +1,4 @@
-<!-- synced: 431bf08 -->
+<!-- synced: cca1719 -->
 # problems (`problems/*`)
 
 Concrete problems run by the CLI, each a workspace member of its own, written like a crate outside the workspace: `src/lib.rs`
@@ -59,14 +59,17 @@ behind the feature with the name of its crate.
   for empty `Q`, panics on P–Q degeneracy (e.g. zero field with `ñ_max_p ≥ 2`).
 - Private helpers: `monomer_hamiltonian`, `symmetrised_basis`, `larger_n_tilde`, `pair_energies`.
 
-### `problems/custom_problem` — `"custom"` (RM-15, not yet in the CLI)
+### `problems/custom_problem` — `"custom"`, `"custom single l"` (RM-15)
 - System given by its matrices: `CustomBasis { blocks: [ChannelBlock { l, size }] }`, `CustomParams { red_mass, factors, hamiltonian, interactions, scalings }`.
 - `src/input.rs` — input types and their conversions, which are also the checks: `channels(blocks)`, `HamiltonianTerm::{angular_blocks, factor}`
   (`unit` of energy times the plain numbers `factors`), `InteractionTerm::masking` (transposed blocks filled in), `MatrixInput` (rows or `diagonal`).
+  Shared by both problems: `Factors`, `Scalings`, `Named`, `energy_factor`, `scaled_curve`, `ensure_unique`, `ensure_scalings`, `validated`.
 - `validate` runs the conversions and adds the names; `build` runs them again through `validated` (panics with the same error).
 - `build` — `SystemBuilder` with term lists; matrices in nodes apart from factors and scalings. No channel names.
 - `src/scans.rs` — modifiers by name, which panic for an unknown one: `factor` (`FactorChange { name, value }`, column `factor[b_field]`),
   `potential_scaling` (`PotentialScalingChange { interaction, scaling, scaling_type }`). Params and search: both and `red_mass`; levels: `factor`.
+- `src/single_l.rs` — `CustomSingleLProblem`: matrices that are the same for every `l` (basis `{ l, size }`, `matrix` in terms), basis modifier `l`.
+  Diagonalised once for all `l` (`signed_eigenvectors`), channels named `l`, `state`, `degeneracy` `2l + 1`, `signs_given`.
 
 ### `problems/single_channel_problem` — `"single channel"`
 - Not named `single_chan`, which is the library crate; the items are `SingleChan*`.

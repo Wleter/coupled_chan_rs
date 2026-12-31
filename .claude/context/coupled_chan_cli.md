@@ -1,4 +1,4 @@
-<!-- synced: bfb1a36 -->
+<!-- synced: cca1719 -->
 # coupled_chan_cli
 
 Command-line front end (`clap`): reads a problem input file (JSON/JSONC/JSON5/TOML, with optional
@@ -13,7 +13,7 @@ External: `clap`, `serde_json`, `json_comments`, `json5`, `toml`, `anyhow`; `fae
 
 ## Features
 
-One per problem, named like its crate (`diatom_in_b_field`, `molecule_shielding`, `rotor_atom_in_b_field`, `single_channel_problem`),
+One per problem, named like its crate (`custom_problem` (two problems), `diatom_in_b_field`, `molecule_shielding`, `rotor_atom_in_b_field`, `single_channel_problem`),
 all in `default`. Without them the registry is empty and no problem crate is a dependency, which is what a program with its own
 problems uses.
 
@@ -45,7 +45,8 @@ problems uses.
 - Needs the feature `diatom_in_b_field` (`required-features`); the shielding schema is checked only with `molecule_shielding`.
 - Runs of the program on a few points of `example_inputs/2li6` (the test inputs list them as `defaults`): scattering
   lengths, bound states, resonances against converged values, levels against Breit-Rabi, workers against a single run,
-  the tracked schemas of `example_inputs/schemes` (both problems) against the `scheme` command; overriding by other enum variants. ~1 s.
+  the tracked schemas of `example_inputs/schemes` against the `scheme` command; overriding by other enum variants. ~1 s.
+- Module `custom`: problems of `custom_problem` with matrices of 6Li2 from `hamiltonian terms` against `diatom in B field`.
 
 ### `tests/defaults.rs`
 - `read_files` with `merge_files` on small files (order, nesting, shared and circular defaults, errors) and the fields of `into_problem_input`.

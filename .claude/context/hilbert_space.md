@@ -82,7 +82,7 @@ Bases of combinations of the states of another basis.
 Eigenstates of an operator in the blocks of a basis.
 - `Basis::eigenstates(&operator) -> Eigenstates<K> { basis, energies }` — per block, same keys, ascending energies; any number of factors, any basis; largest component (in the states of the given basis) positive. Elements between blocks are neither calculated nor checked.
 - `Eigenstates::truncated(keep(&key, rank, energy))` — drops states and emptied blocks.
-- crate-private `signed_eigenvectors(matrix)` — eigenvalues and vectors with the sign convention.
+- `signed_eigenvectors(matrix)` — eigenvalues and vectors of a matrix with the sign convention (also used by `custom_problem`).
 
 ### `src/perturbation.rs`
 - `van_vleck(h_p, h_q, v_pq) -> Mat` — second-order correction `M_ij = ½ Σ_k V_ik V_kj [1/(ε_i − ε_k) + 1/(ε_j − ε_k)]` in the basis of `h_p`; diagonalises both Hamiltonians.
