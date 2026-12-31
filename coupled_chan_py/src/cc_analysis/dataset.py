@@ -563,8 +563,10 @@ def read(path: str | Path) -> Dataset:
     Results are missing in the row of a failed calculation and in the only row of a point where
     nothing was found, e.g. no bound state in the searched range. Results have the shape they are
     written with, e.g. `[distance, channel]` for a `wave_function` and `[term, i, j]` for the `matrices`
-    of the Hamiltonian terms. The S matrix with its channels is an `SMatrix` in the column `s_matrix`;
-    its scattering length in the entrance channel is added as `scattering_length`.
+    of the Hamiltonian terms. A `wave_function` is saved only at the distances that a spline needs, which
+    `cc_analysis.wave.WaveFunction` evaluates and integrates. The S matrix with its channels is an
+    `SMatrix` in the column `s_matrix`; its scattering length in the entrance channel is added as
+    `scattering_length`.
 
     Rows are sorted by the parameters, results of one point are in the order of their calculation.
     Of points calculated several times, all rows of one file are kept: the newest one without errors,
