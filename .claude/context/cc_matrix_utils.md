@@ -1,4 +1,4 @@
-<!-- synced: 568bda8 -->
+<!-- synced: 414fa7a -->
 # cc_matrix_utils
 
 Foundation crate for dense linear algebra: two minimal backend traits (`MatrixLike`,
@@ -25,7 +25,7 @@ Feature-gated module declarations and the backend traits.
 ### `src/faer.rs` (feature `faer`)
 Trait impls for `Mat<E>` plus `f64`-only in-place routines on faer's low-level API.
 - `impl MatrixLike, MatrixCreation<E> for Mat<E>`.
-- `diagonalize(mat)` (fn) — allocating symmetric EVD → `(eigenvalues ascending, eigenvectors)`.
+- `diagonalize(mat)` (fn) — allocating symmetric EVD → `(eigenvalues ascending, eigenvectors)`, empty for a 0×0 matrix.
 - `get_ldlt_inverse_buffer` / `get_lblt_inverse_buffer` / `get_lu_inverse_buffer` / `get_self_adjoint_evd_buffer` (fns) — `MemBuffer` for the matching routine at a given size.
 - `inverse_ldlt_inplace_nodes(mat, out, buffer) -> u64` (fn) — symmetric inverse via unpivoted LDLᵀ, returns negative-eigenvalue count (MATU-1).
 - `inverse_ldlt_inplace(mat, out, buffer)` (fn) — same without the count; used by the propagators.

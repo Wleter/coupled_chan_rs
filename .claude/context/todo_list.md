@@ -19,7 +19,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 ## Logic / numerical / soundness
 
 - MATU-1 **cc_matrix_utils** — unpivoted LDLᵀ on indefinite matrices (possible)
-- MATU-4 **cc_matrix_utils** — `diagonalize` panics on an empty matrix
 - PROP-3 **cc_propagator** — constant-reference node count wrong for steps over `λ/2` (possible, unrealistic steps)
 - PROP-4 **cc_propagator** — multi Numerov LDLᵀ drops asymmetry of `R` (possible)
 - PROP-8 **cc_propagator** — Airy curvature error: channel averages, no long-step forms
@@ -40,22 +39,15 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 - WS-1 **workspace** — error-handling policy awaits decision
 - UNIT-1 **unit_systems** — make standalone: move `JsonSchema` impl out of `atomic_units`
 - WS-2 **atomic_systems, cc_calculations** — input units via panicking `scalar_value`
-- MATH-3 **cc_math_utils** — `RootError` `Display` ends with a newline
-- UNIT-3 **coupled_chan_py** — `reduced_planck` truncated, units differ from Rust by 1.8e-9
 - UNIT-2 **unit_systems** — `UNITS_CONVERTER` `RwLock` never written (possible)
 - MATU-2 **cc_matrix_utils** — failed factorisations panic instead of `Result`
 - MATU-3 **cc_matrix_utils** — backend traits and `nalgebra`/`ndarray` modules unused
 - SPIN-1 **spin_algebra** — `From<Spin> for Angular` panics
 - SPIN-2 **spin_algebra** — Wigner symbols slow in parallel scans (one global lock)
 - CC-4 **coupled_chan** — `transform` duplicates `hilbert_space`
-- ATOM-3 **atomic_systems** — `LenardJones` misspelling
-- ATOM-4 **atomic_systems** — `Spline` scaling assert messages swapped
-- ATOM-6 **atomic_systems** — `MorseLongRange` without `p`, `q` or `r_ref` panics, although the schema has them optional
 - ATOM-7 **atomic_systems** (possible) — `Spline` data resampled by the spacing of the first two points
 - CALC-8 **cc_calculations** — resonances dependant only for `System` changes (by design), `energy` registered needlessly
-- CALC-18 **cc_calculations** — `RegularSolutionInit` allocates an `N×N` matrix per step
 - CALC-19 **cc_calculations** — `regular_solutions` duplicates `TwoSegmentPropagator::propagate_to`
-- CALC-20 **cc_calculations** — reactive scattering small style issues (wrapper, fmt, dead code)
 - CALC-25 **cc_calculations** — `entrance` given as a non-integer number gets only the generic `oneOf` message
 - CALC-26 **cc_calculations** — rows of `s_0_matrix` arbitrary for degenerate states at `r_min` (e.g. spectator spins)
 

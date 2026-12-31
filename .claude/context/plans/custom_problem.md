@@ -18,7 +18,7 @@ asymptotic Hamiltonian and potentials with their coupling matrices. Status: done
         { name: "zeeman", unit: "MHz", factors: ["b_field"], blocks: [{ l: 0, matrix: { diagonal: [1.4, -1.4] } }, { l: 2, matrix: [[1.4]] }] },
       ],
       interactions: [
-        { name: "singlet", potential: { lenard_jones: { ... } }, blocks: [
+        { name: "singlet", potential: { lennard_jones: { ... } }, blocks: [
           { l: [0, 0], matrix: { diagonal: [1, 0.5] } },
           { l: [0, 2], matrix: [[0.1], [0.2]] },
         ] },

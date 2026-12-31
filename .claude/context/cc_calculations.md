@@ -196,7 +196,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   against propagation from a real log-derivative (total reflection).
 - Private `regular_solutions` — Neumann solutions `f'(start) = 0`, `f'(end) = 1` from the
   log-derivative and the product of step connections (`RegularSolutionInit`, a
-  `ConnectionWatcher`); copies the segment switch of `TwoSegmentPropagator` (CALC-18–20).
+  `ConnectionWatcher`); copies the segment switch of `TwoSegmentPropagator` (CALC-19).
 
 ### `src/calculations/bound_states.rs`
 Serde front end of `coupled_chan::bound`; the search and matching live there.

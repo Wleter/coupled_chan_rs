@@ -28,7 +28,7 @@ whole; read a plan file only when working on it.
 - RM-5 **cc_propagator, cc_calculations, problems** — reactive (absorbing) short-range boundary
   condition, e.g. a fully absorbing log-derivative at `r_min` for loss in shielding, instead of
   the classically forbidden start — in progress (branch `experimental`; calculation in
-  `cc_calculations::calculations::reactive_scattering`, open CALC-18–20)
+  `cc_calculations::calculations::reactive_scattering`, open CALC-19)
 - RM-6 **cc_system, coupled_chan, cc_calculations, cc_problems, coupled_chan_py** — entrance channel given by
   name instead of an index, names and fixed phases of channels in the datasets — done (branch `experimental`)
   for `diatom in B field` and `molecule shielding`; the rest is RM-10 and RM-11, which use its file —

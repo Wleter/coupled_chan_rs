@@ -130,7 +130,7 @@ definitions), `cc_calculations` (`potential_scalings.rs` uses the PEC/PES scalin
 
 ### `src/interactions.rs`
 - Serde curve components → `coupled_chan` interactions: `C_N`, `Exp`, `Analytic`,
-  `LenardJones`, `MorseLongRange`, `Spline` (reads a JSON file).
+  `LennardJones`, `MorseLongRange`, `Spline` (reads a JSON file).
 - `Interactions` (enum) — `Null`, the above, `Transition`, `Composite(Vec)`; `interactions()`
   builds a `DynInteraction`, `scaled_interactions(PecScaling)` applies the scaling.
 - `SwitchingRegion` (`SinTransition`), `null_interactions()`.
