@@ -8,7 +8,8 @@ author's request: save the curve as a spline.
 1. Norm and occupations as exact integrals of the interpolating quintic spline (`WaveFunction`, SCH-3) — done (294cd65).
 2. Saving: `WaveFunction::reduced`, input field `wave_function_tolerance` (default 1e-6, 0 saves every point), metadata
    `spline_degree` — done (509838c).
-3. Python: helper that rebuilds the spline (values, integrals, overlaps of states on different grids) — todo.
+3. Python: `cc_analysis.wave.WaveFunction` (values, integrals, overlaps of states on different grids; scipy as a new
+   dependency, agreed by the author) — done (296ce45).
 
 ## Decisions
 
@@ -28,3 +29,6 @@ author's request: save the curve as a spline.
   derivatives are enough there.
 - The same 2li6 states saved: 3290 points reduce to 201-233 at 1e-6 and 108-121 at 1e-4, file of 5 states 797 kB -> 61 kB / 35 kB;
   errors within the tolerance also between the points, no measurable change of the run time.
+- Python on those 2li6 states: two states at the same field orthogonal to 2e-8, occupations equal to the saved ones to 2.4e-9.
+- Hellmann-Feynman for 2li6 at 500 G (nodes 77, 78): `expectation(dH/dB)` minus the slope of the threshold equals the slope of the
+  bound energy to 2.7e-7 and 1.0e-8 relative (`dH/dB` from the `hamiltonian terms` at 499.5 and 500.5 G).

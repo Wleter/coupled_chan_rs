@@ -44,9 +44,9 @@ where a helper lives and what its visibility is.
 | custom_problem, diatom_in_b_field, molecule_shielding, rotor_atom_in_b_field, single_channel_problem | problems/<crate> | Concrete problems, one crate each, all described in `problems.md`. |
 | benches | benches | `diol` benchmarks of operator creation (`hilbert_space`, `spin_algebra`) and the propagators (`cc_propagator`). |
 
-`coupled_chan_py/` is a Python package for analysing results (numpy/pandas/pyarrow; `cc_analysis.dataset` reads
+`coupled_chan_py/` is a Python package for analysing results (numpy/pandas/pyarrow/scipy; `cc_analysis.dataset` reads
 the datasets: `partially_absorbing(dataset, loss_probability, phase)` (reactive scattering with `short_range_reflection`), `read(path) -> Dataset`, with `dataset[name]` as a stacked array, `data` (DataFrame), `parameters`, `results`, `input`, `units` (from the input), `skip_failed()`, `print_errors()`, `plot(y, x, by, unit)`, `cross_sections(g)` (adds the columns of `rates`); `cc_analysis.rates`:
-cross sections (weights and `g` from the channel names, `m_degeneracy` and `g` override them, without names `g` is required), rate constants, sums over `M`, thermal averages; `cc_analysis.differential`: `differential_cross_sections(data, theta, names, g, incident)`; tests in `coupled_chan_py/tests`, run there with
+cross sections (weights and `g` from the channel names, `m_degeneracy` and `g` override them, without names `g` is required), rate constants, sums over `M`, thermal averages; `cc_analysis.differential`: `differential_cross_sections(data, theta, names, g, incident)`; `cc_analysis.wave.WaveFunction(distances, wave_function)` (saved wave functions as quintic splines: call at `r`, `integrals(other, weight)` matrix over channels, `occupations`, `overlap(other, weight)`, `matrix_element(other, operator, weight)`, `expectation(operator, weight)`; 0 outside the saved distances; operators in the system basis, as the `matrices` of `hamiltonian terms`); tests in `coupled_chan_py/tests`, run there with
 `../.venv/bin/python -m pytest`); not part of the
 Cargo workspace.
 

@@ -53,7 +53,7 @@ whole; read a plan file only when working on it.
 - RM-15 **problems, cc_system** — `custom` and `custom single l` problems: Hamiltonian terms and interactions as matrices in the input — done (branch `experimental`) — plans/custom_problem.md
 - RM-16 **problems** — matrices of the `custom` problems from numpy files (`.npy`), as an alternative to lists in the input — idea — plans/custom_problem.md
 - RM-17 **single_chan, cc_calculations, coupled_chan_py** — wave functions saved as quintic splines through fewer points,
-  with accurate integrals — in progress (branch `experimental`) — plans/wave_functions.md
+  with accurate integrals — done (branch `experimental`) — plans/wave_functions.md
 
 Obstacles to creating problems and calculations and to reading results, not yet plans:
 `plans/usability.md`.
