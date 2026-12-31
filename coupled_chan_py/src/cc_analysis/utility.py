@@ -1,10 +1,11 @@
 from dataclasses import dataclass
-from typing import Any
+from pathlib import Path
+from typing import Any, Optional
+
 from matplotlib import pyplot as plt
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
-from pathlib import Path
-from typing import Optional
+
 
 class Config:
     _instance: Optional["Config"] = None
@@ -14,7 +15,7 @@ class Config:
             cls._instance = super().__new__(cls)
         return cls._instance
 
-    def __init__(self, data_path: Optional[str] = None, save_path: Optional[str] = None):
+    def __init__(self, data_path: str | None = None, save_path: str | None = None):
         plt.rcParams.update({'font.size': 18})
 
         if data_path is not None:

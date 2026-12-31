@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 import pyarrow as pa
+
 from units.atomic_units import INPUT_UNITS, Hartree, Unit, bohr, m_e
 
 if TYPE_CHECKING:
@@ -373,9 +374,10 @@ class Dataset:
         cannot be plotted: it is not of numbers, `x` is complex or `y` has more than one list dimension.
         """
         # imported here because it changes the default font size, which reading should not do
-        from cc_analysis.utility import plot
         from matplotlib.cbook import normalize_kwargs
         from matplotlib.lines import Line2D
+
+        from cc_analysis.utility import plot
 
         x = self._scanned(by) if x is None else x
         x_values, x_label = self._plotted(x, x_unit)

@@ -22,7 +22,7 @@ _PROCESSES = ("elastic", "inelastic")
 def differential_cross_sections(
     data: pd.DataFrame,
     theta: ArrayLike,
-    names: str | list[str] = [],
+    names: str | list[str] | None = None,
     g: float | None = None,
     incident: float | None = None,
 ) -> pd.DataFrame:
@@ -57,17 +57,23 @@ def differential_cross_sections(
     the channels do not have names with consistent signs or a projection `m_l`, if a partial wave is
     given twice, or if the rows of one point have different entrance states.
     """
+    if names is None:
+        names = []
     theta = np.atleast_1d(np.asarray(theta, dtype=float))
     rates = cross_sections(data, g)
     others, points = _points_over(rates, names)
 
-    s_matrices = data["s_matrix"]
-    amplitudes = [_amplitudes(s_matrices.iloc[positions], g) if complete else None for positions, complete in points]
+    s_matrices = list(data["s_matrix"])
+    amplitudes = {
+        i: _amplitudes([s_matrices[x] for x in positions], g)
+        for i, (positions, complete) in enumerate(points)
+        if complete
+    }
 
     # an isotropic amplitude needs one initial direction, the others an average
     results = {process: np.full((len(points), len(theta)), np.nan) for process in _PROCESSES}
     for isotropic in (True, False):
-        selected = [i for i, x in enumerate(amplitudes) if x is not None and x.isotropic == isotropic]
+        selected = [i for i, x in amplitudes.items() if x.isotropic == isotropic]
         squares = _averaged_squares([amplitudes[i] for i in selected], theta, 0.0 if isotropic else incident)
         for process in _PROCESSES:
             results[process][selected] = squares[process]
@@ -96,29 +102,28 @@ class _Amplitudes:
     isotropic: bool
     #: For each final state and change `m' - m`, the elements by `(l', m', l, m)`. Those of different
     #: `m' - m` do not interfere after the average over rotations about the quantization axis.
-    elements: dict[tuple[tuple[float, ...], int], dict[tuple[int, int, int, int], complex]] = field(default_factory=dict)
+    elements: dict[tuple[tuple[float, ...], int], dict[tuple[int, int, int, int], complex]] = field(
+        default_factory=dict
+    )
     entrance_state: tuple[float, ...] = ()
 
     def l_max(self) -> int:
         return max(max(l_out, l_in) for x in self.elements.values() for l_out, _, l_in, _ in x)
 
 
-def _amplitudes(s_matrices: pd.Series, g: float | None) -> _Amplitudes:
+def _amplitudes(s_matrices: list[SMatrix], g: float | None) -> _Amplitudes:
     """Returns the elements of all `s_matrices`, which have different partial waves of one entrance
     state. `g` is the saved one if not given."""
-    s_matrices = list(s_matrices)
-    for s in s_matrices:
-        if s.fields is None or s.label is None or s.degeneracy is None:
-            raise ValueError("the channels have no names, which differential cross sections need")
-        if not s.signs_given:
-            raise ValueError("the signs of the channels are arbitrary, so their partial waves cannot be added")
-
-    isotropic = all(np.all(s.degeneracy == 2 * s.l + 1) for s in s_matrices)
+    isotropic = all(s.degeneracy is not None and np.all(s.degeneracy == 2 * s.l + 1) for s in s_matrices)
     first = s_matrices[0]
     g = first.exchange_factor if g is None else g
     assert g is not None, "checked by cross_sections"
     amplitudes = _Amplitudes(first.momentum[first.entrance], g, isotropic)
     for s in s_matrices:
+        if s.fields is None or s.label is None or s.degeneracy is None:
+            raise ValueError("the channels have no names, which differential cross sections need")
+        if not s.signs_given:
+            raise ValueError("the signs of the channels are arbitrary, so their partial waves cannot be added")
         if not isotropic and ("m_l" not in s.fields or np.any(s.degeneracy != 1)):
             raise ValueError("the channels are neither all projections m_l nor equivalent for all of them")
 
@@ -176,7 +181,9 @@ def _averaged_squares(
     return squares
 
 
-def _directions(l_max: int, incident: float | None, isotropic: bool) -> Iterator[tuple[float, float, NDArray[np.float64]]]:
+def _directions(
+    l_max: int, incident: float | None, isotropic: bool
+) -> Iterator[tuple[float, float, NDArray[np.float64]]]:
     """Returns the angles between the initial direction and the axis, with their weights, and the
     azimuths of the final direction about the initial one, which have equal weights.
 

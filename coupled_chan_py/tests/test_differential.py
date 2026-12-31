@@ -119,8 +119,8 @@ def test_born_approximation():
     for power, angles in enumerate([np.ones(len(NODES)), 1j * y[:, 2], y[:, 6]]):
         radial = np.einsum("ir,jr,r->ij", bessel, bessel, w * r ** (2 + power) * np.exp(-(r**2)))
         angular = 2 * math.pi * np.einsum("xi,xj,x->ij", y, y, WEIGHTS * angles)
-        l = [l for l, _ in waves]
-        potential += radial[np.ix_(l, l)] * angular
+        waves_l = [l for l, _ in waves]
+        potential += radial[np.ix_(waves_l, waves_l)] * angular
 
     # K = -2μk ∫ j_l' V j_l r² dr, S = 1 + 2iK, a point for each projection
     rows = []
@@ -171,7 +171,7 @@ def test_points():
     data = dataset([(2.0, 0, waves[0]), (1.0, 1, waves[1]), (1.0, 0, waves[0])])
     with pytest.warns(UserWarning, match="1 points do not have results for all 2 values"):
         table = differential_cross_sections(data, ANGLES, PROJECTION)
-    with pytest.warns(UserWarning):
+    with pytest.warns(UserWarning, match="their sums are NaN"):
         expected = sum_over(cross_sections(data), PROJECTION)
 
     first = table[table["magnetic_field"] == 1.0]
