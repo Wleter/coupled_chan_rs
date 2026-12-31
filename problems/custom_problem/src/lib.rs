@@ -19,8 +19,20 @@
 //!   { name: "hyperfine", unit: "MHz", blocks: [{ l: 0, matrix: [[0, 5], [5, 100]] }] },
 //! ]
 //! ```
+//!
+//! The factors and the scalings of the potentials can be scanned by name, with the modifiers
+//! `factor` and `potential_scaling`:
+//!
+//! ```json5
+//! { factor: { name: "b_field", value: 50 } }
+//! { potential_scaling: { interaction: "singlet", scaling: 0.99 } }
+//! ```
+//!
+//! Each name is a parameter of its own, saved as `factor[b_field]` and
+//! `potential_scaling[singlet]`, so a grid may have several of them.
 
 mod input;
+mod scans;
 
 use std::collections::{
     BTreeMap,
@@ -49,6 +61,10 @@ pub use input::{
     InteractionBlock,
     InteractionTerm,
     MatrixInput,
+};
+pub use scans::{
+    FactorChange,
+    PotentialScalingChange,
 };
 use serde::Deserialize;
 
@@ -85,7 +101,9 @@ type CustomInputs = ProblemInputs<CustomProblem>;
 
 /// A system given by its matrices.
 ///
-/// Parameter modifier `red_mass`, which bound-state searches may vary.
+/// Parameter modifiers `red_mass`, `factor` ([`FactorChange`]) and `potential_scaling`
+/// ([`PotentialScalingChange`]), all of which bound-state searches may vary; levels over `factor`.
+/// The last two panic if the input has no factor or interaction of the given name.
 pub struct CustomProblem;
 
 /// Returns an error if two of the `names` of terms are equal.
@@ -194,6 +212,22 @@ impl Problem for CustomProblem {
 
         builder.build()
     }
+
+    fn params_mods<C: 'static>() -> ModifierRegistry<CustomInputs, C> {
+        CustomParams::scan_mods(ScanKind::Grid, |i: &CustomInputs| i.params)
+            .with("factor", scans::factor())
+            .with("potential_scaling", scans::potential_scaling())
+    }
+
+    fn bound_search_mods<C: 'static>() -> ModifierRegistry<CustomInputs, C> {
+        CustomParams::scan_mods(ScanKind::BoundSearch, |i: &CustomInputs| i.params)
+            .with("factor", scans::factor())
+            .with("potential_scaling", scans::potential_scaling())
+    }
+
+    fn levels_mods<C: 'static>() -> ModifierRegistry<CustomInputs, C> {
+        ModifierRegistry::new().with("factor", scans::factor())
+    }
 }
 
 #[cfg(test)]
@@ -201,6 +235,7 @@ mod tests {
     use cc_math_utils::assert_approx_eq;
     use coupled_chan_rs::atomic_systems::interactions::pec::PecScalingType;
     use coupled_chan_rs::cc_calculations::collision_w_matrix;
+    use coupled_chan_rs::cc_calculations::grid::GridParams;
     use coupled_chan_rs::cc_calculations::modifier::ModifierLookup;
     use coupled_chan_rs::cc_system::au;
     use coupled_chan_rs::coupled_chan::Interaction;
@@ -347,11 +382,100 @@ mod tests {
         let mut system = system();
         assert_eq!(system.red_mass(), au(&Scalar::new(3.0, Mass, "u")));
 
-        let modifiers = CustomProblem::params_mods();
-        (modifiers.create("red_mass", json!([4.0, "u"])).unwrap()).apply(&mut system.inputs_mut(), &mut ());
+        modify(&mut system, "red_mass", json!([4.0, "u"]));
         assert_eq!(system.red_mass(), au(&Scalar::new(4.0, Mass, "u")));
 
-        assert!(CustomProblem::bound_search_mods::<()>().contains("red_mass"));
+        for name in ["red_mass", "factor", "potential_scaling"] {
+            assert!(CustomProblem::bound_search_mods::<()>().contains(name), "{name}");
+        }
+        assert!(CustomProblem::levels_mods::<()>().contains("factor"));
+    }
+
+    /// Applies the modifier `name` of the parameters with the value `value` to `system`.
+    fn modify(system: &mut System<CustomInputs>, name: &str, value: Value) {
+        let modifier = CustomProblem::params_mods().create(name, value).unwrap();
+        modifier.apply(&mut system.inputs_mut(), &mut ());
+    }
+
+    /// Factors of different names are different parameters of a grid. A change of factors keeps the
+    /// matrices.
+    #[test]
+    fn test_factor_scan() {
+        let linear = |name: &str, start: f64, end: f64| {
+            let [start, end] = [start, end].map(|value| json!({ "factor": { "name": name, "value": value } }));
+            json!({ "type": "linear", "start": start, "end": end, "n": 3 })
+        };
+        let grid: GridParams = serde_json::from_value(json!({
+            "type": "cartesian",
+            "components": [linear("b_field", 0.0, 200.0), linear("moment", 1.0, 2.0)]
+        }))
+        .unwrap();
+        let modifiers = CustomProblem::params_mods();
+        let names: Vec<_> = (grid.names(&modifiers).unwrap().iter()).map(ToString::to_string).collect();
+        assert_eq!(names, ["factor[b_field]", "factor[moment]"]);
+
+        let mut system = system();
+        let before = system.asymptotic_terms();
+        // the third field, 200, and the second moment, 1.5
+        for modifier in &grid.get(7, &modifiers).unwrap().modifiers {
+            modifier.apply(&mut system.inputs_mut(), &mut ());
+        }
+
+        let mhz = au(&Scalar::new(1.0, Energy, "MHz"));
+        let terms = system.asymptotic_terms();
+        // the diamagnetic term has the unit kHz and the field squared
+        for (i, expected) in [300.0, 1.0, 40.0].into_iter().enumerate() {
+            assert_approx_eq!(terms[i].factor, expected * mhz, 1e-14, "{}", terms[i].name);
+            assert!(Arc::ptr_eq(&terms[i].blocks, &before[i].blocks), "{}", terms[i].name);
+        }
+    }
+
+    /// A scaling changes one part of one potential and keeps the other scalings of the input.
+    #[test]
+    fn test_potential_scaling_scan() {
+        let mut system = system();
+        let short_range = json!({ "interaction": "singlet", "scaling": 0.8, "scaling_type": "short_range" });
+        let full = json!({ "interaction": "triplet", "scaling": 1.1 });
+
+        let modifiers = CustomProblem::params_mods::<()>();
+        let part = |value: &Value| modifiers.create("potential_scaling", value.clone()).unwrap().part().unwrap();
+        assert_eq!(part(&short_range), "singlet, short_range");
+        assert_eq!(part(&full), "triplet");
+
+        modify(&mut system, "potential_scaling", short_range);
+        modify(&mut system, "potential_scaling", full);
+
+        // the full scaling 0.9 of the singlet potential is that of the input
+        let mut singlet = PecScaling::new(0.9, PecScalingType::Full);
+        singlet.modify(0.8, PecScalingType::ShortRange);
+        let scalings = [singlet, PecScaling::new(1.1, PecScalingType::Full)];
+        let (_, params) = parse(basis(), params());
+        for (i, scaling) in scalings.into_iter().enumerate() {
+            let expected = params.interactions[i].potential.scaled_interactions(scaling);
+            for r in [6.0, 9.0, 20.0] {
+                assert_eq!(
+                    system.radial_terms()[i].curve.value(r),
+                    expected.value(r),
+                    "term {i}, r = {r}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "no factor e_field to scan, there are [\"b_field\", \"moment\"]")]
+    fn test_unknown_factor() {
+        modify(&mut system(), "factor", json!({ "name": "e_field", "value": 1.0 }));
+    }
+
+    #[test]
+    #[should_panic(expected = "no interaction quintet to scale, there are [\"singlet\", \"triplet\"]")]
+    fn test_unknown_interaction() {
+        modify(
+            &mut system(),
+            "potential_scaling",
+            json!({ "interaction": "quintet", "scaling": 1.0 }),
+        );
     }
 
     /// Every invalid input is an error that names the term and the block.
