@@ -26,7 +26,7 @@ External: `num-complex`, `spline-interpolation` (author's git repo, re-exported 
 - `InvalidRegion([f64; 3])` (`Error`).
 
 ### `src/bound/wave.rs` (shared with `coupled_chan`)
-- `WaveFunction<T> { distances, values }` — `join_at_match(outward, inward)` (halves as `WaveStorage::reconstruct(_, true)` returns them, matching point kept once; panics on mismatched lengths or start radii), `integral(density)` (trapezoid); `WaveFunction<f64>::normalized`; `WaveFunction<Vec<f64>>::normalized` (summed over channels) and `occupations` (per-channel `∫ psi_i^2`).
+- `WaveFunction<T> { distances, values }` — `join_at_match(outward, inward)` (halves as `WaveStorage::reconstruct(_, true)` returns them, matching point kept once; panics on mismatched lengths or start radii), `WaveFunction<f64>::squared_norm`, `normalized`; `WaveFunction<Vec<f64>>::normalized` (summed over channels) and `occupations` (per-channel `∫ psi_i^2`). Integrals are exact for the interpolating quintic spline (private `spline_square_integral`: `splrep`/`splev` of `spline-interpolation`, 6-point Gauss–Legendre between knots; lower degree below 6 points).
 
 ### `src/bound/single.rs`
 - `SingleChanMismatch` — `value() = Y_out - Y_in` at `r_match`, `propagated_nodes()`; `Mismatch` with `nodes = propagated + (value < 0)`, root value when `propagated == target`.
