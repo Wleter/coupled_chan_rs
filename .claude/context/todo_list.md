@@ -20,7 +20,6 @@ measurements, commit found) is one line in `todo_details.md`, looked up by ID (G
 
 - MATU-1 **cc_matrix_utils** — unpivoted LDLᵀ on indefinite matrices (possible)
 - MATU-4 **cc_matrix_utils** — `diagonalize` panics on an empty matrix
-- CC-1 **coupled_chan** — size-0 coupling makes a 0×0 `W` (possible)
 - PROP-3 **cc_propagator** — constant-reference node count wrong for steps over `λ/2` (possible, unrealistic steps)
 - PROP-4 **cc_propagator** — multi Numerov LDLᵀ drops asymmetry of `R` (possible)
 - PROP-8 **cc_propagator** — Airy curvature error: channel averages, no long-step forms

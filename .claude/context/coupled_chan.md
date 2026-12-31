@@ -43,7 +43,7 @@ External: `faer`, `num-complex`.
 - `Eigenstates { levels, transformation, states }` — asymptotic channels; `states` by `level_numbers` or given by the system (named channels).
 - `Asymptote` — levels, optional basis transformation, collision params, total energy; `new_diagonal`, `new_angular_blocks`, `new_eigenstates(blocks, eigenstates, params)`, `new_general`; `states()`.
 - `RedMultiCentrifugal` — `l(l+1)` mask added/subtracted as `mask / r²`.
-- `CollisionWMatrix<P> { coupling, asymptote }` — `WMatrix` impl, `W = 2m(E − V − asymptote) − l(l+1)/r²`.
+- `CollisionWMatrix<P> { coupling, asymptote }` — `WMatrix` impl, `W = 2m(E − V − asymptote) − l(l+1)/r²`; size of the asymptote, a coupling of size 0 (empty `Composite`) means none.
 
 ### `src/coupling/{composite,diagonal,masked,pair}.rs`
 - `RCoupling` for `Composite<P>` (sum) and `Pair<P, C>` (sum, slower asymptote).

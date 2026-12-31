@@ -1,4 +1,4 @@
-<!-- synced: ae3cdf2 -->
+<!-- synced: 7cb54d0 -->
 # problems (`problems/*`)
 
 Concrete problems run by the CLI, each a workspace member of its own, written like a crate outside the workspace: `src/lib.rs`
@@ -6,7 +6,7 @@ implements `cc_calculations::Problem` (input types, system construction from `at
 calculation map with allowed grid modifiers) for a unit struct. `coupled_chan_cli::available_problems` registers them, each
 behind the feature with the name of its crate.
 
-**Depends on (internal):** `coupled_chan_rs` only; dev: `cc_math_utils` (diatom, shielding), external `arrow-ipc` (diatom) · **Used by:** `coupled_chan_cli`
+**Depends on (internal):** `coupled_chan_rs` only; dev: `cc_math_utils` (custom, diatom, shielding), external `arrow-ipc` (diatom) · **Used by:** `coupled_chan_cli`
 (optional dependencies).
 
 ## Crates
@@ -58,6 +58,13 @@ behind the feature with the name of its crate.
 - `van_vleck` uses `van_vleck_in_eigenbases` with sums of dressed monomer energies (no dense `H_Q`); zero
   for empty `Q`, panics on P–Q degeneracy (e.g. zero field with `ñ_max_p ≥ 2`).
 - Private helpers: `monomer_hamiltonian`, `symmetrised_basis`, `larger_n_tilde`, `pair_energies`.
+
+### `problems/custom_problem` — `"custom"` (RM-15, not yet in the CLI)
+- System given by its matrices: `CustomBasis { blocks: [ChannelBlock { l, size }] }`, `CustomParams { red_mass, factors, hamiltonian, interactions, scalings }`.
+- `src/input.rs` — input types and their conversions, which are also the checks: `channels(blocks)`, `HamiltonianTerm::{angular_blocks, factor}`
+  (`unit` of energy times the plain numbers `factors`), `InteractionTerm::masking` (transposed blocks filled in), `MatrixInput` (rows or `diagonal`).
+- `validate` runs the conversions and adds the names; `build` runs them again through `validated` (panics with the same error).
+- `build` — `SystemBuilder` with term lists; matrices in nodes apart from factors and scalings. Modifier `red_mass`; no channel names.
 
 ### `problems/single_channel_problem` — `"single channel"`
 - Not named `single_chan`, which is the library crate; the items are `SingleChan*`.

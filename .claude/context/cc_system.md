@@ -1,4 +1,4 @@
-<!-- synced: ae3cdf2 -->
+<!-- synced: 7cb54d0 -->
 # cc_system
 
 Coupled-channel problem systems on an `incremental_graph` graph: parameters become graph inputs,
@@ -26,7 +26,7 @@ External: none.
 - `Parameters` (trait) — `Inputs: Copy + Send + Sync + 'static`, `add_inputs(self, &mut GraphBuilder)` moves values into graph inputs, `read_inputs(inputs, &mut Graph) -> Self` returns copies of their current values; implemented by the derive (`NameInputs` handle struct, nested via `#[parameter(nested)]`; other field types `Clone`).
 
 ### `src/channel_names.rs` (RM-6)
-- `QuantumNumber = HalfI32`; `ParticleState { level, labels }`, `ChannelName { relative, particles: [_; 2], degeneracy }` (`numbers(form)`), `NameForm` (`Labels`, `Levels`), `NameFields { relative, labels, levels }` (`fields(form)`).
+- `QuantumNumber = HalfI32`; `ParticleState { level, labels }`, `ChannelName { relative, particles: [_; 2], degeneracy }` (`numbers(form)`), `NameForm` (`Labels`, `Levels`), `NameFields { relative, labels, levels }` (`fields(form)`, of the fields without channels).
 - `ChannelNames` — `new(fields, names, identical)` (panics on duplicates, wrong lengths, or identical particles not in ascending label order), `names()`, `text(index)`, `fields(form)`, `find(form, &BTreeMap<field, QuantumNumber>) -> Result<usize, ChannelNameError>` (fields of the relative motion can be left out = any; identical particles in either order), `exchange_factor(index)` (2 for identical particles with equal labels, else 1).
 
 ### `src/channel_states.rs` (RM-6)
@@ -44,7 +44,7 @@ External: none.
 - `HamiltonianBuilder<I, S>` — wraps `SystemBuilder`; `new(graph, inputs, structure, basis: Node<Basis<u32>>, red_mass)` (block key = `l`), `asymptotic_term(name, factor, |s| operator)`, `radial_term(name, curve, |s| operator)`, `radial_family(keys, |k| name, curves, |s, k| operator)` (curves in the order of keys), `graph()`, `system()` (for terms of another form, channel states), `build()`.
 
 ### `src/system.rs`
-- `Channels` (`PartialEq`) — channel layout: `l` and size per block; `of_basis(basis, l_of_key)`, `l()`, `sizes()`, `size()`, `angular_blocks(Vec<Matrix>)` (attaches `l`, checks shapes), `zero_blocks()`.
+- `Channels` (`PartialEq`) — channel layout: `l` and size per block; `new(l, sizes)`, `of_basis(basis, l_of_key)`, `l()`, `sizes()`, `size()`, `angular_blocks(Vec<Matrix>)` (attaches `l`, checks shapes), `zero_blocks()`.
 - `AsymptoticTerm { name, factor, blocks: Arc<AngularBlocks> }`, `RadialTerm { name, masking: Arc<Matrix>, curve: DynInteraction }`.
 - `SystemBuilder<I>` — `new(GraphBuilder, inputs, channels node, red_mass node)`, `graph()`, `inputs()`, `channels()`, `asymptotic_term(name, factor node, blocks node)`, `asymptotic_terms(Node<Vec<_>>)`, `radial_term(name, masking node, curve node)`, `radial_terms(Node<Vec<_>>)`, `channel_states(Node<Option<ChannelStates>>)` or `channel_energies(Node<Option<ChannelEnergies>>)` (optional, later call wins; `None` → diagonalised, no names), `build()`.
 - `SystemInputs<'a, I>` — input-only view (`handles()`, `get(Input)`, `read(P::Inputs) -> P`, `set`, `update`); cannot request derived nodes, so changes through it never trigger recomputation in between.

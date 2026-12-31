@@ -41,7 +41,7 @@ where a helper lives and what its visibility is.
 | cc_calculations | crates/cc_calculations | `Problem`/`DynProblem` traits with schema-validated input, the `AvailableProblems` registry, and calculations: scattering, bound states, levels, adiabats, resonances, parameter dependence grids, Hamiltonian terms, potential scalings. |
 | coupled_chan_cli | crates/coupled_chan_cli | clap CLI with a feature for each problem (`available_problems()`): run problems from input files (JSON/JSON5/TOML), list problems, print input JSON schema. |
 | coupled_chan_rs | crates/coupled_chan_rs | Facade for problems outside the workspace: re-exports the library crates as modules, with a small `prelude`. |
-| diatom_in_b_field, molecule_shielding, rotor_atom_in_b_field, single_channel_problem | problems/<crate> | Concrete problems, one crate each, all described in `problems.md`. |
+| custom_problem, diatom_in_b_field, molecule_shielding, rotor_atom_in_b_field, single_channel_problem | problems/<crate> | Concrete problems, one crate each, all described in `problems.md`. |
 | benches | benches | `diol` benchmarks of operator creation (`hilbert_space`, `spin_algebra`) and the propagators (`cc_propagator`). |
 
 `coupled_chan_py/` is a Python package for analysing results (numpy/pandas/pyarrow; `cc_analysis.dataset` reads
@@ -75,7 +75,7 @@ Bottom-up; internal dependencies only (dev-deps in parentheses).
    `unit_systems`, `cc_math_utils` (tests only), `cc_dataset`, `cc_derive`.
 8. **Facade**: `coupled_chan_rs` ← `atomic_systems`, `cc_calculations`, `cc_system`, `coupled_chan`, `hilbert_space`,
    `spin_algebra`, `unit_systems`; used by the problems and crates outside the workspace.
-9. **Problems**: `diatom_in_b_field`, `molecule_shielding`, `rotor_atom_in_b_field`, `single_channel_problem` ← `coupled_chan_rs`
+9. **Problems**: `custom_problem`, `diatom_in_b_field`, `molecule_shielding`, `rotor_atom_in_b_field`, `single_channel_problem` ← `coupled_chan_rs`
    (dev: `cc_math_utils`).
 10. **Applications**: `coupled_chan_cli` ← `cc_calculations`, `hilbert_space`, the problems (optional, default features;
    dev: `cc_dataset`, `cc_math_utils`, `unit_systems`); `example_problem` ← `coupled_chan_rs`, `coupled_chan_cli` without default features.
