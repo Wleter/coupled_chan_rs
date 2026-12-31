@@ -37,13 +37,27 @@ pub struct Channels {
 }
 
 impl Channels {
+    /// Creates the layout of blocks with the partial waves `l` and the numbers of channels
+    /// `sizes`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `l` and `sizes` have different lengths.
+    pub fn new(l: Vec<u32>, sizes: Vec<usize>) -> Self {
+        assert_eq!(l.len(), sizes.len(), "every block has one l and one size");
+
+        Self { l, sizes }
+    }
+
     /// Creates the layout of the blocks of `basis`, where `l(key)` is the partial wave of the
     /// block with key `key`.
     pub fn of_basis<K>(basis: &Basis<K>, l: impl Fn(&K) -> u32) -> Self {
-        Self {
-            l: basis.blocks().iter().map(|block| l(block.key())).collect(),
-            sizes: basis.blocks().iter().map(|block| block.len()).collect(),
-        }
+        let blocks = basis.blocks();
+
+        Self::new(
+            blocks.iter().map(|block| l(block.key())).collect(),
+            blocks.iter().map(|block| block.len()).collect(),
+        )
     }
 
     /// Returns the partial wave of each block.
@@ -626,6 +640,12 @@ mod tests {
         let coupling = system.coupling();
         assert_eq!(coupling.components.len(), 1);
         assert_eq!(coupling.value(1.5), depth * flip(m).assemble(&basis));
+    }
+
+    #[test]
+    #[should_panic(expected = "every block has one l and one size")]
+    fn test_channels_lengths() {
+        Channels::new(vec![0, 2], vec![1]);
     }
 
     #[test]

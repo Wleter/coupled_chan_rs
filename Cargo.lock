@@ -670,6 +670,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "custom_problem"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cc_math_utils",
+ "coupled_chan_rs",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "data-encoding"
 version = "2.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

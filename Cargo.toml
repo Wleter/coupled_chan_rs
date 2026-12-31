@@ -3,6 +3,7 @@ members = [
     "benches",
     "example_problem",
 
+    "problems/custom_problem",
     "problems/diatom_in_b_field",
     "problems/molecule_shielding",
     "problems/rotor_atom_in_b_field",
