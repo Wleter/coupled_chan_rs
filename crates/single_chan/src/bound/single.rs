@@ -241,7 +241,7 @@ mod tests {
 
         for state in &states {
             let wave = setup.wave_function(&w(state.parameter));
-            assert_approx_eq!(wave.integral(|v| v * v), 1., 1e-14);
+            assert_approx_eq!(wave.squared_norm(), 1., 1e-14);
 
             let sign_changes = wave.values.windows(2).filter(|v| (v[0] < 0.) != (v[1] < 0.)).count();
             assert_eq!(sign_changes as u64, state.nodes);
