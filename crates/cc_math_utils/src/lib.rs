@@ -48,8 +48,8 @@ pub enum RootError {
 impl Display for RootError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            RootError::NoConvergence => writeln!(f, "Root Error: No convergence"),
-            RootError::RootOutside => writeln!(f, "Root Error: Root outside of bounds"),
+            RootError::NoConvergence => write!(f, "Root Error: No convergence"),
+            RootError::RootOutside => write!(f, "Root Error: Root outside of bounds"),
         }
     }
 }

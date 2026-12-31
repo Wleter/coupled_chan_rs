@@ -3,7 +3,9 @@
 import numpy as np
 import pandas as pd
 import pytest
+
 from units.atomic_units import INPUT_UNITS, GHz, Hartree, bohr
+from units.quantity import CODATA_2022
 
 
 @pytest.mark.parametrize("values", [np.array([[1.0, 2.0], [3.0, 4.0]]), pd.Series([1.0, 2.0])])
@@ -22,6 +24,11 @@ def test_arrays_are_converted_to_floats(values):
 )
 def test_input_units(name, in_atomic_units):
     assert 1 / INPUT_UNITS[name] == pytest.approx(in_atomic_units, rel=1e-8)
+
+
+def test_planck_constant_is_exact():
+    """`h` is exact in SI, so `hbar` must not be rounded to the digits given by CODATA."""
+    assert 2 * np.pi * CODATA_2022.reduced_planck == pytest.approx(6.626_070_15e-34, rel=1e-15, abs=0)
 
 
 def test_atomic_units():

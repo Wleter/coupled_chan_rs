@@ -3,10 +3,11 @@ from __future__ import annotations
 from abc import ABCMeta, abstractmethod
 from dataclasses import dataclass
 from fractions import Fraction
-from math import isclose
+from math import isclose, tau
 from typing import Iterable
 
 from .dimension import Dimension
+
 
 def pow_ratio(value: float, exp: Fraction) -> float:
     return value ** (exp.numerator / exp.denominator)
@@ -57,7 +58,7 @@ class FundamentalConstantsSI:
 
 CODATA_2022 = FundamentalConstantsSI(
     speed_of_light=299_792_458.0,
-    reduced_planck=1.054_571_817e-34,
+    reduced_planck=6.626_070_15e-34 / tau,
     elementary_charge=1.602_176_634e-19,
     electron_mass=9.109_383_713_9e-31,
     electric_vacuum_permittivity=8.854_187_818_8e-12,

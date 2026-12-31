@@ -1,6 +1,9 @@
 // Based on "Cold Collision Dynamics of NH Radicals" Janssen
 
-use anyhow::Result;
+use anyhow::{
+    Result,
+    ensure,
+};
 use cc_system::System;
 use coupled_chan::asymptotic::{
     AsymptoticChannels,
@@ -18,9 +21,12 @@ use coupled_chan::multi_channel::{
 };
 use coupled_chan::s_matrix::SMatrix;
 use hilbert_space::faer::diag::Diag;
+use hilbert_space::faer::linalg::matmul::matmul;
 use hilbert_space::faer::linalg::solvers::DenseSolveCore;
 use hilbert_space::faer::{
+    Accum,
     Mat,
+    Par,
     Side,
     c64,
 };
@@ -42,7 +48,6 @@ use crate::calculations::scattering::{
 use crate::{
     ModifierRecipe,
     ModifierRegistry,
-    ScatteringCalc,
     SingleCalc,
 };
 
@@ -95,13 +100,7 @@ pub fn reactive_scattering_mods<I: 'static>() -> ModifierRegistry<I, ReactiveSca
 }
 
 #[derive(Default)]
-pub struct ReactiveScatteringCalc(ScatteringCalc);
-
-impl ReactiveScatteringCalc {
-    pub fn new() -> Self {
-        Self(ScatteringCalc)
-    }
-}
+pub struct ReactiveScatteringCalc;
 
 impl<I> SingleCalc<I> for ReactiveScatteringCalc {
     type Input = ReactiveScatteringCalcInput;
@@ -127,18 +126,25 @@ fn reactive_scattering<I>(system: &mut System<I>, input: &ReactiveScatteringCalc
 
     let r_min = converter.scalar_value(&input.r_min);
     let r_max = converter.scalar_value(&input.r_max);
+    ensure!(
+        r_min < r_max,
+        "expected r_min < r_max, got {:?} and {:?}",
+        input.r_min,
+        input.r_max
+    );
 
+    let size = w_matrix.size();
     let boundary_out = Boundary {
         r_start: r_min,
         direction: Direction::Outwards,
         value: w_matrix.id().to_owned(),
-        derivative: 0. * w_matrix.id(),
+        derivative: Matrix::zeros(size, size),
     };
     let boundary_in = Boundary {
         r_start: r_max,
         direction: Direction::Inwards,
         value: w_matrix.id().to_owned(),
-        derivative: 0. * w_matrix.id(),
+        derivative: Matrix::zeros(size, size),
     };
 
     let (f_0, f_n) = regular_solutions(&input.propagator, boundary_out, r_max, &w_matrix);
@@ -149,7 +155,6 @@ fn reactive_scattering<I>(system: &mut System<I>, input: &ReactiveScatteringCalc
     let g_0 = Mat::from_fn(g_0.nrows(), g_0.ncols(), |i, j| c64::from(g_0[(i, j)]));
     let g_n = Mat::from_fn(g_n.nrows(), g_n.ncols(), |i, j| c64::from(g_n[(i, j)]));
 
-    let size = w_matrix.size();
     let asymptote = &w_matrix.asymptote();
     let channels = AsymptoticChannels::new(asymptote);
 
@@ -213,9 +218,6 @@ fn reactive_scattering<I>(system: &mut System<I>, input: &ReactiveScatteringCalc
             outflux_0[i] = c64::from(1. / momentum.sqrt());
             outflux_deriv_0[i] = -c64::i() * momentum.sqrt();
         } else {
-            // outflux_0[i] = c64::from(momentum * r_min);
-            // outflux_deriv_0[i] = c64::from(momentum * r_min) * momentum;
-
             outflux_0[i] = c64::from(1.);
             outflux_deriv_0[i] = c64::from(momentum);
         }
@@ -333,19 +335,22 @@ fn regular_solutions(
 /// solution f for which f'(r_start) = 0, f'(r_end) = 1
 pub struct RegularSolutionInit {
     pub f_start: Matrix,
+    buffer: Matrix,
 }
 
 impl RegularSolutionInit {
     pub fn new(size: usize) -> Self {
         Self {
             f_start: Matrix::identity(size, size),
+            buffer: Matrix::zeros(size, size),
         }
     }
 }
 
 impl ConnectionWatcher<Matrix> for RegularSolutionInit {
     fn connection_at(&mut self, _r: f64, connection: &Matrix) {
-        self.f_start = &self.f_start * connection
+        matmul(&mut self.buffer, Accum::Replace, &self.f_start, connection, 1.0, Par::Seq);
+        std::mem::swap(&mut self.f_start, &mut self.buffer);
     }
 }
 
@@ -380,7 +385,7 @@ mod tests {
     fn calculate(params: Params, entrance: usize) -> ScatteringData {
         let mut system = toy(params, Default::default()).system;
 
-        single(ReactiveScatteringCalc::new().calculate(&mut system, &mut input(entrance))).unwrap()
+        single(ReactiveScatteringCalc.calculate(&mut system, &mut input(entrance))).unwrap()
     }
 
     /// Free waves absorbed at `r_min`, where the wave of a channel with `W(r_min) = k_0²` goes over
@@ -449,7 +454,7 @@ mod tests {
             ..input(0)
         };
 
-        single(ReactiveScatteringCalc::new().calculate(&mut system, &mut input))
+        single(ReactiveScatteringCalc.calculate(&mut system, &mut input))
             .unwrap()
             .s_matrix
     }
@@ -542,7 +547,7 @@ mod tests {
         let mut system = toy(params, Default::default()).system;
         let mut calculate = |entrance| {
             let mut input = ReactiveScatteringCalcInput { entrance, ..input(0) };
-            single(ReactiveScatteringCalc::new().calculate(&mut system, &mut input))
+            single(ReactiveScatteringCalc.calculate(&mut system, &mut input))
         };
 
         let name = serde_json::from_value(json!({ "type": "labels", "l": 0, "k": 0.5, "s": 0 })).unwrap();
@@ -552,6 +557,18 @@ mod tests {
         assert_eq!(named.names().unwrap().exchange_factor(1), 1);
 
         assert!(calculate(6.into()).is_err());
+    }
+
+    #[test]
+    fn test_r_min_above_r_max() {
+        let mut system = toy(Params::default(), Default::default()).system;
+        let mut input = ReactiveScatteringCalcInput {
+            r_min: input(0).r_max,
+            ..input(0)
+        };
+
+        let error = single(ReactiveScatteringCalc.calculate(&mut system, &mut input)).unwrap_err();
+        assert!(error.to_string().contains("expected r_min < r_max"), "{error}");
     }
 
     /// Channels of equal energies cannot be the entrance if they are named by their energies, but
@@ -567,7 +584,7 @@ mod tests {
             };
             let mut system = toy(params, Default::default()).system;
 
-            single(ReactiveScatteringCalc::new().calculate(&mut system, &mut input(1)))
+            single(ReactiveScatteringCalc.calculate(&mut system, &mut input(1)))
         };
 
         assert_eq!(

@@ -144,15 +144,13 @@ pub struct MorseLongRange {
     /// distances
     pub tail: Vec<C_N>,
 
-    /// power `p` in `y(r)`, and in the approach of `β(r)` to its limit at large distances; has to
-    /// be given
-    pub p: Option<i32>,
-    /// power `q` of the variable `(r^q - r_ref^q) / (r^q + r_ref^q)` of the polynomial `betas`; has
-    /// to be given
-    pub q: Option<i32>,
+    /// power `p` in `y(r)`, and in the approach of `β(r)` to its limit at large distances
+    pub p: i32,
+    /// power `q` of the variable `(r^q - r_ref^q) / (r^q + r_ref^q)` of the polynomial `betas`
+    pub q: i32,
 
-    /// reference distance of `β(r)`, where it equals the first of `betas`; has to be given
-    pub r_ref: Option<Scalar<Length>>,
+    /// reference distance of `β(r)`, where it equals the first of `betas`
+    pub r_ref: Scalar<Length>,
     /// range parameter of the damping of the tail, no damping if absent
     pub rho: Option<Scalar<Inv<Length>>>,
     /// coefficients of the polynomial in `β(r)`, from the constant one
@@ -167,9 +165,9 @@ impl MorseLongRange {
             d0: converter.scalar_value(&self.d0),
             r_e: converter.scalar_value(&self.r_e),
             tail: self.tail.iter().map(|x| x.interaction()).collect(),
-            p: self.p,
-            q: self.q,
-            r_ref: self.r_ref.as_ref().map(|r_ref| converter.scalar_value(r_ref)),
+            p: Some(self.p),
+            q: Some(self.q),
+            r_ref: Some(converter.scalar_value(&self.r_ref)),
             rho: self.rho.as_ref().map(|rho| converter.scalar_value(rho)),
             betas: self.betas.clone(),
         }
@@ -234,7 +232,7 @@ pub enum SwitchingRegion {
 pub enum Interactions {
     /// no interaction
     Null,
-    /// Lennard-Jones potential
+    /// Lenard-Jones potential
     LenardJones(LenardJones),
     /// sum of power laws, sum of exponentials, or the product of both
     Analytic(Analytic),
@@ -267,7 +265,7 @@ impl Interactions {
     pub fn interactions(&self) -> DynInteraction {
         match self {
             Interactions::Null => DynInteraction::new(NullInteraction),
-            Interactions::LenardJones(lennard_jones) => DynInteraction::new(lennard_jones.interaction()),
+            Interactions::LenardJones(lenard_jones) => DynInteraction::new(lenard_jones.interaction()),
             Interactions::Analytic(analytic) => DynInteraction::new(analytic.interaction()),
             Interactions::MorseLongRange(morse_long_range) => DynInteraction::new(morse_long_range.interaction()),
             Interactions::Spline(spline) => DynInteraction::new(spline.interaction()),
@@ -299,16 +297,16 @@ impl Interactions {
     pub fn scaled_interactions(&self, scaling: PecScaling) -> DynInteraction {
         match self {
             Interactions::Null => DynInteraction::new(NullInteraction),
-            Interactions::LenardJones(lennard_jones) => {
-                let mut lennard_jones = lennard_jones.clone();
-                lennard_jones.d_e.scale(scaling.short_range.0 * scaling.full.0);
+            Interactions::LenardJones(lenard_jones) => {
+                let mut lenard_jones = lenard_jones.clone();
+                lenard_jones.d_e.scale(scaling.short_range.0 * scaling.full.0);
                 // make C6 = 2.0 * d_e * r_e^6 independent of short_range
                 // and scaling linearly with long_range or full scaling
-                lennard_jones
+                lenard_jones
                     .r_e
                     .scale((scaling.long_range.0 / scaling.short_range.0).powf(1. / 6.));
 
-                DynInteraction::new(lennard_jones.interaction())
+                DynInteraction::new(lenard_jones.interaction())
             }
             Interactions::MorseLongRange(morse_long_range) => {
                 let mut mlr = morse_long_range.clone();
@@ -369,12 +367,12 @@ impl Interactions {
             }
             Interactions::Spline(spline) => {
                 assert_eq!(
-                    scaling.long_range,
+                    scaling.short_range,
                     ScalingValue::one(),
                     "Spline interpolated interaction does not support short range scaling"
                 );
                 assert_eq!(
-                    scaling.short_range,
+                    scaling.long_range,
                     ScalingValue::one(),
                     "Spline interpolated interaction does not support long range scaling"
                 );

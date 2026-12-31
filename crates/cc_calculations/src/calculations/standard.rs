@@ -69,7 +69,7 @@ pub fn standard_calculations<P: Problem>() -> Calculations<P> {
         (
             "reactive scattering scan".into(),
             Box::new(DependenceCalc::new(
-                ReactiveScatteringCalc::new(),
+                ReactiveScatteringCalc,
                 P::basis_mods().extend(P::params_mods()).extend(reactive_scattering_mods()),
             )) as _,
         ),

@@ -43,6 +43,11 @@ impl<E> MatrixCreation<E> for Mat<E> {
 }
 
 pub fn diagonalize(mat: MatRef<f64>) -> (Vec<f64>, Mat<f64>) {
+    // `self_adjoint_eigen` panics on an empty matrix
+    if mat.nrows() == 0 {
+        return (Vec::new(), Mat::zeros(0, 0));
+    }
+
     let eigen = mat
         .self_adjoint_eigen(faer::Side::Upper)
         .unwrap_or_else(|e| panic!("symmetric eigendecomposition failed with error {e:?} for matrix {mat:?}"));
@@ -445,5 +450,13 @@ mod tests {
         let (values, vectors) = diagonalize(mat.as_ref());
         assert_approx_eq!(iter => values, sorted, 1e-13);
         assert_approx_eq!(mat => vectors.transpose() * &mat * &vectors, expected_diag, 1e-13);
+    }
+
+    #[test]
+    fn test_diagonalize_empty() {
+        let (values, vectors) = diagonalize(Mat::zeros(0, 0).as_ref());
+
+        assert!(values.is_empty());
+        assert_eq!((vectors.nrows(), vectors.ncols()), (0, 0));
     }
 }
