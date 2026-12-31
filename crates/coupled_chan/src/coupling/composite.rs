@@ -7,8 +7,9 @@ impl<P: RCoupling> RCoupling for Composite<P> {
     fn value_inplace(&self, r: f64, channels: &mut Matrix) {
         let mut couplings = self.components.iter();
 
-        if let Some(c) = couplings.next() {
-            c.value_inplace(r, channels);
+        match couplings.next() {
+            Some(c) => c.value_inplace(r, channels),
+            None => channels.fill(0.0),
         }
 
         for c in couplings {

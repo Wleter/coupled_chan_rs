@@ -417,18 +417,22 @@ pub struct CollisionWMatrix<P: RCoupling> {
 }
 
 impl<P: RCoupling> CollisionWMatrix<P> {
+    /// Creates the matrix `W(r)` of the channels of `asymptote` coupled by `coupling`.
+    ///
+    /// A coupling of size 0, such as a [`Composite`](composite::Composite) without components, means
+    /// that there is no coupling.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the size of the coupling is neither 0 nor the number of channels of `asymptote`.
     pub fn new(coupling: P, asymptote: Asymptote) -> Self {
-        // coupling with 0 size means there is no coupling
+        let size = asymptote.asymptote_channels.nrows();
         if coupling.size() != 0 {
-            assert_eq!(
-                coupling.size(),
-                asymptote.asymptote_channels.nrows(),
-                "mismatched sizes between coupling and asymptote"
-            );
+            assert_eq!(coupling.size(), size, "mismatched sizes between coupling and asymptote");
         }
 
         Self {
-            id: Matrix::identity(coupling.size(), coupling.size()),
+            id: Matrix::identity(size, size),
             coupling,
             asymptote,
         }
@@ -454,6 +458,40 @@ impl<V: RCoupling> WMatrix<f64> for CollisionWMatrix<V> {
     }
 
     fn size(&self) -> usize {
-        self.coupling.size()
+        self.id.nrows()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use single_chan::interaction::Composite;
+
+    use super::*;
+
+    fn asymptote() -> Asymptote {
+        let levels = Levels {
+            l: vec![0, 2],
+            asymptote: vec![1.0, 3.0],
+        };
+
+        Asymptote::new_diagonal(levels, CollisionParams::new(5.0, 0.5, 0))
+    }
+
+    /// Without a coupling `W` has the energies and the centrifugal terms of all channels, whatever
+    /// the matrix held before.
+    ///
+    /// Regression: `W` had the size 0 of the empty coupling, which did not reset the matrix either.
+    #[test]
+    fn test_w_matrix_empty_coupling() {
+        let coupling: Composite<DynRCoupling> = Composite::new(vec![]);
+        let w_matrix = CollisionWMatrix::new(coupling, asymptote());
+        assert_eq!(w_matrix.size(), 2);
+        assert_eq!(*w_matrix.id(), Matrix::identity(2, 2));
+
+        let mut w = Matrix::full(2, 2, 7.0);
+        w_matrix.value_inplace(2.0, &mut w);
+        // 2 m (E - threshold) - l (l + 1) / r²  with E = 1.5
+        let expected = [[5.0, 0.0], [0.0, -15.0 - 1.5]];
+        assert_eq!(w, Matrix::from_fn(2, 2, |i, j| expected[i][j]));
     }
 }
