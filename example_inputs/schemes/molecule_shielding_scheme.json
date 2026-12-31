@@ -690,9 +690,9 @@
         { "const": "null", "description": "no interaction", "type": "string" },
         {
           "additionalProperties": false,
-          "description": "Lenard-Jones potential",
-          "properties": { "lenard_jones": { "$ref": "#/$defs/LenardJones" } },
-          "required": ["lenard_jones"],
+          "description": "Lennard-Jones potential",
+          "properties": { "lennard_jones": { "$ref": "#/$defs/LennardJones" } },
+          "required": ["lennard_jones"],
           "type": "object"
         },
         {
@@ -754,9 +754,9 @@
         }
       ]
     },
-    "LenardJones": {
+    "LennardJones": {
       "additionalProperties": false,
-      "description": "Lenard-Jones interaction V(r) = d_e ((r_e/r)^12 - 2 (r_e/r)^6)",
+      "description": "Lennard-Jones interaction V(r) = d_e ((r_e/r)^12 - 2 (r_e/r)^6)",
       "properties": {
         "d_e": { "$ref": "#/$defs/Scalar%3CEnergy%3E", "description": "well depth value" },
         "r_e": { "$ref": "#/$defs/Scalar%3CLength%3E", "description": "well equilibrium position" }

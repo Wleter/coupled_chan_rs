@@ -323,8 +323,8 @@ mod tests {
         });
         let surface = json!({
             "legendre_components": {
-                "0": { "lenard_jones": { "d_e": [100.0, "cm_inv"], "r_e": [7.0, "bohr"] } },
-                "2": { "lenard_jones": { "d_e": [10.0, "cm_inv"], "r_e": [7.0, "bohr"] } }
+                "0": { "lennard_jones": { "d_e": [100.0, "cm_inv"], "r_e": [7.0, "bohr"] } },
+                "2": { "lennard_jones": { "d_e": [10.0, "cm_inv"], "r_e": [7.0, "bohr"] } }
             }
         });
         let params = json!({

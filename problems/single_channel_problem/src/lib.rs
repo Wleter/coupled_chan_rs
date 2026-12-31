@@ -167,7 +167,7 @@ mod tests {
         let basis = json!({ "l": 2 });
         let params = json!({
             "mass": [10.0, "u"],
-            "pec": { "lenard_jones": { "d_e": [100.0, "cm_inv"], "r_e": [7.0, "bohr"] } },
+            "pec": { "lennard_jones": { "d_e": [100.0, "cm_inv"], "r_e": [7.0, "bohr"] } },
             "pec_scaling": { "full": 0.5 }
         });
 

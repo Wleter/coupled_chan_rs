@@ -498,7 +498,7 @@ mod tests {
 
     #[test]
     fn test_long_range() {
-        let tail = json!({ "lenard_jones": { "d_e": [100.0, "cm_inv"], "r_e": [7.0, "bohr"] } });
+        let tail = json!({ "lennard_jones": { "d_e": [100.0, "cm_inv"], "r_e": [7.0, "bohr"] } });
         let (basis, params) = inputs(Some(tail));
         let mut system = MoleculeShieldingProblem::system(basis, params);
 

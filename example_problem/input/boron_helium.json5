@@ -12,6 +12,6 @@
     a_so: [10, "cm_inv"],
     g_l: [1, "mu_bohr"],
     g_s: [2.00231930436092, "mu_bohr"],
-    potential: { lenard_jones: { d_e: [10, "cm_inv"], r_e: [7, "bohr"] } },
+    potential: { lennard_jones: { d_e: [10, "cm_inv"], r_e: [7, "bohr"] } },
   },
 }

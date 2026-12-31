@@ -73,7 +73,7 @@ fn levels(test: &str, names: [&str; 2], a_hifi: [f64; 2], grid: Option<Value>) -
     }
 
     let atom = |name| json!({ "name": name, "s": 0.5, "i": 1.0 });
-    let lenard_jones = |d_e, r_e| json!({ "lenard_jones": { "d_e": [d_e, "cm_inv"], "r_e": [r_e, "bohr"] } });
+    let lennard_jones = |d_e, r_e| json!({ "lennard_jones": { "d_e": [d_e, "cm_inv"], "r_e": [r_e, "bohr"] } });
     let result = ScannedAtomsProblem.run(ProblemInput {
         problem_name: ScannedAtomsProblem::NAME.into(),
         basis_recipe: json!({
@@ -87,7 +87,7 @@ fn levels(test: &str, names: [&str; 2], a_hifi: [f64; 2], grid: Option<Value>) -
             "atom_a": { "a_hifi": [a_hifi[0], "GHz"] },
             "atom_b": { "a_hifi": [a_hifi[1], "GHz"] },
             "red_mass": [10.0, "u"],
-            "pecs": { "singlet": lenard_jones(100.0, 7.0), "triplet": lenard_jones(20.0, 8.5) },
+            "pecs": { "singlet": lennard_jones(100.0, 7.0), "triplet": lennard_jones(20.0, 8.5) },
         }),
         calculation: "levels scan".into(),
         calculation_parameters: json!({ "save_filepath": dir, "grid": grid, "parallelism": "seq" }),

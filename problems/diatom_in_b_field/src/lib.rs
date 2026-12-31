@@ -315,8 +315,8 @@ mod tests {
             "atom_b": { "a_hifi": [1.0, "GHz"] },
             "red_mass": [10.0, "u"],
             "pecs": {
-                "singlet": { "lenard_jones": { "d_e": [100.0, "cm_inv"], "r_e": [7.0, "bohr"] } },
-                "triplet": { "lenard_jones": { "d_e": [20.0, "cm_inv"], "r_e": [8.5, "bohr"] } }
+                "singlet": { "lennard_jones": { "d_e": [100.0, "cm_inv"], "r_e": [7.0, "bohr"] } },
+                "triplet": { "lennard_jones": { "d_e": [20.0, "cm_inv"], "r_e": [8.5, "bohr"] } }
             }
         });
 

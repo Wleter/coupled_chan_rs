@@ -261,7 +261,7 @@ mod tests {
             "interactions": [
                 {
                     "name": "singlet",
-                    "potential": { "lenard_jones": { "d_e": [100.0, "cm_inv"], "r_e": [7.0, "bohr"] } },
+                    "potential": { "lennard_jones": { "d_e": [100.0, "cm_inv"], "r_e": [7.0, "bohr"] } },
                     "blocks": [
                         { "l": [0, 0], "matrix": [[1.0, 0.3], [0.3, 0.5]] },
                         { "l": [0, 2], "matrix": [[0.1], [0.2]] }
@@ -269,7 +269,7 @@ mod tests {
                 },
                 {
                     "name": "triplet",
-                    "potential": { "lenard_jones": { "d_e": [10.0, "cm_inv"], "r_e": [9.0, "bohr"] } },
+                    "potential": { "lennard_jones": { "d_e": [10.0, "cm_inv"], "r_e": [9.0, "bohr"] } },
                     "blocks": [{ "l": [2, 2], "matrix": { "diagonal": [0.7] } }]
                 }
             ],
