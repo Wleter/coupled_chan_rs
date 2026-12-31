@@ -107,6 +107,29 @@ def sum_over(rates: pd.DataFrame, names: str | list[str]) -> pd.DataFrame:
     Raises `ValueError` if the entrance channels of the added rows have different states or
     thresholds: the input `entrance` as an index can be a different state at each projection.
     """
+    others, points = _points_over(rates, names)
+
+    rows = []
+    for positions, complete in points:
+        point = rates.iloc[positions]
+        sums = point[_SUMMED].sum(skipna=False)
+        if not complete:
+            sums[:] = np.nan
+        states = point["entrance_state"].dropna()
+        entrance = {"entrance_state": states.iloc[0] if len(states) else None}
+        entrance |= {x: point[x].max() for x in _ENTRANCE_ENERGIES}  # skips failed rows
+        rows.append({x: point[x].iloc[0] for x in others} | entrance | sums.to_dict())
+
+    return pd.DataFrame(rows, columns=others + _ENTRANCE + _SUMMED)
+
+
+def _points_over(rates: pd.DataFrame, names: str | list[str]) -> tuple[list[str], list[tuple[list[int], bool]]]:
+    """Returns the parameters of `rates` other than `names`, and for each point of them the positions of
+    its rows and whether they have results for all combinations of `names`, with a warning if not.
+
+    Raises `ValueError` if one of `names` is not a parameter or the rows of a point have different
+    entrance states.
+    """
     names = [names] if isinstance(names, str) else names
     parameters = [x for x in rates.columns if x not in _ENTRANCE + _SUMMED]
     if unknown := [x for x in names if x not in parameters]:
@@ -114,29 +137,20 @@ def sum_over(rates: pd.DataFrame, names: str | list[str]) -> pd.DataFrame:
     others = [x for x in parameters if x not in names]
 
     terms = len(set(_keys(rates, names)))
-    points: dict[tuple[int, ...], list[int]] = {}
+    positions: dict[tuple[int, ...], list[int]] = {}
     for i, key in enumerate(_keys(rates, others)):
-        points.setdefault(key, []).append(i)
+        positions.setdefault(key, []).append(i)
 
-    rows = []
-    incomplete = 0
-    for _, positions in sorted(points.items()):
-        point = rates.iloc[positions]
+    points = []
+    for _, rows in sorted(positions.items()):
+        point = rates.iloc[rows]
         _check_entrance(point, others)
+        points.append((rows, len(point) >= terms and bool(point[_SUMMED].notna().all(axis=None))))
 
-        sums = point[_SUMMED].sum(skipna=False)
-        if len(point) < terms or sums.isna().any():
-            incomplete += 1
-            sums[:] = np.nan
-        states = point["entrance_state"].dropna()
-        entrance = {"entrance_state": states.iloc[0] if len(states) else None}
-        entrance |= {x: point[x].max() for x in _ENTRANCE_ENERGIES}  # skips failed rows
-        rows.append({x: point[x].iloc[0] for x in others} | entrance | sums.to_dict())
-
-    if incomplete:
+    if incomplete := sum(not complete for _, complete in points):
         warnings.warn(f"{incomplete} points do not have results for all {terms} values of {names}, their sums are NaN")
 
-    return pd.DataFrame(rows, columns=others + _ENTRANCE + _SUMMED)
+    return others, points
 
 
 def _check_entrance(point: pd.DataFrame, others: list[str]) -> None:

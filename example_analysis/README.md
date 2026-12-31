@@ -48,6 +48,15 @@ with the problems `custom single l` (`scattering`, `partial_waves`) and `custom`
         cargo run --release -p coupled_chan_cli -- problem -i example_inputs/custom/$name.json5
     done
 
+The S matrices of `partial_waves` give differential cross sections, for each energy and scattering angle summed over `l`:
+
+    import numpy as np
+    from cc_analysis.dataset import read
+    from cc_analysis.differential import differential_cross_sections
+
+    data = read("outputs/custom/partial_waves").data
+    differential_cross_sections(data, np.linspace(0, np.pi, 181), "l")
+
 ## Running the analysis
 
 Open the script as a notebook, in VS Code or in Jupyter with jupytext, with this directory as the working directory. To
