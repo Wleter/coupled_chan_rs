@@ -1,7 +1,7 @@
 # RM-6: named channels with fixed phases, differential cross sections
 
 Status: RM-6 done on branch `experimental` for `diatom in B field` and `molecule shielding`. Left as separate ideas:
-rotor + atom (RM-10) and differential cross sections (RM-11), at the end of this file.
+rotor + atom (RM-10) and differential cross sections (RM-11, done), at the end of this file.
 
 ## Goal
 
@@ -166,7 +166,16 @@ Findings from a trial of (a), reverted:
 - Not decided: name of the projection without nuclear spins (tried: `m_j` with `s` only, `m_n` without spins).
 - Cost per field: 13 ms for CaF with `n_max = 10`, 0.4 s for `n_max = 20`.
 
-## Differential cross sections (RM-11, idea)
+## Differential cross sections (RM-11, done)
 
-In `cc_analysis`, from the amplitudes of channels with `l`, `m_l` and fixed phases. Files without names have to be rejected (CC-5), and those with `signs_given` false (`SMatrix.signs_given`; `None` in older files).
-Test: the integral over the angles gives `σ`.
+`cc_analysis.differential.differential_cross_sections(data, theta, names, g, incident)`: a table with a row per point and angle.
+
+- `f = 2π/ik Σ i^(l-l') Y_l'm'(r) (S-1)_l'm',lm Y*_lm(k)`, `dσ = g Σ |f|²`, over the full sphere, so that the integral is `σ` of
+  `cross_sections`, for identical particles too.
+- Averaged over initial directions by default, exact quadrature; `incident` fixes the angle to the quantization axis.
+- `names`: parameters that divide the partial waves (`l`, total projection), added coherently. Missing terms are NaN with a warning, but
+  an `l` that no point has is not noticed.
+- Channels with `degeneracy = 2l + 1` need no `m_l` (isotropic). Otherwise `m_l` is required, so `N, M_N` (CC-5, RM-10) is rejected, as
+  are files without names or with `signs_given` not true.
+- The sign of `i^(l-l')` for odd `l - l'` cancels in `|f|²` for a real potential in the Born approximation, so the Born test
+  has an imaginary odd term. Keep it: without it a wrong sign is not noticed.
