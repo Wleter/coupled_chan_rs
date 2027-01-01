@@ -1,0 +1,14 @@
+// The dipole-dipole interaction, which does not depend on the field.
+{
+  $schema: "../schemes/microwave_shielding_scheme.json",
+  defaults: ["RbCs_no_spins.json5", "terms.json5"],
+  parameters: {
+    microwaves: {
+      sigma_plus: { rabi_frequency: [1, "MHz"], detuning: [0, "MHz"] }
+    }
+  },
+  calculation_parameters: {
+    distance: [1000, "bohr"],
+    save_filepath: "./example_analysis/outputs/rbcs_2/terms_dipole_dipole",
+  }
+}

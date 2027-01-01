@@ -1,0 +1,13 @@
+// Part shared by the inputs of the Hamiltonian terms, from which the adiabats at a fixed orientation of the molecules
+// are calculated. All projections, as the dipole-dipole interaction at a fixed orientation does not conserve it; the
+// matrix elements between l = 0 and l = 2 determine its dependence on the orientation.
+{
+  $schema: "../schemes/microwave_shielding_scheme.json",
+  calculation: "hamiltonian terms",
+  basis_recipe: {
+    l: {
+      l_max_projections: 2
+    },
+    projection: null
+  }
+}

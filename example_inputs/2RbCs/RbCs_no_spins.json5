@@ -1,0 +1,28 @@
+// Two RbCs molecules without static fields and spins, in the states of the total projection 0 with partial waves
+// l = 0, 2, 4, 6. The microwave field is given in the inputs of the calculations.
+//
+// Rabi frequencies are Ω = μ F / √3, twice the Ω of the papers of Karman and Hutson.
+{
+  $schema: "../schemes/microwave_shielding_scheme.json",
+  problem_name: "microwave shielding",
+  basis_recipe: {
+    name: "^87Rb^133Cs",
+    s: 0,
+    i_a: 0,
+    i_b: 0,
+
+    n_max: 1,
+    photons_max: 2,
+
+    l: {
+      l_max_projections: 6
+    },
+    l_parity: "even",
+    projection: 0
+  },
+  parameters: {
+    dipole: [1.225, "D"],
+    rot_const: [490.17, "MHz"],
+    red_mass: [109.907316, "u"]
+  }
+}

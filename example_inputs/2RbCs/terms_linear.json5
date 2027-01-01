@@ -1,0 +1,13 @@
+// Terms of separated molecules in the linear field π.
+{
+  $schema: "../schemes/microwave_shielding_scheme.json",
+  defaults: ["RbCs_no_spins.json5", "terms.json5"],
+  parameters: {
+    microwaves: {
+      pi: { rabi_frequency: [1, "MHz"], detuning: [0, "MHz"] }
+    }
+  },
+  calculation_parameters: {
+    save_filepath: "./example_analysis/outputs/rbcs_2/terms_linear",
+  }
+}

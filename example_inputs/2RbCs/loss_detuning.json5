@@ -1,0 +1,31 @@
+// Loss over the Rabi frequency and the detuning of the field σ+. Below 2B = 980 MHz the detuning does not change the
+// index of the entrance channel.
+{
+  $schema: "../schemes/microwave_shielding_scheme.json",
+  defaults: ["RbCs_no_spins.json5", "propagation.json5"],
+  parameters: {
+    microwaves: {
+      sigma_plus: { rabi_frequency: [40, "MHz"], detuning: [1, "MHz"] }
+    }
+  },
+  calculation_parameters: {
+    grid: {
+      type: "cartesian",
+      components: [
+        {
+          type: "log",
+          start: { detuning: { field: "sigma_plus", value: [0.1, "MHz"] } },
+          end: { detuning: { field: "sigma_plus", value: [500, "MHz"] } },
+          n: 23
+        },
+        {
+          type: "log",
+          start: { rabi_frequency: { field: "sigma_plus", value: [0.02, "MHz"] } },
+          end: { rabi_frequency: { field: "sigma_plus", value: [200, "MHz"] } },
+          n: 25
+        }
+      ]
+    },
+    save_filepath: "./example_analysis/outputs/rbcs_2/loss_detuning",
+  }
+}
