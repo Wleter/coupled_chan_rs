@@ -41,7 +41,9 @@ behind the feature with the name of its crate.
   (`radial_family` over the `(S, λ)` list node, λ ascending) and
   optional `spin_rot_coupling`.
 
-### `problems/molecule_shielding` — `"molecule shielding"`
+### `problems/molecule_shielding`, `src/static.rs` — `"molecule shielding"`
+- `src/lib.rs`: modules `r#static` (`static` is a keyword; its items are re-exported at the root) and `microwave`, and the private functions shared by both:
+  `monomer_hamiltonian`, `pair_terms(builder, pair, …)` (`rotor_energy`, `stark`, `dipole_dipole`), `long_range_term`.
 - Two identical spin-free polar molecules in a static electric field (Mukherjee et al.,
   PRR 5, 033097 (2023)). `MoleculeShieldingBasis` (one `rotor: RotorRecipe` for both, `#[serde(flatten)]`: its fields at the top level of the basis, `n_max` of the
   dressing, `n_tilde_max_p: Option<u32>` (absent: all `ñ ≤ n_max`), `n_tilde_max_q: Option<u32>` (Van Vleck `Q`, absent: no term), `l: OrbitalRecipe`, flattened `StateSelection`);
@@ -57,7 +59,18 @@ behind the feature with the name of its crate.
   (identity masking), and `van_vleck` (curve `μ⁴/r⁶`) if `ñ_max_q` is given.
 - `van_vleck` uses `van_vleck_in_eigenbases` with sums of dressed monomer energies (no dense `H_Q`); zero
   for empty `Q`, panics on P–Q degeneracy (e.g. zero field with `ñ_max_p ≥ 2`).
-- Private helpers: `monomer_hamiltonian`, `symmetrised_basis`, `larger_n_tilde`, `pair_energies`.
+- Private helpers: `symmetrised_basis`, `larger_n_tilde`, `pair_energies`.
+
+### `problems/molecule_shielding`, `src/microwave.rs` — `"microwave shielding"` (RM-18)
+- The same molecules in microwave fields near `n = 0 → 1`, optionally in a static field. `MicrowaveShieldingBasis` (as above with `n_tilde_max`, and `photons_max`,
+  `photon_exchange`), `MicrowaveShieldingParams` (as above and `microwaves: BTreeMap<FieldPolarization, Microwave { rabi_frequency, detuning, ellipticity }>`).
+- `projection` is `ℳ`, with the photons; `projection_parity: Parity` (default all) for elliptical fields. Channels have no names (the photons are shared by the pair): entrance by index.
+- Private `DressedPair { pair, fields, photons_max }` — structure: `RotorRotor`, then a photon factor for each field; `allows_photons`, `photon_projection`.
+- Asymptotic terms `photons_{pol}` (factor: transition in the static field + detuning) and `microwave_{pol}` (factor `Ω`), in a list node, as the number of
+  fields depends on the input; their matrices are in a node that depends on the ellipticities, not on `Ω` and the detuning.
+- Modifiers: basis `l`, `n_max`, `photons_max`, `photon_exchange`; params and search `electric_field`, `red_mass`; params and levels also `rabi_frequency`,
+  `detuning`, `ellipticity` (`FieldChange { field, value }`, column `detuning[sigma_plus]`; panics for a missing field).
+- `validate` — `n_max ≥ 1`, at least one field, no equal frequencies, ellipticity only of circular fields, up to 45° and without a fixed `projection`.
 
 ### `problems/custom_problem` — `"custom"`, `"custom single l"` (RM-15)
 - System given by its matrices: `CustomBasis { blocks: [ChannelBlock { l, size }] }`, `CustomParams { red_mass, factors, hamiltonian, interactions, scalings }`.

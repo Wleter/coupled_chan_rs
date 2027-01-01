@@ -2,7 +2,7 @@
 
 Goal: collisions of two identical polar molecules dressed by one or more microwave fields of different polarisations and frequencies,
 blue-detuned from `n = 0 → 1` (σ+ and π together remove the long-range well), optionally also in a static field along `z`.
-Status: subtask 1 done; details marked (?) are proposals the author has not confirmed.
+Status: subtasks 1 and 2 done; details marked (?) are proposals the author has not confirmed.
 
 Papers: Karman, Hutson, PRL 121, 163401 (2018), arXiv:1806.03608 (method); arXiv:1908.01759 (elliptical polarisation);
 Dutta, Mukherjee, Hutson, arXiv:2501.03170 (`Ω` convention, basis sizes, scaling). Karman et al., PRX Quantum 6, 020358 (2025), arXiv:2501.08095 (double shielding, σ+ and π). Read as arXiv HTML (the last one in part); rates are only in their figures.
@@ -77,20 +77,23 @@ Papers: `n_max = 1`, `l_max = 6` for 1% (2018), `l_max = 12` (2025); `n_max = 2`
 
     problem_name: "microwave shielding",
     basis_recipe: { name: "^23Na^133Cs", s: 0, i_a: 0, i_b: 0, n_max: 1,
-                    polarizations: ["sigma_plus", "pi"], photons_max: 2, photon_exchange: 2,
+                    photons_max: 2, photon_exchange: 2,
                     l: { l_max_projections: 6 }, l_parity: "even", projection: 0 },
     parameters: { rot_const: [1.74, "GHz"], dipole: [4.6, "D"], red_mass: [77.9, "u"],
                   microwaves: { sigma_plus: { rabi_frequency: [10, "MHz"], detuning: [6, "MHz"] },
                                 pi: { rabi_frequency: [10, "MHz"], detuning: [10, "MHz"] } },
                   electric_field: [0, "kV/cm"], long_range: ... }
 
-- An elliptical field has an angle `ξ` (`ellipticity`, default 0), which can be scanned; `validate` rejects a fixed `ℳ` with `ξ ≠ 0`.
-- Each polarisation at most once; `validate` checks that `microwaves` has exactly the `polarizations` and that no two frequencies are equal.
+- An elliptical field has an angle `ξ` in degrees (`ellipticity`, default 0, up to ±45), which can be scanned; it needs `projection_parity: "even"` in place of
+  `projection` (`validate`).
+- `microwaves` is a map by polarisation, so each occurs at most once; the photon factors follow from its keys. `validate` rejects no field, `n_max = 0`
+  and equal frequencies: equal detunings, unless a static field splits the transitions of σ and π.
 - `n_tilde_max` (default `n_max`) truncates the static dressing. `rabi_frequency` and `detuning` are `Scalar<Energy>` meaning `h · value`,
   as `rot_const`.
-- Scans: `l`, `n_max`, `photons_max`, `photon_exchange`; `electric_field`, `red_mass`, and `rabi_frequency` and `detuning` of a field given by its
-  polarisation (as `factor` of `custom`), these four also in bound-state searches;
-  levels: all of them except `red_mass`.
+- Bound states are not a goal of this problem (author); the calculations are kept as they cost nothing.
+- Scans: `l`, `n_max`, `photons_max`, `photon_exchange`, `electric_field`, `red_mass`, and the three parameters of a field given by its polarisation. Levels: all
+  parameters except `red_mass`. Bound-state searches: `electric_field` and `red_mass` only, as the detuning and ellipticity could make the input invalid
+  there, and the phase integrals are not expected to be monotonic in `Ω`.
 - Terms: asymptotic `rotor_energy`, `stark`, for every field `photons_{pol}` (factor `ω_i`) and `microwave_{pol}` (factor `Ω_i`; `√3/2` is in the operator); radial `dipole_dipole`, `long_range`.
 - Loss: the existing `reactive scattering scan`. Flux absorbed at `r_min` is short-range loss, `S` to other channels microwave-induced loss.
 
@@ -130,8 +133,13 @@ NaCs, `Ω_σ = Ω_π = 10`, `Δ_π = 10 MHz`, `n_max = 1`:
 
 1. `atomic_systems::microwave`: `MicrowaveField` (photon factor; `photons()`, `coupling(rotation, polarization)` of one molecule), `Polarization` (any real
    combination of σ−, π, σ+) — done.
-2. Problem `"microwave shielding"` with one or more fields, σ± also elliptical, feature, schema; selection of even or odd `ℳ`. Tests: numbers of the prototype for one and two fields, `Ω = 0` against
-   `"molecule shielding"` for every `N`, checks of `validate`, index of the entrance over a scan — open.
+2. Problem `"microwave shielding"`, `molecule_shielding::microwave`:
+   a. input, `validate`, `build` for circular and π fields; tests against the prototype, `"molecule shielding"` at `Ω = 0` and the analytic first-order
+      coupling of two fields — done;
+   b. scans of `rabi_frequency`, `detuning` and `ellipticity` of a field (`{ field: "sigma_plus", value: … }`), elliptical σ± with `projection_parity`,
+      CLI and schema — done. First run: CaF, σ+, `Δ = 1 MHz`, 1 μK, `l ≤ 4`, `ℳ = 0`, `r_min = 100`, `r_max = 2e4` bohr, no `C₆`: loss (inelastic + short-range)
+      4.5e-11, 4.5e-13, 1.9e-13 cm³/s at `Ω` = 1, 26, 51 MHz. Not converged or compared yet: the flux defect at 51 MHz is 1.5e-5, a tenth of
+      the loss probability 1.6e-4. About 20 s of CPU time for each point (60 channels, dev build).
 3. One field: example input for CaF, convergence of the loss in `r_min`, `r_max`, `l_max`, `n_max`, `photons_max`; comparison with the universal
    loss of CaF, 5e-10 cm³/s at 1 μK (arXiv:1908.01759), and the trends in the figures — open.
 4. Two fields: example input for NaCs, convergence in `photon_exchange`, loss and scattering length over `Δ_σ`. arXiv:2501.08095 has

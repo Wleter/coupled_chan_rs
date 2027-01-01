@@ -13,7 +13,7 @@ External: `clap`, `serde_json`, `json_comments`, `json5`, `toml`, `anyhow`; `fae
 
 ## Features
 
-One per problem, named like its crate (`custom_problem` (two problems), `diatom_in_b_field`, `molecule_shielding`, `rotor_atom_in_b_field`, `single_channel_problem`),
+One per problem, named like its crate (`custom_problem` and `molecule_shielding` (two problems each), `diatom_in_b_field`, `rotor_atom_in_b_field`, `single_channel_problem`),
 all in `default`. Without them the registry is empty and no problem crate is a dependency, which is what a program with its own
 problems uses.
 
