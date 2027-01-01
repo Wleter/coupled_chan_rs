@@ -7,6 +7,7 @@ pub mod atom;
 pub mod atom_operators;
 pub mod diatom;
 pub mod interactions;
+pub mod microwave;
 pub mod operator_mel;
 pub mod orbital;
 pub mod particle;
