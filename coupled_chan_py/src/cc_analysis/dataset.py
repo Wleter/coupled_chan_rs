@@ -106,7 +106,8 @@ class SMatrix:
     #: Number of equivalent channels that every channel stands for, itself included: they differ by a
     #: projection, e.g. `m_l`, and only one of them is in the basis.
     degeneracy: np.ndarray | None = None
-    #: Factor of the cross sections: 2 for identical particles in the same state, otherwise 1.
+    #: Factor of the cross sections: 2 for identical particles in the same state, otherwise 1. Without
+    #: names it is known only if the entrance channel is a prepared state of the problem.
     exchange_factor: int | None = None
     #: Whether every channel is an arbitrary mixture with others of equal threshold. Only sums over all
     #: channels of its `state` are then meaningful, not single elements. `None` in older files.
@@ -832,7 +833,6 @@ def _s_matrix(batch: pa.RecordBatch) -> SMatrix:
             "label": channels.field("label").flatten().to_numpy().reshape(size, -1),
             "levels": channels.field("levels").flatten().to_numpy().reshape(size, -1),
             "degeneracy": channels.field("degeneracy").to_numpy(),
-            "exchange_factor": batch.column("exchange_factor")[0].as_py(),
         }
     # older files do not have them
     if "signs_given" in batch.schema.names:
@@ -846,6 +846,7 @@ def _s_matrix(batch: pa.RecordBatch) -> SMatrix:
         s_0=_value(batch.column("s_0_matrix")),
         **{name: channels.field(name).to_numpy() for name in ("state", "l", "threshold", "momentum")},
         entrance=batch.column("entrance_channel")[0].as_py(),
+        exchange_factor=batch.column("exchange_factor")[0].as_py(),
         **names,
     )
 

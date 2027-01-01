@@ -237,7 +237,7 @@ impl ChannelNames {
 }
 
 /// Returns the numbers as text, e.g. `(l = 0, f = 1/2)`.
-fn display_numbers<'a>(numbers: impl Iterator<Item = (&'a Box<str>, QuantumNumber)>) -> String {
+pub(crate) fn display_numbers<'a>(numbers: impl Iterator<Item = (&'a Box<str>, QuantumNumber)>) -> String {
     let numbers: Vec<_> = numbers.map(|(field, x)| format!("{field} = {x}")).collect();
 
     format!("({})", numbers.join(", "))

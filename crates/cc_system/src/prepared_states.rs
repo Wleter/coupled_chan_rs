@@ -2,12 +2,17 @@ use std::collections::{
     BTreeMap,
     HashSet,
 };
+use std::error::Error;
+use std::fmt;
 use std::ops::Range;
 
 use coupled_chan::coupling::Eigenstates;
 use coupled_chan::multi_channel::Matrix;
 
-use crate::channel_names::QuantumNumber;
+use crate::channel_names::{
+    QuantumNumber,
+    display_numbers,
+};
 
 /// Smallest squared overlap of a prepared state with its channel. Above 1/2, a state has at most
 /// one such channel.
@@ -22,7 +27,7 @@ const MIN_WEIGHT: f64 = 0.5;
 pub struct PreparedStates {
     /// What the numbers in [`PreparedState::relative`] are, e.g. `l` and `m_l`.
     pub relative_fields: Vec<Box<str>>,
-    /// The states. Those of one block should be orthogonal.
+    /// The states, in ascending order of `l`. Those of one block should be orthogonal.
     pub states: Vec<PreparedState>,
 }
 
@@ -33,6 +38,8 @@ pub struct PreparedState {
     pub name: Box<str>,
     /// Quantum numbers of the relative motion, e.g. `l` and `m_l`.
     pub relative: Vec<QuantumNumber>,
+    /// Factor of the cross sections: 2 for identical particles in the same state, otherwise 1.
+    pub exchange_factor: u32,
     /// Index of the block of the channel layout that has the state.
     pub block: usize,
     /// The state expanded in the states of the block, of any nonzero norm.
@@ -55,6 +62,8 @@ pub struct PreparedChannel {
     pub name: Box<str>,
     /// As in [`PreparedState`].
     pub relative: Vec<QuantumNumber>,
+    /// As in [`PreparedState`].
+    pub exchange_factor: u32,
     /// Index of the channel, `None` if no channel has more than a half of the state.
     pub index: Option<usize>,
     /// Squared overlap of the normalised state with the channel. If `index` is `None`, it is that
@@ -117,6 +126,7 @@ impl PreparedChannels {
                 PreparedChannel {
                     name: name.clone(),
                     relative: relative.clone(),
+                    exchange_factor: state.exchange_factor,
                     index,
                     weight,
                 }
@@ -143,7 +153,97 @@ impl PreparedChannels {
             channels,
         }
     }
+
+    /// Returns the index of the channel of the first prepared state `name` with the numbers
+    /// `relative` of the relative motion by their fields.
+    ///
+    /// Fields can be left out, which allows any of their values: a name without `l` gives the
+    /// lowest one.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if there is no such state or field, or the state is in no single channel.
+    pub fn index(&self, name: &str, relative: &BTreeMap<Box<str>, QuantumNumber>) -> Result<usize, PreparedStateError> {
+        let fields = &self.relative_fields;
+        if let Some(field) = relative.keys().find(|x| !fields.contains(x)) {
+            return Err(PreparedStateError::UnknownField {
+                field: field.clone(),
+                fields: fields.clone(),
+            });
+        }
+
+        let has_relative = |channel: &PreparedChannel| {
+            (fields.iter().zip(&channel.relative)).all(|(field, x)| relative.get(field).is_none_or(|y| x == y))
+        };
+        let Some(channel) = self.channels.iter().find(|x| &*x.name == name && has_relative(x)) else {
+            return Err(PreparedStateError::UnknownState {
+                state: display_state(name, relative.iter().map(|(field, x)| (field, *x))),
+                available: self.channels.iter().map(|x| self.display(x)).collect(),
+            });
+        };
+
+        channel.index.ok_or_else(|| PreparedStateError::Unclear {
+            state: self.display(channel),
+            weight: channel.weight,
+        })
+    }
+
+    fn display(&self, channel: &PreparedChannel) -> String {
+        let relative = self.relative_fields.iter().zip(channel.relative.iter().copied());
+
+        display_state(&channel.name, relative)
+    }
 }
+
+/// Returns the state as text, e.g. `shielded (l = 0, m_l = 0)`, or only `shielded` without numbers.
+fn display_state<'a>(name: &str, relative: impl Iterator<Item = (&'a Box<str>, QuantumNumber)>) -> String {
+    let mut relative = relative.peekable();
+    if relative.peek().is_none() {
+        return name.into();
+    }
+
+    format!("{name} {}", display_numbers(relative))
+}
+
+/// The error type for finding the channel of a prepared state.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum PreparedStateError {
+    /// The relative motion has a field that is not one of `fields`.
+    UnknownField { field: Box<str>, fields: Vec<Box<str>> },
+
+    /// There is no such state, only those in `available`.
+    UnknownState { state: String, available: Vec<String> },
+
+    /// No channel has more than a half of the state, see [`PreparedChannel::weight`].
+    Unclear { state: String, weight: f64 },
+}
+
+impl fmt::Display for PreparedStateError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownField { field, fields } => {
+                let fields = fields.join(", ");
+                write!(f, "unknown field {field} of a prepared state, expected {fields}")
+            }
+            Self::UnknownState { state, available } => {
+                write!(
+                    f,
+                    "no prepared state {state} in the basis, there are: {}",
+                    available.join(", ")
+                )
+            }
+            Self::Unclear { state, weight } => {
+                write!(
+                    f,
+                    "the prepared state {state} is not a channel, its overlap with one is only {weight:.3}"
+                )
+            }
+        }
+    }
+}
+
+impl Error for PreparedStateError {}
 
 /// Returns the indices of the eigenstates of the level with the largest part of the normalised
 /// `state`, and the coefficients of this part.
@@ -265,6 +365,7 @@ mod tests {
         PreparedState {
             name: name.into(),
             relative: [2 * block as i32, m_l].map(QuantumNumber::from).to_vec(),
+            exchange_factor: 2,
             block,
             vector: (0..4).map(|i| (0..4).map(|k| coefs[k] * v[k][i]).sum()).collect(),
         }
@@ -358,6 +459,45 @@ mod tests {
         let block = |states: &AsymptoticStates| states.eigenstates.transformation.subcols(0, 4).to_owned();
         assert_eq!(block(&states), block(&unnamed));
         assert_eq!(states.mixed[..4], unnamed.mixed[..4]);
+    }
+
+    #[test]
+    fn test_index() {
+        let prepared = prepared(vec![
+            state("upper", 0, 0, [0.0, 1.0, 0.0, 0.0]),
+            state("lower", 0, 0, [1.0, 0.0, 0.0, 0.0]),
+            state("upper", 1, 0, [1.0, 1.0, 1.0, 1.0]),
+            state("upper", 1, 1, [0.0, 0.0, 0.0, 1.0]),
+        ]);
+        let states = AsymptoticStates::with_prepared(&hamiltonian([0.0, 1.0, 2.0, 3.0]), &prepared);
+        let index = |name: &str, relative: &[(&str, i32)]| {
+            let relative = relative.iter().map(|&(field, x)| (field.into(), x.into())).collect();
+
+            (states.prepared.as_ref().unwrap().index(name, &relative)).map_err(|error| error.to_string())
+        };
+
+        assert_eq!(index("upper", &[]), Ok(1));
+        assert_eq!(index("lower", &[("l", 0), ("m_l", 0)]), Ok(0));
+        assert_eq!(index("upper", &[("m_l", 1)]), Ok(7));
+        for (name, relative, expected) in [
+            ("upper", [("n", 0)], "unknown field n of a prepared state, expected l, m_l"),
+            (
+                "lower",
+                [("l", 2)],
+                "no prepared state lower (l = 2) in the basis, there are: upper (l = 0, m_l = 0), \
+                 lower (l = 0, m_l = 0), upper (l = 2, m_l = 0), upper (l = 2, m_l = 1)",
+            ),
+            (
+                "upper",
+                [("l", 2)],
+                "the prepared state upper (l = 2, m_l = 0) is not a channel, its overlap with one is only 0.250",
+            ),
+        ] {
+            assert_eq!(index(name, &relative).unwrap_err(), expected);
+        }
+
+        let factors = [0, 1, 2, 7].map(|index| states.exchange_factor(index));
+        assert_eq!(factors, [Some(2), Some(2), None, Some(2)]);
     }
 
     /// The states of a system follow its inputs, and are left out where the node is `None`.

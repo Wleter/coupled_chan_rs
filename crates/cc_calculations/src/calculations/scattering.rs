@@ -250,8 +250,8 @@ pub fn scattering_mods<I: 'static>() -> ModifierRegistry<I, ScatteringCalcInput>
 /// - `signs_given`: whether the channels have consistent signs, as differential cross sections need
 ///   ([`AsymptoticStates::signs_given`]);
 /// - `entrance_channel`: position of the entrance channel in `channels`;
-/// - `exchange_factor`: [`ChannelNames::exchange_factor`] of the entrance channel, null without
-///   names;
+/// - `exchange_factor`: [`AsymptoticStates::exchange_factor`] of the entrance channel, null if it
+///   has no name and is not that of a prepared state;
 /// - `s_matrix`: the matrix with the elements `S_ij` from channel `j` to `i`;
 /// - `s_0_matrix`: the matrix [`SMatrix::short_range`], with one column per open channel, or null
 ///   for a calculation without absorption;
@@ -309,7 +309,7 @@ impl Record for ScatteringData {
         let momenta = s_matrix.channels().iter().map(|x| x.momentum).collect();
         let states = self.states.as_deref();
         let entrance = s_matrix.channels()[s_matrix.entrance_number()].index;
-        let exchange_factor = self.names().map(|names| names.exchange_factor(entrance));
+        let exchange_factor = states.and_then(|states| states.exchange_factor(entrance));
 
         vec![
             self.total_energy.to_row(),
@@ -812,6 +812,40 @@ mod tests {
                 .iter()
                 .all(|x| channels[*x].null_count() == 2)
         );
+    }
+
+    /// The exchange factor is that of the prepared state in the entrance channel, which has no
+    /// name.
+    #[test]
+    fn test_prepared_entrance() {
+        let params = Params {
+            prepared: true,
+            ..Default::default()
+        };
+        let states = toy(params, Default::default()).system.asymptotic_states();
+        let channel = |index| AsymptoticChannel {
+            index,
+            state: index,
+            l: 1,
+            threshold: 0.0,
+            momentum: 1.0,
+            is_open: true,
+        };
+
+        // the prepared states are the channels 0 and 3
+        for (entrance, exchange_factor) in [(0, None), (1, Some(2))] {
+            let data = ScatteringData {
+                s_matrix: SMatrix::new(Mat::identity(2, 2), vec![channel(2), channel(3)], entrance),
+                total_energy: 0.5,
+                red_mass: 1.0,
+                states: Some(Arc::clone(&states)),
+            };
+            let row = record_batch(&data);
+
+            let factors = row["exchange_factor"].as_primitive::<UInt32Type>();
+            assert_eq!(factors.iter().next().unwrap(), exchange_factor);
+            assert!(row["channel_fields"].is_null(0));
+        }
     }
 
     #[test]

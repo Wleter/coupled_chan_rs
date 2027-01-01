@@ -22,8 +22,9 @@ pub enum Entrance {
     Name(EntranceName),
 }
 
-/// The name of the entrance channel: the numbers of the channel by their fields, see
-/// [`ChannelNames::find`](cc_system::ChannelNames::find).
+/// The name of the entrance channel: the numbers of the channel by their fields
+/// ([`ChannelNames::find`](cc_system::ChannelNames::find)), or a state prepared by the problem
+/// ([`PreparedChannels::index`](cc_system::PreparedChannels::index)).
 #[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[serde(tag = "type")]
@@ -35,6 +36,15 @@ pub enum EntranceName {
     /// quantum numbers of the relative motion and the energy level of each particle, counted from
     /// 0; those of the relative motion can be left out for the lowest `l`
     Levels(#[schemars(with = "BTreeMap<String, i32>")] BTreeMap<Box<str>, QuantumNumber>),
+    /// state of the particles that the problem gives under the name `name`, with quantum numbers of
+    /// the relative motion, e.g. `l` and `m_l`, which can be left out for the lowest `l`
+    Prepared {
+        /// name of the state; a wrong one gives an error with the available names
+        name: Box<str>,
+        #[serde(flatten)]
+        #[schemars(with = "BTreeMap<String, atomic_systems::HalfI32Scheme>")]
+        relative: BTreeMap<Box<str>, QuantumNumber>,
+    },
 }
 
 impl Default for Entrance {
@@ -54,7 +64,8 @@ impl Entrance {
     ///
     /// # Errors
     ///
-    /// Returns an error if there is no such channel, or a name is given but `states` have none.
+    /// Returns an error if there is no such channel, or a name or a prepared state is given but
+    /// `states` have none.
     pub fn index(&self, states: &AsymptoticStates) -> Result<usize> {
         let (form, name) = match self {
             Self::Index(index) => {
@@ -68,6 +79,11 @@ impl Entrance {
             }
             Self::Name(EntranceName::Labels(name)) => (NameForm::Labels, name),
             Self::Name(EntranceName::Levels(name)) => (NameForm::Levels, name),
+            Self::Name(EntranceName::Prepared { name, relative }) => {
+                let prepared = (states.prepared.as_ref()).context("the problem does not give prepared states")?;
+
+                return prepared.index(name, relative).context("invalid entrance channel");
+            }
         };
         let names = (states.names.as_ref()).context("the channels have no names, give the index of the entrance channel")?;
 
@@ -116,6 +132,25 @@ mod tests {
     }
 
     #[test]
+    fn test_prepared_state() {
+        let params = Params {
+            prepared: true,
+            ..Default::default()
+        };
+        let states = toy(params, Default::default()).system.asymptotic_states();
+        let index = |value| entrance(value).index(&states);
+
+        assert_eq!(index(json!({ "type": "prepared", "name": "lowest" })).unwrap(), 0);
+        assert_eq!(index(json!({ "type": "prepared", "name": "lowest", "l": 1 })).unwrap(), 3);
+        let error = index(json!({ "type": "prepared", "name": "highest" })).unwrap_err();
+        assert_eq!(
+            format!("{error:#}"),
+            "invalid entrance channel: no prepared state highest in the basis, there are: lowest (l = 0), \
+             lowest (l = 1)"
+        );
+    }
+
+    #[test]
     fn test_index_without_names() {
         let states = default_toy().system.asymptotic_states();
         let name = entrance(json!({ "type": "levels", "level": 0, "level_s": 0 }));
@@ -123,6 +158,11 @@ mod tests {
         assert_eq!(
             name.index(&states).unwrap_err().to_string(),
             "the channels have no names, give the index of the entrance channel"
+        );
+        let prepared = entrance(json!({ "type": "prepared", "name": "lowest" }));
+        assert_eq!(
+            prepared.index(&states).unwrap_err().to_string(),
+            "the problem does not give prepared states"
         );
     }
 }

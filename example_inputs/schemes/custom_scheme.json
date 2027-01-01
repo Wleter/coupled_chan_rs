@@ -307,9 +307,28 @@
           "format": "uint",
           "minimum": 0,
           "type": "integer"
-        }
+        },
+        { "$ref": "#/$defs/EntranceName", "description": "name of the channel" }
       ],
       "description": "The entrance channel in the input of a calculation."
+    },
+    "EntranceName": {
+      "description": "The name of the entrance channel: the numbers of the channel by their fields\n([`ChannelNames::find`](cc_system::ChannelNames::find)), or a state prepared by the problem\n([`PreparedChannels::index`](cc_system::PreparedChannels::index)).",
+      "oneOf": [
+        {
+          "additionalProperties": { "$ref": "#/$defs/HalfI32Scheme" },
+          "description": "state of the particles that the problem gives under the name `name`, with quantum numbers of\nthe relative motion, e.g. `l` and `m_l`, which can be left out for the lowest `l`",
+          "properties": {
+            "name": {
+              "description": "name of the state; a wrong one gives an error with the available names",
+              "type": "string"
+            },
+            "type": { "const": "prepared", "type": "string" }
+          },
+          "required": ["type", "name"],
+          "type": "object"
+        }
+      ]
     },
     "Exp": {
       "additionalProperties": false,
@@ -615,6 +634,12 @@
           "type": "object"
         }
       ]
+    },
+    "HalfI32Scheme": {
+      "description": "An integer or half-integer, e.g. `-1.5`.",
+      "format": "double",
+      "multipleOf": 0.5,
+      "type": "number"
     },
     "HamiltonianBlock": {
       "additionalProperties": false,

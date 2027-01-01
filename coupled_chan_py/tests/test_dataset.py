@@ -2,6 +2,7 @@ import json
 import warnings
 
 import numpy as np
+import pandas as pd
 import pyarrow as pa
 import pytest
 
@@ -256,6 +257,15 @@ def test_named_channels(tmp_path):
     assert unnamed.exchange_factor is unnamed.state_name() is None
     with pytest.raises(ValueError, match="no names"):
         unnamed.find(l=0)
+
+
+def test_prepared_entrance(tmp_path):
+    write(tmp_path, "1", [point(1.0) | {"exchange_factor": 2}])
+
+    data = read(tmp_path)
+    assert data["s_matrix"][0].exchange_factor == 2
+    assert data["s_matrix"][0].fields is None
+    pd.testing.assert_frame_equal(data.cross_sections().data, data.cross_sections(g=2).data)
 
 
 def test_find_channel(tmp_path):

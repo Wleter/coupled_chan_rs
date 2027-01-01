@@ -123,25 +123,27 @@ pub(crate) fn set_property_type(
 }
 
 /// Restricts the names of the entrance channel in the definitions of `generator` to the given
-/// `fields`, or the entrance channel to an index if the channels have no names.
+/// `fields`, or removes the names by these fields if the channels have none. Prepared states are
+/// left as they are: their names are any strings, as they are known only when the system is built.
 pub(crate) fn name_channel_fields(fields: Option<&NameFields>, generator: &mut SchemaGenerator) {
-    let definitions = generator.definitions_mut();
+    let Some(name) = generator.definitions_mut().get_mut("EntranceName") else {
+        return;
+    };
+    let variants = name["oneOf"].as_array_mut().expect("EntranceName is a tagged enum");
+    let form = |variant: &Value| match variant["properties"]["type"]["const"].as_str() {
+        Some("labels") => Some(NameForm::Labels),
+        Some("levels") => Some(NameForm::Levels),
+        Some("prepared") => None,
+        form => panic!("unknown form {form:?} of a channel name"),
+    };
     let Some(fields) = fields else {
-        if let Some(entrance) = definitions.get_mut("Entrance") {
-            let variants = entrance["anyOf"].as_array_mut().expect("Entrance is an untagged enum");
-            variants.retain(|x| x.get("$ref").is_none());
-        }
+        variants.retain(|variant| form(variant).is_none());
         return;
     };
 
-    let Some(name) = definitions.get_mut("EntranceName") else {
-        return;
-    };
-    for variant in name["oneOf"].as_array_mut().expect("EntranceName is a tagged enum") {
-        let form = match variant["properties"]["type"]["const"].as_str() {
-            Some("labels") => NameForm::Labels,
-            Some("levels") => NameForm::Levels,
-            form => panic!("unknown form {form:?} of a channel name"),
+    for variant in variants {
+        let Some(form) = form(variant) else {
+            continue;
         };
         let number = std::mem::replace(&mut variant["additionalProperties"], Value::Bool(false));
         for field in fields.fields(form) {
@@ -305,10 +307,13 @@ mod tests {
             assert_eq!(variant["additionalProperties"], json!(false));
         }
 
+        let prepared = &named["EntranceName"]["oneOf"][2];
+        assert_eq!(prepared["properties"]["type"]["const"], "prepared");
+        assert_eq!(prepared["properties"]["name"]["type"], "string");
+
         let unnamed = definitions(None);
-        let variants = unnamed["Entrance"]["anyOf"].as_array().unwrap();
-        assert_eq!(variants.len(), 1);
-        assert_eq!(variants[0]["type"], "integer");
+        assert_eq!(unnamed["Entrance"], named["Entrance"]);
+        assert_eq!(unnamed["EntranceName"]["oneOf"], json!([prepared]));
     }
 
     #[test]

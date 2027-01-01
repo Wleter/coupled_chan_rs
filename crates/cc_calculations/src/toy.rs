@@ -22,6 +22,8 @@ use cc_system::{
     Node,
     Parameters,
     ParticleState,
+    PreparedState,
+    PreparedStates,
     QuantumNumber,
     System,
     SystemBuilder,
@@ -57,6 +59,9 @@ pub struct Params {
     /// Whether the names are given by the energies, instead of the states. Read once, when the
     /// system is built.
     pub by_energy: bool,
+    /// Whether the channels have no names, but the lowest state of every block is given as the
+    /// prepared state `lowest`. Read once, when the system is built.
+    pub prepared: bool,
 }
 
 impl Default for Params {
@@ -70,6 +75,7 @@ impl Default for Params {
             red_mass: 2.0,
             named: false,
             by_energy: false,
+            prepared: false,
         }
     }
 }
@@ -119,7 +125,7 @@ pub fn toy(params: Params, builds: Arc<AtomicUsize>) -> Toy {
     let m = space.push_factor(vec![-1_i32, 0, 1]);
     let space = Arc::new(space);
 
-    let by_energy = params.by_energy;
+    let (by_energy, prepared) = (params.by_energy, params.prepared);
     let mut graph = GraphBuilder::new();
     let inputs = params.add_inputs(&mut graph);
     let ParamsInputs {
@@ -131,6 +137,7 @@ pub fn toy(params: Params, builds: Arc<AtomicUsize>) -> Toy {
         red_mass,
         named,
         by_energy: _,
+        prepared: _,
     } = inputs;
 
     let basis = derived!(graph, no_eq, |l_max, m_max| {
@@ -147,11 +154,15 @@ pub fn toy(params: Params, builds: Arc<AtomicUsize>) -> Toy {
 
     let states = derived!(graph, no_eq, |channels, named| named.then(|| channel_states(&channels)));
 
+    let prepared_states = derived!(graph, no_eq, |channels| Some(lowest_states(&channels)));
+
     let mut builder = SystemBuilder::new(graph, inputs, channels, red_mass);
     builder.asymptotic_term("rotation", b_field, rotation_blocks);
     builder.asymptotic_term("mixing", mixing, flip_blocks);
     builder.radial_term("well", well_masking, curve);
-    if by_energy {
+    if prepared {
+        builder.prepared_states(prepared_states);
+    } else if by_energy {
         let energies = derived!(builder.graph(), no_eq, |states, b_field, mixing| {
             let names = Option::as_ref(&states)?.names.clone();
             let energies = (names.names().iter())
@@ -207,6 +218,24 @@ fn channel_states(channels: &Channels) -> ChannelStates {
     ChannelStates {
         blocks: vec![Mat::from_fn(3, 3, |i, k| eigenstates[k][i]); channels.l().len()],
         names: ChannelNames::new(fields, names, false),
+    }
+}
+
+/// Returns the lowest eigenstate of `flip` in every block of `channels`.
+fn lowest_states(channels: &Channels) -> PreparedStates {
+    let states = (channels.l().iter().enumerate())
+        .map(|(block, &l)| PreparedState {
+            name: "lowest".into(),
+            relative: vec![QuantumNumber::from(l as i32)],
+            exchange_factor: 2,
+            block,
+            vector: vec![0.5, -FRAC_1_SQRT_2, 0.5],
+        })
+        .collect();
+
+    PreparedStates {
+        relative_fields: vec!["l".into()],
+        states,
     }
 }
 

@@ -57,6 +57,7 @@ pub use prepared_states::{
     PreparedChannel,
     PreparedChannels,
     PreparedState,
+    PreparedStateError,
     PreparedStates,
 };
 pub use system::{

@@ -187,6 +187,22 @@ pub struct AsymptoticStates {
 }
 
 impl AsymptoticStates {
+    /// Returns the factor of the cross sections from channel `index` due to the exchange symmetry,
+    /// 2 for identical particles in the same state, otherwise 1. It is known for channels with a
+    /// name ([`ChannelNames::exchange_factor`]) and of prepared states.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the channels have names and `index` is out of range.
+    pub fn exchange_factor(&self, index: usize) -> Option<u32> {
+        if let Some(names) = &self.names {
+            return Some(names.exchange_factor(index));
+        }
+        let channels = &self.prepared.as_ref()?.channels;
+
+        channels.iter().find(|x| x.index == Some(index)).map(|x| x.exchange_factor)
+    }
+
     /// Diagonalises `hamiltonian`, which gives channels without names.
     pub(crate) fn unnamed(hamiltonian: &AngularBlocks) -> Self {
         let eigenstates = hamiltonian.eigenstates();
