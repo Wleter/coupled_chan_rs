@@ -28,7 +28,11 @@
 //! dipole–dipole coupling is small compared to the gaps between the channels and `Q`; it panics
 //! at fields where a pair energy of `Q` equals one of the channels.
 //!
+//! The same molecules dressed by microwave fields are the problem [`microwave`].
+//!
 //! [`RotorRotation::dressing`]: coupled_chan_rs::atomic_systems::rotor::RotorRotation::dressing
+
+pub mod microwave;
 
 use std::sync::Arc;
 
@@ -44,7 +48,9 @@ use coupled_chan_rs::atomic_systems::rotor_rotor::{
 };
 use coupled_chan_rs::atomic_systems::selection::StateSelection;
 use coupled_chan_rs::cc_system::{
+    Input,
     NameFields,
+    Node,
     RadialTerm,
     ScalarSource,
     au,
@@ -172,6 +178,55 @@ fn symmetrised_basis(
     dressed.symmetrised(&selected)
 }
 
+/// Registers the terms of a pair of polar molecules in a static field, given by `pair` from the
+/// structure of `builder`: `rotor_energy` and `stark` of both monomer Hamiltonians
+/// ([`monomer_hamiltonian`]), with their factors `B` and `μ F`, and `dipole_dipole`.
+fn pair_terms<I, S: Send + Sync + 'static>(
+    builder: &mut HamiltonianBuilder<I, S>,
+    pair: fn(&S) -> &RotorRotor,
+    rot_energy_factor: Node<f64>,
+    stark_factor: Node<f64>,
+    dipole: Input<Scalar<ElectricDipole>>,
+) {
+    let dipole_dipole = derived!(builder.graph(), no_eq, |dipole| {
+        DynInteraction::new(PowerLaw::new(au(&dipole).powi(2), -3))
+    });
+
+    builder.asymptotic_term("rotor_energy", rot_energy_factor, move |structure| {
+        let RotorRotor { rotor_a, rotor_b, .. } = pair(structure);
+
+        rotor_a.rot.rot_energy() + rotor_b.rot.rot_energy()
+    });
+    builder.asymptotic_term("stark", stark_factor, move |structure| {
+        let RotorRotor { rotor_a, rotor_b, .. } = pair(structure);
+
+        rotor_a.rot.stark_effect() + rotor_b.rot.stark_effect()
+    });
+    builder.radial_term("dipole_dipole", dipole_dipole, move |structure| {
+        pair(structure).dipole_dipole()
+    });
+}
+
+/// Registers the isotropic radial term `long_range` if its curve is given.
+fn long_range_term<I, S: Send + Sync + 'static>(
+    builder: &mut HamiltonianBuilder<I, S>,
+    long_range: Input<Option<Interactions>>,
+) {
+    let system = builder.system();
+    let channels = system.channels();
+    let terms = derived!(system.graph(), no_eq, |channels, long_range| {
+        (long_range.iter())
+            .map(|curve| RadialTerm {
+                name: "long_range".into(),
+                masking: Arc::new(Matrix::identity(channels.size(), channels.size())),
+                curve: curve.interactions(),
+            })
+            .collect::<Vec<_>>()
+    });
+
+    system.radial_terms(terms);
+}
+
 /// Returns the larger `ñ` of the two rotors in the dressed product state `labels`.
 fn larger_n_tilde(dressed: &DressedRotorRotor, labels: ProductState) -> u32 {
     labels[dressed.n_a].n_tilde.max(labels[dressed.n_b].n_tilde)
@@ -265,34 +320,13 @@ impl Problem for MoleculeShieldingProblem {
                 curve: DynInteraction::new(PowerLaw::new(au(&dipole).powi(4), -6)),
             }]
         });
-        let dipole_dipole = derived!(graph, no_eq, |dipole| {
-            DynInteraction::new(PowerLaw::new(au(&dipole).powi(2), -3))
-        });
 
         // the basis is one of dressed states, in which the operators of `structure` are assembled
         let mut builder = HamiltonianBuilder::new(graph, inputs, structure, basis, red_mass);
-        builder.asymptotic_term("rotor_energy", rot_energy_factor, |pair| {
-            pair.rotor_a.rot.rot_energy() + pair.rotor_b.rot.rot_energy()
-        });
-        builder.asymptotic_term("stark", stark_factor, |pair| {
-            pair.rotor_a.rot.stark_effect() + pair.rotor_b.rot.stark_effect()
-        });
-        builder.radial_term("dipole_dipole", dipole_dipole, RotorRotor::dipole_dipole);
-
-        let system = builder.system();
-        let channels = system.channels();
-        let long_range_terms = derived!(system.graph(), no_eq, |channels, long_range| {
-            (long_range.iter())
-                .map(|curve| RadialTerm {
-                    name: "long_range".into(),
-                    masking: Arc::new(Matrix::identity(channels.size(), channels.size())),
-                    curve: curve.interactions(),
-                })
-                .collect::<Vec<_>>()
-        });
-        system.radial_terms(van_vleck_terms);
-        system.radial_terms(long_range_terms);
-        system.channel_states(channel_states);
+        pair_terms(&mut builder, |pair| pair, rot_energy_factor, stark_factor, dipole);
+        builder.system().radial_terms(van_vleck_terms);
+        long_range_term(&mut builder, long_range);
+        builder.system().channel_states(channel_states);
 
         builder.build()
     }

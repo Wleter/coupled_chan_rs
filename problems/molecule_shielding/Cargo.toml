@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 coupled_chan_rs = { path = "../../crates/coupled_chan_rs" }
 
+anyhow = { workspace = true }
 serde = { workspace = true }
 schemars = { workspace = true }
 

@@ -1,0 +1,670 @@
+//! `microwave shielding`: two identical polar molecules dressed by microwave fields near the
+//! transition `n = 0 → 1`, optionally also in a static electric field (Karman, Hutson, Phys. Rev.
+//! Lett. 121, 163401 (2018), <https://doi.org/10.1103/PhysRevLett.121.163401>; two fields: Karman et
+//! al., PRX Quantum 6, 020358 (2025), <https://arxiv.org/abs/2501.08095>).
+//!
+//! The molecules are those of `molecule shielding` ([`crate`]), with the same monomer,
+//! dipole–dipole and long-range terms. Each microwave field of the frequency `ω` adds the energy `ω
+//! N` of its photons and its coupling to both molecules ([`MicrowaveField`]), proportional to its
+//! Rabi frequency `Ω = μ F / √3`. All static and microwave fields refer to the `z` axis.
+//!
+//! # Basis
+//!
+//! The basis states are `|ñ_a m_a⟩|ñ_b m_b⟩|l m_l⟩ Π_i |N_i⟩`, symmetrised under the exchange of
+//! the molecules and blocked by `l`. The molecules are in the states dressed by the static field,
+//! which are the free `|n m_n⟩` without it. `N_i` is the number of photons of the field `i`
+//! relative to that in the undisturbed field. The states kept have
+//!
+//! - `−photons_max ≤ Σ_i N_i ≤ 0`, of which `Σ_i N_i = −(n_a + n_b)` are near-resonant;
+//! - `−photons_max − photon_exchange ≤ N_i ≤ photon_exchange` for every field. States that differ
+//!   by the exchange of photons between two fields are only the difference of the frequencies
+//!   apart. With one field the sum is its `N`, so `photon_exchange` has no effect.
+//!
+//! The fields conserve `ℳ = m_a + m_b + m_l + Σ_i q_i N_i`, with the change `q_i` of the projection
+//! on absorption of a photon of the field. It is the total projection (`projection`) of the basis
+//! recipe.
+//!
+//! # Channels
+//!
+//! The molecules share the photons, so a state of the pair is not a product of states of the
+//! molecules, and the channels have no names. The entrance channel is given by its index, which
+//! depends on the basis.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use anyhow::{
+    Context,
+    Result,
+    ensure,
+};
+use coupled_chan_rs::atomic_systems::microwave::{
+    MicrowaveField,
+    Polarization,
+};
+use coupled_chan_rs::atomic_systems::orbital::OrbitalRecipe;
+use coupled_chan_rs::atomic_systems::rotor::RotorRecipe;
+use coupled_chan_rs::atomic_systems::rotor_rotor::{
+    RotorRotor,
+    RotorRotorRecipe,
+};
+use coupled_chan_rs::atomic_systems::selection::StateSelection;
+use coupled_chan_rs::cc_system::{
+    AsymptoticTerm,
+    ScalarSource,
+    au,
+};
+use coupled_chan_rs::hilbert_space::factor_space::{
+    FactorSpace,
+    ProductState,
+};
+use coupled_chan_rs::prelude::*;
+use coupled_chan_rs::unit_systems::atomic_units;
+use serde::Deserialize;
+
+use crate::{
+    long_range_term,
+    monomer_hamiltonian,
+    pair_terms,
+};
+
+/// Detunings that differ by less than this, relative to the larger one, are equal.
+const DETUNING_TOLERANCE: f64 = 1e-12;
+
+/// The polarization of a microwave field relative to the `z` axis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldPolarization {
+    /// circular, absorption of a photon raises the projection by 1
+    SigmaPlus,
+    /// circular, absorption of a photon lowers the projection by 1
+    SigmaMinus,
+    /// linear along the z axis
+    Pi,
+}
+
+impl FieldPolarization {
+    /// Returns the name of the polarization in the input.
+    fn name(self) -> &'static str {
+        match self {
+            Self::SigmaPlus => "sigma_plus",
+            Self::SigmaMinus => "sigma_minus",
+            Self::Pi => "pi",
+        }
+    }
+
+    /// Returns the change of the projection of a molecule on absorption of a photon.
+    fn projection(self) -> i32 {
+        match self {
+            Self::SigmaPlus => 1,
+            Self::SigmaMinus => -1,
+            Self::Pi => 0,
+        }
+    }
+
+    fn polarization(self) -> Polarization {
+        match self {
+            Self::SigmaPlus => Polarization::SIGMA_PLUS,
+            Self::SigmaMinus => Polarization::SIGMA_MINUS,
+            Self::Pi => Polarization::PI,
+        }
+    }
+}
+
+/// A microwave field near the transition `n = 0 → 1`.
+#[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Microwave {
+    /// Rabi frequency `Ω = μ F / √3` of the field of amplitude `F`; states dressed on resonance are
+    /// split by it
+    pub rabi_frequency: Scalar<Energy>,
+    /// detuning of the field from the transition in the static field, positive above it (blue)
+    pub detuning: Scalar<Energy>,
+}
+
+/// The microwave fields by their polarizations.
+pub type Microwaves = BTreeMap<FieldPolarization, Microwave>;
+
+/// The basis recipe: the molecule, its rotational states, the photons, the partial waves and the
+/// selected states.
+#[derive(Clone, Debug, Deserialize, Parameters, Scan, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct MicrowaveShieldingBasis {
+    /// the molecule, the same for both of the pair
+    #[serde(flatten)]
+    pub rotor: RotorRecipe,
+    /// largest rotational quantum number `n` of the field-free states
+    #[parameter(scan)]
+    pub n_max: u32,
+    /// largest `ñ` of the states of each molecule dressed by the static field, all `ñ ≤ n_max` if
+    /// absent
+    #[serde(default)]
+    pub n_tilde_max: Option<u32>,
+    /// largest number of photons absorbed by the pair from all fields together
+    #[parameter(scan)]
+    pub photons_max: u32,
+    /// number of photons that can in addition be exchanged between the fields, no effect with one
+    /// field
+    #[parameter(scan)]
+    #[serde(default)]
+    pub photon_exchange: u32,
+    /// partial waves of the relative motion
+    #[parameter(scan)]
+    pub l: OrbitalRecipe,
+    /// the total projection includes that of the photons
+    #[serde(flatten)]
+    pub selection: StateSelection,
+}
+
+/// The parameters of the Hamiltonian.
+#[derive(Clone, Debug, Deserialize, Parameters, Scan, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct MicrowaveShieldingParams {
+    /// microwave fields by their polarizations, of different frequencies
+    pub microwaves: Microwaves,
+    /// static electric field
+    #[parameter(scan(levels, bound_search))]
+    #[serde(default)]
+    pub electric_field: Scalar<ElectricField>,
+    /// reduced mass of the molecules
+    #[parameter(scan(bound_search))]
+    pub red_mass: Scalar<Mass>,
+
+    /// rotational constant `B` of the molecule
+    pub rot_const: Scalar<Energy>,
+    /// dipole moment `μ` of the molecule along its axis
+    pub dipole: Scalar<ElectricDipole>,
+
+    /// isotropic long-range interaction added to the dipole–dipole one, usually the dispersion
+    /// `−C₆ / r⁶`
+    #[serde(default)]
+    pub long_range: Option<Interactions>,
+}
+
+type MicrowaveShieldingInputs = ProblemInputs<MicrowaveShieldingProblem>;
+
+/// Two identical polar molecules in microwave fields and a static electric field.
+///
+/// Basis modifiers `l`, `n_max`, `photons_max` and `photon_exchange`; parameter modifiers
+/// `electric_field` and `red_mass`, both of which bound-state searches may vary; levels over
+/// `electric_field`.
+pub struct MicrowaveShieldingProblem;
+
+/// The recipe of [`DressedPair`].
+#[derive(PartialEq)]
+struct DressedPairRecipe {
+    pair: RotorRotorRecipe,
+    fields: Vec<FieldPolarization>,
+    photons_max: u32,
+    photon_exchange: u32,
+}
+
+/// Two rotors with the photons of the microwave fields.
+struct DressedPair {
+    pair: RotorRotor,
+    fields: Vec<(FieldPolarization, MicrowaveField)>,
+    photons_max: i32,
+}
+
+impl DressedPair {
+    /// Pushes the factors of the pair, then those of the photons of every field.
+    fn push(space: &mut FactorSpace, recipe: &DressedPairRecipe) -> Self {
+        let pair = RotorRotor::push(space, &recipe.pair);
+        let (photons_max, exchange) = (recipe.photons_max as i32, recipe.photon_exchange as i32);
+        let fields = (recipe.fields.iter())
+            .map(|&field| (field, MicrowaveField::push(space, -photons_max - exchange..=exchange)))
+            .collect();
+
+        Self {
+            pair,
+            fields,
+            photons_max,
+        }
+    }
+
+    /// Returns whether the total number of photons in the product state `labels` is kept.
+    fn allows_photons(&self, labels: ProductState) -> bool {
+        let photons: i32 = self.fields.iter().map(|(_, field)| labels[field.photon_number]).sum();
+
+        (-self.photons_max..=0).contains(&photons)
+    }
+
+    /// Returns the projection `Σ_i q_i N_i` of the photons in the product state `labels`.
+    fn photon_projection(&self, labels: ProductState) -> i32 {
+        (self.fields.iter())
+            .map(|(polarization, field)| polarization.projection() * labels[field.photon_number])
+            .sum()
+    }
+}
+
+impl Problem for MicrowaveShieldingProblem {
+    type BasisRecipe = MicrowaveShieldingBasis;
+    type Params = MicrowaveShieldingParams;
+
+    const NAME: &str = "microwave shielding";
+
+    const DESCRIPTION: &str = "Two identical polar molecules in microwave fields and a static electric field";
+
+    fn validate(basis_recipe: &Self::BasisRecipe, params: &Self::Params) -> Result<()> {
+        let n_max = basis_recipe.n_tilde_max.unwrap_or(u32::MAX).min(basis_recipe.n_max);
+        ensure!(
+            n_max >= 1,
+            "the fields drive the transition n = 0 -> 1, which needs n_max >= 1"
+        );
+        ensure!(!params.microwaves.is_empty(), "microwaves: no field is given");
+
+        let converter = atomic_units::units_converter();
+        let is_static = converter.try_scalar_value(&params.electric_field).context("electric_field")? != 0.0;
+        let mut detunings: Vec<(FieldPolarization, f64)> = vec![];
+        for (&field, microwave) in &params.microwaves {
+            let detuning = (converter.try_scalar_value(&microwave.detuning))
+                .with_context(|| format!("detuning of the field {}", field.name()))?;
+            (converter.try_scalar_value(&microwave.rabi_frequency))
+                .with_context(|| format!("rabi_frequency of the field {}", field.name()))?;
+
+            for &(other, other_detuning) in &detunings {
+                // a static field shifts the states m = 0 and |m| = 1 of n = 1 differently
+                let is_same_transition = !is_static || field.projection().abs() == other.projection().abs();
+                let tolerance = DETUNING_TOLERANCE * detuning.abs().max(other_detuning.abs());
+                ensure!(
+                    !is_same_transition || (detuning - other_detuning).abs() > tolerance,
+                    "the fields {} and {} have equal frequencies, so they are one field of another polarization",
+                    other.name(),
+                    field.name()
+                );
+            }
+            detunings.push((field, detuning));
+        }
+
+        Ok(())
+    }
+
+    fn build(mut graph: GraphBuilder, inputs: MicrowaveShieldingInputs) -> System<MicrowaveShieldingInputs> {
+        let Inputs {
+            basis:
+                MicrowaveShieldingBasisInputs {
+                    rotor,
+                    n_max,
+                    n_tilde_max,
+                    photons_max,
+                    photon_exchange,
+                    l,
+                    selection,
+                },
+            params:
+                MicrowaveShieldingParamsInputs {
+                    microwaves,
+                    electric_field,
+                    red_mass,
+                    rot_const,
+                    dipole,
+                    long_range,
+                },
+        } = inputs;
+
+        // the structure does not depend on the strengths and detunings of the fields
+        let fields = derived!(graph, |microwaves| microwaves.keys().copied().collect::<Vec<_>>());
+        let recipe = derived!(graph, |rotor, n_max, l, fields, photons_max, photon_exchange| {
+            DressedPairRecipe {
+                pair: RotorRotorRecipe {
+                    rotor_a: (*rotor).clone(),
+                    rotor_b: (*rotor).clone(),
+                    n_max: *n_max,
+                    l: *l,
+                },
+                fields: (*fields).clone(),
+                photons_max: *photons_max,
+                photon_exchange: *photon_exchange,
+            }
+        });
+        let structure = structure_node(&mut graph, recipe, DressedPair::push);
+
+        let rot_energy_factor = rot_const.au_node(&mut graph);
+        let stark_factor = (electric_field, dipole).au_node(&mut graph);
+        let dressed = derived!(graph, no_eq, |structure,
+                                              rot_energy_factor,
+                                              stark_factor,
+                                              n_max,
+                                              n_tilde_max| {
+            let (space, DressedPair { pair, .. }) = &*structure;
+            let hamiltonian = monomer_hamiltonian(&pair.rotor_a.rot, *rot_energy_factor, *stark_factor);
+
+            // the molecules are identical, so rotor `b` is dressed alike
+            pair.dressed(space, &hamiltonian, None, n_tilde_max.unwrap_or(*n_max))
+        });
+        let basis = derived!(graph, no_eq, |structure, dressed, selection| {
+            let (_, pair) = &*structure;
+            let selected = dressed.space().select(
+                |x| {
+                    let projection = dressed.projection(x) + pair.photon_projection(x).into();
+
+                    pair.allows_photons(x) && selection.allows(projection, dressed.l(x))
+                },
+                |x| dressed.l(x),
+            );
+
+            dressed.symmetrised(&selected)
+        });
+
+        // energies of the transitions from |0̃ 0⟩ to |1̃ m⟩ with m = 0 and |m| = 1
+        let transitions = derived!(graph, |structure, rot_energy_factor, stark_factor| {
+            let (space, DressedPair { pair, .. }) = &*structure;
+            let rotation = pair.rotor_a.rot;
+            let hamiltonian = monomer_hamiltonian(&rotation, *rot_energy_factor, *stark_factor);
+            let states = rotation.dressed_energies(space, &hamiltonian);
+            let energy = |n_tilde: u32, m: i32| {
+                let state = states.iter().find(|(x, _)| x.n_tilde == n_tilde && x.m == m);
+
+                state.expect("n_max >= 1 is validated").1
+            };
+
+            [0, 1].map(|m| energy(1, m) - energy(0, 0))
+        });
+
+        let mut builder = HamiltonianBuilder::new(graph, inputs, structure, basis, red_mass);
+        pair_terms(&mut builder, |pair| &pair.pair, rot_energy_factor, stark_factor, dipole);
+        long_range_term(&mut builder, long_range);
+
+        // the matrices of a field do not depend on its strength and detuning
+        let system = builder.system();
+        let channels = system.channels();
+        let field_blocks = derived!(system.graph(), no_eq, |structure, basis, channels| {
+            let (_, DressedPair { pair, fields, .. }) = &*structure;
+
+            (fields.iter())
+                .map(|(polarization, field)| {
+                    let coupling = field.coupling(&pair.rotor_a.rot, polarization.polarization())
+                        + field.coupling(&pair.rotor_b.rot, polarization.polarization());
+
+                    [field.photons(), coupling]
+                        .map(|operator| Arc::new(channels.angular_blocks(operator.assemble_blocks(&basis))))
+                })
+                .collect::<Vec<_>>()
+        });
+        let field_terms = derived!(system.graph(), no_eq, |microwaves, field_blocks, transitions| {
+            (microwaves.iter().zip(field_blocks.iter()))
+                .flat_map(|((polarization, microwave), [photons, coupling])| {
+                    let transition = transitions[polarization.projection().unsigned_abs() as usize];
+
+                    [
+                        AsymptoticTerm {
+                            name: format!("photons_{}", polarization.name()).into(),
+                            factor: transition + au(&microwave.detuning),
+                            blocks: Arc::clone(photons),
+                        },
+                        AsymptoticTerm {
+                            name: format!("microwave_{}", polarization.name()).into(),
+                            factor: au(&microwave.rabi_frequency),
+                            blocks: Arc::clone(coupling),
+                        },
+                    ]
+                })
+                .collect::<Vec<_>>()
+        });
+        system.asymptotic_terms(field_terms);
+
+        builder.build()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use cc_math_utils::assert_approx_eq;
+    use coupled_chan_rs::coupled_chan::Interaction;
+    use coupled_chan_rs::coupled_chan::multi_channel::Matrix;
+    use coupled_chan_rs::hilbert_space::faer::Side;
+    use serde_json::{
+        Value,
+        json,
+    };
+
+    use super::*;
+    use crate::{
+        MoleculeShieldingBasis,
+        MoleculeShieldingParams,
+        MoleculeShieldingProblem,
+    };
+
+    type Shielding = System<MicrowaveShieldingInputs>;
+
+    const MHZ: f64 = 1.5198298460570e-10;
+
+    /// Spin-free bosonic molecules with `n ≤ 1`, up to 2 absorbed photons, even `l ≤ l_max`, the
+    /// total projection 0.
+    fn basis(l_max: u32, photon_exchange: u32) -> Value {
+        json!({
+            "name": "M", "s": 0, "i_a": 0, "i_b": 0,
+            "n_max": 1, "photons_max": 2, "photon_exchange": photon_exchange,
+            "l": { "l_max_projections": l_max }, "l_parity": "even", "projection": 0
+        })
+    }
+
+    fn microwave(rabi_frequency: f64, detuning: f64) -> Value {
+        json!({ "rabi_frequency": [rabi_frequency, "MHz"], "detuning": [detuning, "MHz"] })
+    }
+
+    fn caf(microwaves: Value) -> Value {
+        json!({
+            "microwaves": microwaves,
+            "red_mass": [29.480497, "u"], "rot_const": [10.267, "GHz"], "dipole": [3.07, "D"]
+        })
+    }
+
+    /// NaCs in the fields `σ+` and `π` with the Rabi frequencies 10 MHz, the latter detuned by 10
+    /// MHz.
+    fn nacs(detuning_sigma: f64) -> Value {
+        json!({
+            "microwaves": { "sigma_plus": microwave(10.0, detuning_sigma), "pi": microwave(10.0, 10.0) },
+            "red_mass": [77.9, "u"], "rot_const": [1.74, "GHz"], "dipole": [4.6, "D"]
+        })
+    }
+
+    fn inputs(basis: Value, params: Value) -> (MicrowaveShieldingBasis, MicrowaveShieldingParams) {
+        (
+            serde_json::from_value(basis).unwrap(),
+            serde_json::from_value(params).unwrap(),
+        )
+    }
+
+    fn system(basis: Value, params: Value) -> Shielding {
+        let (basis, params) = inputs(basis, params);
+        MicrowaveShieldingProblem::validate(&basis, &params).unwrap();
+
+        MicrowaveShieldingProblem::system(basis, params)
+    }
+
+    /// The threshold in MHz of the channel `index`.
+    fn threshold(system: &mut Shielding, index: usize) -> f64 {
+        system.asymptotic_states().eigenstates.levels.asymptote[index] / MHZ
+    }
+
+    /// The upper dressed state of a molecule in resonant fields: its energy `E` in MHz and the
+    /// population `v²` of `|1 1⟩` and `|1 0⟩` for the fields `(Ω, Δ)` in `σ+` and `π`, by bisection
+    /// of `E = Σ (Ω / 2)² / (E + Δ)`.
+    fn upper_state(fields: [(f64, f64); 2]) -> (f64, [f64; 2]) {
+        let (mut low, mut high) = (0.0, 1e3);
+        for _ in 0..200 {
+            let e = (low + high) / 2.0;
+            let sum: f64 = fields.iter().map(|(rabi, detuning)| rabi * rabi / 4.0 / (e + detuning)).sum();
+            if sum > e { low = e } else { high = e }
+        }
+        let ratios = fields.map(|(rabi, detuning)| (rabi / 2.0 / (low + detuning)).powi(2));
+        let norm = 1.0 + ratios[0] + ratios[1];
+
+        (low, ratios.map(|x| x / norm))
+    }
+
+    /// Numbers of channels counted by an independent program.
+    #[test]
+    fn test_channels() {
+        let sigma = || caf(json!({ "sigma_plus": microwave(10.0, 0.0) }));
+        for (params, photon_exchange, l_max, expected) in [
+            (sigma(), 0, 0, 7),
+            (sigma(), 0, 6, 93),
+            // no effect for one field
+            (sigma(), 2, 6, 93),
+            (nacs(6.0), 0, 0, 17),
+            (nacs(6.0), 1, 0, 26),
+            (nacs(6.0), 2, 0, 30),
+            (nacs(6.0), 1, 6, 366),
+        ] {
+            let size = system(basis(l_max, photon_exchange), params).channels().size();
+            assert_eq!(size, expected, "photon_exchange = {photon_exchange}, l_max = {l_max}");
+        }
+
+        let mut system = system(basis(0, 0), nacs(6.0));
+        let names: Vec<_> = system.asymptotic_terms().iter().map(|term| term.name.clone()).collect();
+        assert_eq!(
+            names.join(" "),
+            "rotor_energy stark photons_sigma_plus microwave_sigma_plus photons_pi microwave_pi"
+        );
+    }
+
+    /// The threshold of two molecules in the upper dressed state, from a calculation with an
+    /// independent program (5 decimal places). It is near `−Δ + √(Ω² + Δ²)`, the value in the
+    /// rotating-wave approximation, and keeps its index.
+    #[test]
+    fn test_one_field_threshold() {
+        for (rabi, detuning, expected) in [
+            (10.0, 0.0, 9.99970),
+            (10.0, 1.0, 9.04957),
+            (10.0, 10.0, 4.14198),
+            (100.0, 0.0, 99.96949),
+            (100.0, -50.0, 161.77896),
+        ] {
+            // the mirror image of σ+ has the same thresholds
+            for field in ["sigma_plus", "sigma_minus"] {
+                let params = caf(json!({ field: microwave(rabi, detuning) }));
+                let actual = threshold(&mut system(basis(0, 0), params), 2);
+
+                assert!((actual - expected).abs() < 1e-5, "{field}, {rabi}, {detuning}: {actual}");
+                let rotating_wave = -detuning + f64::hypot(rabi, detuning);
+                assert_approx_eq!(actual, rotating_wave, 4e-4, "{field}, {rabi}, {detuning}");
+            }
+        }
+    }
+
+    /// The first-order dipole–dipole interaction of two molecules in the upper dressed state
+    /// couples `l = 0` to `l = 2` by `(4 / 3) ⟨2 0|C^(2)_0|0 0⟩ u² (v_π² − v_σ² / 2)` with `⟨2
+    /// 0|C^(2)_0|0 0⟩ = 1 / √5`, the populations `v²` of the states excited by each field and `u²`
+    /// of the ground state. It vanishes at `v_σ² = 2 v_π²`.
+    #[test]
+    fn test_two_fields() {
+        let mut couplings = vec![];
+        for detuning in [2.0, 5.0, 5.5, 6.0, 8.0, 12.0] {
+            let (energy, [v_sigma, v_pi]) = upper_state([(10.0, detuning), (10.0, 10.0)]);
+            let mut system = system(basis(2, 1), nacs(detuning));
+            let states = system.asymptotic_states();
+            let levels = &states.eigenstates.levels;
+
+            // the upper state in l = 0, and the state of l = 2 with the same threshold
+            let s_wave = 13;
+            let threshold = levels.asymptote[s_wave];
+            assert_approx_eq!(threshold / MHZ, 2.0 * energy, 5e-4, "detuning = {detuning}");
+            let d_wave: Vec<usize> = (0..levels.l.len())
+                .filter(|&i| levels.l[i] == 2 && (levels.asymptote[i] - threshold).abs() < 1e-9 * MHZ)
+                .collect();
+            assert_eq!(d_wave.len(), 1);
+
+            let transformation = &states.eigenstates.transformation;
+            let masking: Arc<Matrix> = Arc::clone(&system.radial_terms()[0].masking);
+            let dipole_dipole = transformation.transpose() * &*masking * transformation;
+            let coupling = dipole_dipole[(s_wave, d_wave[0])].abs();
+
+            let expected = 4.0 / 3.0 / f64::sqrt(5.0) * (1.0 - v_sigma - v_pi) * (v_pi - v_sigma / 2.0);
+            // off-resonant states are admixed with amplitudes of Ω / 4B = 1.4e-3, which changes the
+            // coupling, of at most 0.07, by less than 1e-4
+            assert!((coupling - expected.abs()).abs() < 1e-4, "{detuning}: {coupling} {expected}");
+            couplings.push(expected);
+        }
+
+        // cancelled between 5.5 and 6 MHz
+        assert!(couplings[2] * couplings[3] < 0.0);
+    }
+
+    /// Energies of `H` in ascending order at the distance `r`, without the centrifugal energy.
+    fn energies<I: Send + Sync + 'static>(system: &mut System<I>, r: f64) -> Vec<f64> {
+        let asymptotic = system.asymptotic();
+        let mut hamiltonian = asymptotic.as_matrix();
+        for term in system.radial_terms().iter() {
+            hamiltonian += &*term.masking * term.curve.value(r);
+        }
+
+        hamiltonian.self_adjoint_eigenvalues(Side::Lower).unwrap()
+    }
+
+    /// Without the coupling to the fields, the energies for every number of photons are those of
+    /// `molecule shielding` for the remaining projection, shifted by the energy of the photons.
+    #[test]
+    fn test_uncoupled_fields() {
+        let common = json!({
+            "electric_field": [10.0, "kV/cm"], "red_mass": [30.0, "u"],
+            "rot_const": [10.0, "GHz"], "dipole": [3.0, "D"],
+            "long_range": { "lennard_jones": { "d_e": [100.0, "cm_inv"], "r_e": [7.0, "bohr"] } }
+        });
+        let mut basis_recipe = basis(2, 0);
+        basis_recipe["n_max"] = json!(4);
+        basis_recipe["n_tilde_max"] = json!(1);
+        let mut params = common.clone();
+        params["microwaves"] = json!({ "sigma_plus": microwave(0.0, 30.0) });
+        let mut shielding = system(basis_recipe, params);
+        let frequency = shielding.asymptotic_terms()[2].factor;
+
+        let mut expected = vec![];
+        for photons in 0..=2 {
+            let recipe = json!({
+                "name": "M", "s": 0, "i_a": 0, "i_b": 0, "n_max": 4, "n_tilde_max_p": 1,
+                "l": { "l_max_projections": 2 }, "l_parity": "even", "projection": photons
+            });
+            let recipe: MoleculeShieldingBasis = serde_json::from_value(recipe).unwrap();
+            let params: MoleculeShieldingParams = serde_json::from_value(common.clone()).unwrap();
+            let mut without_photons = MoleculeShieldingProblem::system(recipe, params);
+
+            expected.extend(
+                energies(&mut without_photons, 50.0)
+                    .iter()
+                    .map(|e| e - photons as f64 * frequency),
+            );
+        }
+        expected.sort_by(f64::total_cmp);
+
+        let actual = energies(&mut shielding, 50.0);
+        assert_eq!(actual.len(), expected.len());
+        for (actual, expected) in actual.iter().zip(expected) {
+            assert!((actual - expected).abs() < 1e-13 * frequency, "{actual} {expected}");
+        }
+    }
+
+    #[test]
+    fn test_validate() {
+        let error = |basis: Value, params: Value| {
+            let (basis, params) = inputs(basis, params);
+
+            MicrowaveShieldingProblem::validate(&basis, &params).map_err(|error| format!("{error:#}"))
+        };
+        let equal = json!({ "sigma_plus": microwave(10.0, 6.0), "pi": microwave(5.0, 6.0) });
+
+        let mut ground = basis(0, 0);
+        ground["n_max"] = json!(0);
+        assert!(error(ground, nacs(6.0)).unwrap_err().contains("n_max >= 1"));
+        assert!(error(basis(0, 0), caf(json!({}))).unwrap_err().contains("no field"));
+        let message = error(basis(0, 0), caf(equal.clone())).unwrap_err();
+        assert!(message.contains("sigma_plus and pi have equal frequencies"), "{message}");
+        let unit = json!({ "pi": { "rabi_frequency": [1, "MHz"], "detuning": [1, "parsec"] } });
+        assert!(
+            error(basis(0, 0), caf(unit))
+                .unwrap_err()
+                .contains("detuning of the field pi")
+        );
+
+        // the static field splits the transitions of σ and π, not those of σ+ and σ−
+        let in_field = |microwaves| {
+            let mut params = caf(microwaves);
+            params["electric_field"] = json!([1, "kV/cm"]);
+            error(basis(0, 0), params)
+        };
+        assert!(in_field(equal).is_ok());
+        let circular = json!({ "sigma_plus": microwave(10.0, 6.0), "sigma_minus": microwave(5.0, 6.0) });
+        assert!(in_field(circular).is_err());
+    }
+}
