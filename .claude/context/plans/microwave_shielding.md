@@ -2,7 +2,7 @@
 
 Goal: collisions of two identical polar molecules dressed by one or more microwave fields of different polarisations and frequencies,
 blue-detuned from `n = 0 → 1` (σ+ and π together remove the long-range well), optionally also in a static field along `z`.
-Status: subtasks 1 to 3 and 5 done, 4 started; details marked (?) are proposals the author has not confirmed.
+Status: subtasks 1 to 3, 5 and 6 done, 4 started; details marked (?) are proposals the author has not confirmed.
 
 Papers: Karman, Hutson, PRL 121, 163401 (2018), arXiv:1806.03608 (method); arXiv:1908.01759 (elliptical polarisation);
 Dutta, Mukherjee, Hutson, arXiv:2501.03170 (`Ω` convention, basis sizes, scaling). Karman et al., PRX Quantum 6, 020358 (2025), arXiv:2501.08095 (double shielding, σ+ and π). Read as arXiv HTML (the last one in part); rates are only in their figures.
@@ -220,7 +220,8 @@ NaCs, `Ω_σ = Ω_π = Δ_π = 10 MHz`, 100 nK, `ℳ = 0`, `g = 2`, `r_min = 250
    a. `cc_system`: states given by the problem, found among the channels; tested on a toy with a degenerate level — done (`PreparedStates`);
    b. `cc_calculations`: the entrance variant, `exchange_factor`, schemas — done: `{ type: "prepared", name: "shielded", l: 0 }`, in the schemas of all problems with any
       string as the name; `coupled_chan_py` reads `exchange_factor` also without names;
-   c. `microwave shielding`: the vectors; tests against the known indices, and of elliptical fields with several `m_l`; example inputs — open.
+   c. `microwave shielding`: the vectors; tests against the known indices, and of elliptical fields with several `m_l`; example inputs — done: same channel and results as by index
+      for all points of the RbCs map (`l = 0`) and the NaCs inputs (`l = 0`, one also with `l ≤ 2`).
 
 Later: spins (RM-4), Van Vleck term
 (degenerate groups of states instead of `van_vleck_in_eigenbases` with product energies).

@@ -1,4 +1,4 @@
-<!-- synced: b00f25e -->
+<!-- synced: e0eb19d -->
 # problems (`problems/*`)
 
 Concrete problems run by the CLI, each a workspace member of its own, written like a crate outside the workspace: `src/lib.rs`
@@ -64,10 +64,13 @@ behind the feature with the name of its crate.
 ### `problems/molecule_shielding`, `src/microwave.rs` — `"microwave shielding"` (RM-18)
 - The same molecules in microwave fields near `n = 0 → 1`, optionally in a static field. `MicrowaveShieldingBasis` (as above with `n_tilde_max`, and `photons_max`,
   `photon_exchange`, `kept_energies: Option<Vec<i32>>`: truncation by the field-free energy in units of `B`, not scanned), `MicrowaveShieldingParams` (as above and `microwaves: BTreeMap<FieldPolarization, Microwave { rabi_frequency, detuning, ellipticity }>`).
-- `projection` is `ℳ`, with the photons; `projection_parity: Parity` (default all) for elliptical fields. Channels have no names (the photons are shared by the pair): entrance by index.
+- `projection` is `ℳ`, with the photons; `projection_parity: Parity` (default all) for elliptical fields. Channels have no names, except the prepared state `shielded` (entrance `{ type: "prepared", name: "shielded" }`).
 - Private `DressedPair { pair, fields, photons_max }` — structure: `RotorRotor`, then a photon factor for each field; `allows_photons`, `photon_projection`, `field_free_energy`.
 - Asymptotic terms `photons_{pol}` (factor: transition in the static field + detuning) and `microwave_{pol}` (factor `Ω`), in a list node, as the number of
   fields depends on the input; their matrices are in a node that depends on the ellipticities, not on `Ω` and the detuning.
+- `src/microwave/shielded.rs` (private) — the state `shielded`, both molecules in the upper dressed state: `near_resonant_states` of one molecule (`|0̃ 0⟩`; `|1̃ m⟩` with
+  a photon absorbed from a field of this `|m|`), `UpperState::new` (highest eigenstate there), `shielded_pairs` (product for every even `l` and `m_l`, as
+  `PreparedStates`). Not given with nonzero spins.
 - Modifiers: basis `l`, `n_max`, `photons_max`, `photon_exchange`; params and search `electric_field`, `red_mass`; params and levels also `rabi_frequency`,
   `detuning`, `ellipticity` (`FieldChange { field, value }`, column `detuning[sigma_plus]`; panics for a missing field).
 - `validate` — `n_max ≥ 1`, `kept_energies` with 0, at least one field, no equal frequencies, ellipticity only of circular fields, up to 45° and without a fixed `projection`.
