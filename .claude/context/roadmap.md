@@ -56,7 +56,7 @@ whole; read a plan file only when working on it.
   with accurate integrals — done (branch `experimental`) — plans/wave_functions.md
 
 - RM-18 **problems, atomic_systems** — `microwave shielding`: molecules dressed by one or more microwave fields (σ+, σ−, π) with photon-number
-  factors, optionally in a static field — designing — plans/microwave_shielding.md
+  factors, optionally in a static field — in progress (branch `experimental`) — plans/microwave_shielding.md
 
 Obstacles to creating problems and calculations and to reading results, not yet plans:
 `plans/usability.md`.

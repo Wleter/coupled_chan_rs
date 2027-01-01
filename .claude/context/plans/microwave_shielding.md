@@ -2,7 +2,7 @@
 
 Goal: collisions of two identical polar molecules dressed by one or more microwave fields of different polarisations and frequencies,
 blue-detuned from `n = 0 → 1` (σ+ and π together remove the long-range well), optionally also in a static field along `z`.
-Status: designed, nothing implemented; details marked (?) are proposals the author has not confirmed.
+Status: subtask 1 done; details marked (?) are proposals the author has not confirmed.
 
 Papers: Karman, Hutson, PRL 121, 163401 (2018), arXiv:1806.03608 (method); arXiv:1908.01759 (elliptical polarisation);
 Dutta, Mukherjee, Hutson, arXiv:2501.03170 (`Ω` convention, basis sizes, scaling). Karman et al., PRX Quantum 6, 020358 (2025), arXiv:2501.08095 (double shielding, σ+ and π). Read as arXiv HTML (the last one in part); rates are only in their figures.
@@ -19,11 +19,12 @@ Not a flag of `"molecule shielding"`: there the basis states are asymptotic eige
 
 `H = h_a + h_b + H_mw + μ²/r³ · dipole_dipole + long_range + l(l + 1)/2μ_red r²`, `h = B n² − μ F cos θ`.
 
-Every field `i` has a polarisation `σ_i = +1, −1, 0` (σ+, σ−, π; axis `z`), a frequency `ω_i` and a photon factor `|N_i⟩` of its own, relative to
+Every field `i` has a polarisation, here `σ_i = +1, −1, 0` (σ+, σ−, π; axis `z`), a frequency `ω_i` and a photon factor `|N_i⟩` of its own, relative to
 the `N_0` of the field and shared by both molecules:
 
     H_mw = Σ_i { ω_i N_i − (√3/2) Ω_i Σ_X [C^(1)_σi(r̂_X) a_i + h.c.] },   ⟨N−1|a|N⟩ = 1,   (C_σ)† = (−1)^σ C_−σ
 
+- In general the polarisation is a real combination, `C_σ → Σ_q c_q C_q`: elliptical `σ+ cos ξ − σ− sin ξ`, tilted `π` with some `σ±`.
 - The fields have different frequencies, so their relative phase does not matter. Fields of equal frequency are one field of another
   polarisation (elliptical, tilted), not two: an input error.
 - `Ω = F_mw μ / √3` (`ħ = 1`), field-free. With one field a single molecule has the coupling `Ω/2` and dressed states `E_± = [−Δ ± √(Ω² + Δ²)]/2`.
@@ -33,7 +34,7 @@ the `N_0` of the field and shared by both molecules:
   first-order dipole–dipole interaction of the upper state (squared coefficients `v_σ²`, `v_π²`) vanishes at `v_σ² = 2 v_π²`.
 - No rotating-wave approximation within the kept `N_i`; `dipole_dipole` conserves every `N_i`.
 - Conserved: parity of `l`, exchange symmetry and `ℳ = m_a + m_b + m_l + Σ_i σ_i N_i`. `StateSelection::projection` is `ℳ`; 0 for
-  s-wave collisions of the upper states.
+  s-wave collisions of the upper states. An elliptical field conserves only the parity of `ℳ`, a tilted `π` field not even that.
 
 ## Basis
 
@@ -61,6 +62,15 @@ The same with σ+ and π, `n_max = 1`, `photons_max = 2`:
 | 1 | 26 | 366 | 726 |
 | 2 | 30 | 518 | 1058 |
 
+Elliptical and tilted fields, `n_max = 1`, `l_max = 6`; "truncated" keeps the asymptotic states near the initial one and `4B` above it, counted from the
+field-free energies:
+
+| fields | `ℳ = 0` | even `ℳ` | all `ℳ` | `ℳ = 0` truncated | even, truncated | all, truncated |
+|---|---|---|---|---|---|---|
+| one | 93 | 424 | 840 | 51 | 236 | 448 |
+| σ + π, `w = 1` | 366 | 1672 | 3360 | 190 | 872 | 1764 |
+| σ + π, `w = 2` | 518 | 2528 | 5040 | 273 | 1340 | 2660 |
+
 Papers: `n_max = 1`, `l_max = 6` for 1% (2018), `l_max = 12` (2025); `n_max = 2` with a static field.
 
 ## Input
@@ -74,13 +84,14 @@ Papers: `n_max = 1`, `l_max = 6` for 1% (2018), `l_max = 12` (2025); `n_max = 2`
                                 pi: { rabi_frequency: [10, "MHz"], detuning: [10, "MHz"] } },
                   electric_field: [0, "kV/cm"], long_range: ... }
 
+- An elliptical field has an angle `ξ` (`ellipticity`, default 0), which can be scanned; `validate` rejects a fixed `ℳ` with `ξ ≠ 0`.
 - Each polarisation at most once; `validate` checks that `microwaves` has exactly the `polarizations` and that no two frequencies are equal.
 - `n_tilde_max` (default `n_max`) truncates the static dressing. `rabi_frequency` and `detuning` are `Scalar<Energy>` meaning `h · value`,
   as `rot_const`.
 - Scans: `l`, `n_max`, `photons_max`, `photon_exchange`; `electric_field`, `red_mass`, and `rabi_frequency` and `detuning` of a field given by its
   polarisation (as `factor` of `custom`), these four also in bound-state searches;
   levels: all of them except `red_mass`.
-- Terms: asymptotic `rotor_energy`, `stark`, for every field `photons_{pol}` (factor `ω_i`) and `microwave_{pol}` (factor `√3Ω_i/2`); radial `dipole_dipole`, `long_range`.
+- Terms: asymptotic `rotor_energy`, `stark`, for every field `photons_{pol}` (factor `ω_i`) and `microwave_{pol}` (factor `Ω_i`; `√3/2` is in the operator); radial `dipole_dipole`, `long_range`.
 - Loss: the existing `reactive scattering scan`. Flux absorbed at `r_min` is short-range loss, `S` to other channels microwave-induced loss.
 
 ## Entrance channel
@@ -92,7 +103,7 @@ ascending energy, for `n_max` 1 and 2. First version (decided): entrance by inde
 With σ+ and π the index depends on the kept photons (position 10, 13, 14 in `l = 0` for `w` = 0, 1, 2), so it must be looked up again after changing the
 basis. It was constant over `Δ_σ = 2–12 MHz` at `Ω = 10`, `Δ_π = 10 MHz`; `Δ_σ = Δ_π` was not tried, and states may cross elsewhere.
 
-Names, subtask 5 (later, decided): the photons are shared, so a pair state is not a product of states of the molecules, as `ChannelName` requires.
+Names, subtask 6 (later, decided): the photons are shared, so a pair state is not a product of states of the molecules, as `ChannelName` requires.
 Proposal: an optional list of numbers of the pair in `ChannelName` (the `N_i`), and labels of the uncoupled states that the dressed ones become for
 `Ω → 0` at `Δ > 0`; the entrance is then `n = m = 0` for both and `N = 0`. Uncoupled states of equal energy and symmetry (`|1 0⟩|1 0⟩` and
 `|1 1⟩|1 −1⟩`) need a rule first. Changes `cc_system`, the datasets and `coupled_chan_py`.
@@ -117,16 +128,17 @@ NaCs, `Ω_σ = Ω_π = 10`, `Δ_π = 10 MHz`, `n_max = 1`:
 
 ## Subtasks
 
-1. `atomic_systems::microwave`: photon factors of any number of fields, `Polarization`, operators `photons()` and `coupling(rotations)` of each. Tests:
-   2×2 and 3×3 dressed states, hermiticity, conservation of `ℳ`, coupling 0 for the dark states — open.
-2. Problem `"microwave shielding"` with one or more fields, feature, schema. Tests: numbers of the prototype for one and two fields, `Ω = 0` against
+1. `atomic_systems::microwave`: `MicrowaveField` (photon factor; `photons()`, `coupling(rotation, polarization)` of one molecule), `Polarization` (any real
+   combination of σ−, π, σ+) — done.
+2. Problem `"microwave shielding"` with one or more fields, σ± also elliptical, feature, schema; selection of even or odd `ℳ`. Tests: numbers of the prototype for one and two fields, `Ω = 0` against
    `"molecule shielding"` for every `N`, checks of `validate`, index of the entrance over a scan — open.
 3. One field: example input for CaF, convergence of the loss in `r_min`, `r_max`, `l_max`, `n_max`, `photons_max`; comparison with the universal
    loss of CaF, 5e-10 cm³/s at 1 μK (arXiv:1908.01759), and the trends in the figures — open.
 4. Two fields: example input for NaCs, convergence in `photon_exchange`, loss and scattering length over `Δ_σ`. arXiv:2501.08095 has
-   `r_min = 250`, `r_max = 60000` bohr, and slightly elliptical fields (ξ = 3°, χ = 1°) in its loss figures, so only trends compare. If the basis is
-   too slow, truncate the asymptotic states by energy as there — open.
-5. Names of the channels — later.
+   `r_min = 250`, `r_max = 60000` bohr, and slightly elliptical fields (ξ = 3°, χ = 1°) in its loss figures, so only trends compare. Circular — open.
+5. Truncation of the basis to the asymptotic states near the initial one and about `4B` above it, as in arXiv:2501.08095, for elliptical σ with π and
+   tilted π fields (`ℳ` not conserved at all). Check against the full basis on a case where it is affordable — open.
+6. Names of the channels — later.
 
-Later: elliptical polarisation (`σ+ cos ξ − σ− sin ξ`; `ℳ` is not conserved, so all projections of one parity), spins (RM-4), Van Vleck term
+Later: spins (RM-4), Van Vleck term
 (degenerate groups of states instead of `van_vleck_in_eigenbases` with product energies).

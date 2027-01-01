@@ -109,6 +109,11 @@ definitions), `cc_calculations` (`potential_scalings.rs` uses the PEC/PES scalin
 - Operators of `RotorRotor` are assembled in bases of the dressed `space()` as they are (undressed rotation factors have
   `(n_max + 1)²` states).
 
+### `src/microwave.rs` — microwave fields dressing rotors (RM-18)
+- `MicrowaveField { photon_number: FactorId<i32> }` — `push(space, range)`, one factor for each field, shared by the molecules; `photons()` (`N`),
+  `coupling(&RotorRotation, Polarization)` of one molecule in units of `Ω = μF/√3` (`−(√3/2)(d a + h.c.)`, so `n = 0 → 1` has `Ω/2`).
+- `Polarization` — real normalised `[c_−1, c_0, c_1]`: `SIGMA_PLUS`, `SIGMA_MINUS`, `PI`, `new` (panics if not normalised), `elliptical(ξ)`, `components()`.
+
 ### `src/rotor_atom.rs` — rotor + atom on `FactorSpace`
 - `RotorAtomRecipe { rotor: RotorRecipe, atom, tram }` (`PartialEq`).
 - `RotorAtom { rotor: RotorSpins, atom: UncoupledAtom, tram }` — `push` (factor order `s, i, s_r,
