@@ -3,10 +3,11 @@
 //! Lett. 121, 163401 (2018), <https://doi.org/10.1103/PhysRevLett.121.163401>; two fields: Karman et
 //! al., PRX Quantum 6, 020358 (2025), <https://arxiv.org/abs/2501.08095>).
 //!
-//! The molecules are those of `molecule shielding` ([`crate`]), with the same monomer,
-//! dipole–dipole and long-range terms. Each microwave field of the frequency `ω` adds the energy `ω
-//! N` of its photons and its coupling to both molecules ([`MicrowaveField`]), proportional to its
-//! Rabi frequency `Ω = μ F / √3`. All static and microwave fields refer to the `z` axis.
+//! The molecules are those of `molecule shielding` ([`MoleculeShieldingProblem`]), with the same
+//! monomer, dipole–dipole and long-range terms. Each microwave field of the frequency `ω` adds the
+//! energy `ω N` of its photons and its coupling to both molecules ([`MicrowaveField`]),
+//! proportional to its Rabi frequency `Ω = μ F / √3`. All static and microwave fields refer to the
+//! `z` axis.
 //!
 //! # Basis
 //!
@@ -29,6 +30,8 @@
 //! The molecules share the photons, so a state of the pair is not a product of states of the
 //! molecules, and the channels have no names. The entrance channel is given by its index, which
 //! depends on the basis.
+//!
+//! [`MoleculeShieldingProblem`]: crate::MoleculeShieldingProblem
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
