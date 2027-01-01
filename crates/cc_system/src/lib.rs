@@ -20,6 +20,7 @@ mod channel_names;
 mod channel_states;
 mod hamiltonian;
 mod parameters;
+mod prepared_states;
 mod system;
 
 pub use channel_names::{
@@ -52,6 +53,12 @@ pub use incremental_graph::{
     derived,
 };
 pub use parameters::Parameters;
+pub use prepared_states::{
+    PreparedChannel,
+    PreparedChannels,
+    PreparedState,
+    PreparedStates,
+};
 pub use system::{
     AsymptoticTerm,
     Channels,

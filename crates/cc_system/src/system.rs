@@ -21,6 +21,7 @@ use crate::channel_states::{
     ChannelEnergies,
     ChannelStates,
 };
+use crate::prepared_states::PreparedStates;
 use crate::{
     Coupling,
     Parameters,
@@ -124,11 +125,12 @@ pub struct RadialTerm {
     pub curve: DynInteraction,
 }
 
-/// The node that names the asymptotic channels of a system.
+/// The node that names all or some of the asymptotic channels of a system.
 #[derive(Clone, Copy)]
 enum NamedChannels {
     States(Node<Option<ChannelStates>>),
     Energies(Node<Option<ChannelEnergies>>),
+    Prepared(Node<Option<PreparedStates>>),
 }
 
 /// A builder of a [`System`]: a [`GraphBuilder`] together with the problem's input handles `I`,
@@ -220,9 +222,10 @@ impl<I> SystemBuilder<I> {
 
     /// Sets the named asymptotic channels, eigenstates of the sum of the asymptotic terms.
     ///
-    /// For the values of the inputs at which the node is `None`, or if neither this nor
-    /// [`Self::channel_energies`] is called, the channels are found by diagonalising the asymptotic
-    /// Hamiltonian and have no names. The later call of these two replaces the earlier one.
+    /// For the values of the inputs at which the node is `None`, or if none of this,
+    /// [`Self::channel_energies`] and [`Self::prepared_states`] is called, the channels are found
+    /// by diagonalising the asymptotic Hamiltonian and have no names. The latest call of these
+    /// three replaces the earlier ones.
     pub fn channel_states(&mut self, states: Node<Option<ChannelStates>>) {
         self.named_channels = Some(NamedChannels::States(states));
     }
@@ -238,13 +241,23 @@ impl<I> SystemBuilder<I> {
         self.named_channels = Some(NamedChannels::Energies(energies));
     }
 
+    /// Sets the states in which the particles can be prepared, for a problem that does not name all
+    /// of its channels.
+    ///
+    /// The channels are found by diagonalising the asymptotic Hamiltonian and have no names, except
+    /// that those of the prepared states are known ([`AsymptoticStates::prepared`]). Where the node
+    /// is `None`, they are not.
+    pub fn prepared_states(&mut self, states: Node<Option<PreparedStates>>) {
+        self.named_channels = Some(NamedChannels::Prepared(states));
+    }
+
     /// Returns the system with the terms registered so far.
     ///
     /// The term lists, the asymptotic sum and the coupling of the system are computed on
     /// request; they panic if two asymptotic or two radial terms have the same name, or if
     /// a term does not match the channel layout. The asymptotic states panic if the given
     /// channel states or energies do not match the layout or are not eigenstates or eigenvalues of
-    /// the asymptotic terms, up to rounding errors.
+    /// the asymptotic terms, up to rounding errors, or if prepared states do not match the layout.
     pub fn build(mut self) -> System<I> {
         let channels = self.channels;
 
@@ -278,6 +291,8 @@ impl<I> SystemBuilder<I> {
                 }
                 Some(NamedChannels::Energies(energies)) => (cx.get(energies).as_ref().as_ref())
                     .map(|channels| AsymptoticStates::named_by_energy(&hamiltonian, channels)),
+                Some(NamedChannels::Prepared(states)) => (cx.get(states).as_ref().as_ref())
+                    .map(|prepared| AsymptoticStates::with_prepared(&hamiltonian, prepared)),
                 None => None,
             };
 

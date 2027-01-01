@@ -22,6 +22,10 @@ use crate::channel_names::{
     ParticleState,
     QuantumNumber,
 };
+use crate::prepared_states::{
+    PreparedChannels,
+    PreparedStates,
+};
 
 /// Largest elements of `UᵀU - 1`, and of the off-diagonal part of `UᵀHU` relative to the largest
 /// element of `H`, of the eigenstates `U` of `H`: far above the rounding errors, far below the
@@ -177,6 +181,9 @@ pub struct AsymptoticStates {
     /// which the diagonalisation cannot tell apart. Its name is then one of the names of these
     /// channels, and only sums over all of them are meaningful.
     pub mixed: Vec<bool>,
+    /// The channels of the states given by [`PreparedStates`], or `None` if the problem does not
+    /// give them. They have the signs of these states, also without `signs_given`.
+    pub prepared: Option<PreparedChannels>,
 }
 
 impl AsymptoticStates {
@@ -198,6 +205,24 @@ impl AsymptoticStates {
             names: None,
             signs_given: false,
             mixed,
+            prepared: None,
+        }
+    }
+
+    /// Diagonalises `hamiltonian` and finds the channels of the states `prepared`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `prepared` are not valid or do not match the blocks of `hamiltonian`
+    /// ([`PreparedChannels::find`]).
+    pub(crate) fn with_prepared(hamiltonian: &AngularBlocks, prepared: &PreparedStates) -> Self {
+        let mut states = Self::unnamed(hamiltonian);
+        let blocks: Vec<_> = block_ranges(hamiltonian).collect();
+        let channels = PreparedChannels::find(prepared, &blocks, &mut states.eigenstates, &mut states.mixed);
+
+        Self {
+            prepared: Some(channels),
+            ..states
         }
     }
 
@@ -275,6 +300,7 @@ impl AsymptoticStates {
             names: Some(names.reordered(&order)),
             signs_given: true,
             mixed: vec![false; size],
+            prepared: None,
         }
     }
 }
