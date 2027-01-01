@@ -1,4 +1,4 @@
-<!-- synced: 43db8b7 -->
+<!-- synced: ae37cc2 -->
 # cc_system
 
 Coupled-channel problem systems on an `incremental_graph` graph: parameters become graph inputs,
@@ -39,11 +39,13 @@ External: none.
 - `AsymptoticStates { eigenstates: Eigenstates, names: Option<ChannelNames>, signs_given, mixed: Vec<bool> }` — output of the system, ascending thresholds in each block, ties by labels. Private constructors: `unnamed(H)` (diagonalises), `named(H, channels)` (thresholds `diag(UᵀHU)`; panics unless orthonormal eigenstates within 1e-10; `states` = distinct pairs of particle labels, ordered by threshold, then labels), `named_by_energy(H, energies)` (diagonalises; panics if energies differ by > 1e-10 `max\|H\|`; `states` by threshold). `mixed`: diagonalised channel with a neighbour of equal threshold in its block.
 
 ### `src/prepared_states.rs` (RM-18)
-- For problems that name only some states. `PreparedStates { relative_fields, states: Vec<PreparedState { name, relative, block, vector }> }` given by a problem (`name`: any
-  string, e.g. `shielded`; approximate vectors are fine) → `PreparedChannels { relative_fields, channels: Vec<PreparedChannel { name, relative, index: Option, weight }> }`
+- For problems that name only some states. `PreparedStates { relative_fields, states: Vec<PreparedState { name, relative, exchange_factor, block, vector }> }` given by a problem (`name`: any
+  string, e.g. `shielded`; approximate vectors are fine) → `PreparedChannels { relative_fields, channels: Vec<PreparedChannel { name, relative, exchange_factor, index: Option, weight }> }`
   in `AsymptoticStates::prepared`, by the private `PreparedChannels::find`.
 - Takes the level (equal thresholds) with the largest part of the state; rotates its eigenstates so that the prepared ones come first, with their sign, and are not `mixed`.
   `index` is `None` for a weight of at most 1/2. Panics for equal names with equal relative motion, or another layout.
+- `PreparedChannels::index(name, relative fields) -> Result<usize, PreparedStateError>` (left out fields: any, first in the order of the states).
+  `AsymptoticStates::exchange_factor(index) -> Option<u32>`: from the names or the prepared state.
 
 ### `src/hamiltonian.rs` (RM-14)
 - `Structure<S>` = `(Arc<FactorSpace>, S)`; `structure_node(graph, recipe, push)`; `au(&Scalar)` — value in atomic units.

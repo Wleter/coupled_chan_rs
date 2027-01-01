@@ -1,4 +1,4 @@
-<!-- synced: bfb1a36 -->
+<!-- synced: ae37cc2 -->
 # cc_calculations
 
 Generic calculation framework over `cc_system::System`: JSON problem input → schema validation →
@@ -116,7 +116,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
 - Schemas of named parameters written from a `ModifierRegistry`, so the schema lists exactly the parameters that the run accepts:
   `name_grid_parameters` (grid of a `DependenceCalc`), `name_searched_parameters` (`dependant` of a search), `set_property_type`,
   `remove_unused_definitions`, `definition_name` (name in a `$ref`, also used by the CLI merge).
-- `name_channel_fields` — fields of `Problem::channel_fields` in the definition `EntranceName`, or only an index in `Entrance` without names. Only in
+- `name_channel_fields` — fields of `Problem::channel_fields` in the definition `EntranceName`, or only the variant `prepared` (always kept, any string as the name) without names. Only in
   `DynProblem::schema`: the schema that validates a run (`DynCalc::schema`) leaves the fields open, `ChannelNames::find` reports wrong ones.
 - `GridParams` is one shared definition with the structure (the CLI merge reads only this one). The `grid` of a calculation also has to match (`allOf`)
   `GridParameters(n)`: the names and value types at `start`, `end`, `name`/`values` and, recursively, `components`; `null` without modifiers.
@@ -155,7 +155,7 @@ External: `rayon`, `indicatif` (progress bar), `jsonschema` (input validation), 
   `mat_as_nested_vec(MatRef)`.
 
 ### `src/calculations/entrance.rs`, `channel_record.rs` (RM-6)
-- `Entrance` (untagged: `Index(usize)`, `Name(EntranceName)`), `EntranceName` (tag `type`: `Labels`, `Levels`, maps field → number);
+- `Entrance` (untagged: `Index(usize)`, `Name(EntranceName)`), `EntranceName` (tag `type`: `Labels`, `Levels`, maps field → number; or `Prepared { name, relative }`: a prepared state of `cc_system` by any string, `l`, `m_l` optional);
   `index(&AsymptoticStates) -> Result<usize>`. The grid modifier `entrance` is index-only.
 - Private `channel_record`: columns `channels` (struct list from `ChannelRow`s; `momentum` only for scattering; `mixed`, null without states; `degeneracy`,
   `label`, `levels` null without names) and `channel_fields` (`channels_type`/`channels_row`, `label_fields`, from `Option<&AsymptoticStates>`).

@@ -218,7 +218,8 @@ NaCs, `Ω_σ = Ω_π = Δ_π = 10 MHz`, 100 nK, `ℳ = 0`, `g = 2`, `r_min = 250
    and "Results, two fields". The input has no tilted π field yet, and elliptical σ with π was not run.
 6. Shielded state by name, see "Entrance channel":
    a. `cc_system`: states given by the problem, found among the channels; tested on a toy with a degenerate level — done (`PreparedStates`);
-   b. `cc_calculations`: the entrance variant, `exchange_factor`, schemas — open;
+   b. `cc_calculations`: the entrance variant, `exchange_factor`, schemas — done: `{ type: "prepared", name: "shielded", l: 0 }`, in the schemas of all problems with any
+      string as the name; `coupled_chan_py` reads `exchange_factor` also without names;
    c. `microwave shielding`: the vectors; tests against the known indices, and of elliptical fields with several `m_l`; example inputs — open.
 
 Later: spins (RM-4), Van Vleck term
