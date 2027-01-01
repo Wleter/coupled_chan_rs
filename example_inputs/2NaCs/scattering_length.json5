@@ -1,0 +1,19 @@
+// Scattering length in the fields σ+ and π, at a lower energy than the loss, as near a bound state it depends on the
+// energy. It converges faster than the loss in the partial waves and the exchange of photons.
+{
+  $schema: "../schemes/microwave_shielding_scheme.json",
+  defaults: ["NaCs_no_spins.json5", "fields.json5", "propagation.json5"],
+  basis_recipe: {
+    photon_exchange: 1,
+    l: {
+      l_max_projections: 4
+    }
+  },
+  calculation_parameters: {
+    // position of the upper dressed states among those with l = 0, which depends on the basis
+    entrance: 8,
+    energy: [1e-8, "Kelvin"],
+    r_max: [6e4, "bohr"],
+    save_filepath: "./example_analysis/outputs/nacs_2/scattering_length",
+  }
+}

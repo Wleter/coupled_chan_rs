@@ -1,0 +1,13 @@
+// Loss in the fields σ+ and π with the exchange of up to two photons between the fields, as in arXiv:2501.08095.
+{
+  $schema: "../schemes/microwave_shielding_scheme.json",
+  defaults: ["NaCs_no_spins.json5", "fields.json5", "propagation.json5"],
+  basis_recipe: {
+    photon_exchange: 2
+  },
+  calculation_parameters: {
+    // position of the upper dressed states among those with l = 0, which depends on the basis
+    entrance: 9,
+    save_filepath: "./example_analysis/outputs/nacs_2/loss_exchange_2",
+  }
+}

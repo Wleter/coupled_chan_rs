@@ -1,0 +1,14 @@
+// Loss in the fields σ+ and π with the exchange of up to three photons between the fields. At the detunings 6 and 7 MHz five
+// photons change it by about 10%.
+{
+  $schema: "../schemes/microwave_shielding_scheme.json",
+  defaults: ["NaCs_no_spins.json5", "fields.json5", "propagation.json5"],
+  basis_recipe: {
+    photon_exchange: 3
+  },
+  calculation_parameters: {
+    // position of the upper dressed states among those with l = 0, which depends on the basis
+    entrance: 9,
+    save_filepath: "./example_analysis/outputs/nacs_2/loss_exchange_3",
+  }
+}

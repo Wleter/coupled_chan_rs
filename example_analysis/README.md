@@ -9,6 +9,7 @@ tracked by git.
 | `li2.py` | `example_inputs/2li6` | ⁶Li₂ in a magnetic field: scattering length with and without a reaction, Feshbach resonances, levels, bound states |
 | `caf_2.py` | `example_inputs/2CaF` | Shielding of CaF collisions in a static electric field: levels, adiabats, elastic, inelastic and reactive rate constants |
 | `rbcs_2.py` | `example_inputs/2RbCs` | Microwave shielding of RbCs collisions: adiabats at a fixed orientation, loss over the Rabi frequency and the detuning |
+| `nacs_2.py` | `example_inputs/2NaCs` | Double microwave shielding of NaCs collisions: loss and scattering length over the detuning |
 
 ## Python environment
 
@@ -38,6 +39,12 @@ The commands are for bash, the times for 12 threads.
 
     for name in terms_circular terms_linear terms_dipole_dipole loss_detuning; do
         cargo run --release -p coupled_chan_cli -- problem -i example_inputs/2RbCs/$name.json5
+    done
+
+`nacs_2.py`, estimated from single points to take about 45 min, half of it in `loss_exchange_3`:
+
+    for name in loss_single loss_exchange_0 loss_exchange_1 loss_exchange_2 loss_exchange_3 scattering_length; do
+        cargo run --release -p coupled_chan_cli -- problem -i example_inputs/2NaCs/$name.json5
     done
 
 A calculation can be stopped: the points calculated so far are read, with a warning. Run it again with `--resume` to
@@ -73,3 +80,4 @@ only check that it runs, without showing the figures:
     MPLBACKEND=agg ../.venv/bin/python li2.py
     MPLBACKEND=agg ../.venv/bin/python caf_2.py
     MPLBACKEND=agg ../.venv/bin/python rbcs_2.py
+    MPLBACKEND=agg ../.venv/bin/python nacs_2.py

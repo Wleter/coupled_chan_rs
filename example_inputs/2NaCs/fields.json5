@@ -1,0 +1,11 @@
+// The fields σ+ and π of double shielding, as in arXiv:2501.08095. At the detuning 6 MHz of σ+ their dipole-dipole
+// interactions nearly cancel in first order.
+{
+  $schema: "../schemes/microwave_shielding_scheme.json",
+  parameters: {
+    microwaves: {
+      sigma_plus: { rabi_frequency: [10, "MHz"], detuning: [6, "MHz"] },
+      pi: { rabi_frequency: [10, "MHz"], detuning: [10, "MHz"] }
+    }
+  }
+}

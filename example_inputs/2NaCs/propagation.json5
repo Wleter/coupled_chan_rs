@@ -1,0 +1,40 @@
+// Part shared by the inputs of collisions: loss over the detuning of the field σ+, both molecules in the upper dressed
+// state, all flux that reaches r_min is lost. The fields are given in the inputs of the calculations.
+{
+  $schema: "../schemes/microwave_shielding_scheme.json",
+  calculation: "reactive scattering scan",
+  calculation_parameters: {
+    energy: [1e-7, "Kelvin"],
+
+    r_min: [250, "bohr"],
+    r_max: [3e4, "bohr"],
+
+    propagator: {
+      type: "quasi_adiabatic_log_deriv",
+      step: {
+        type: "local_wavelength",
+        dr_min: [1e-2, "bohr"],
+        dr_max: [1e2, "bohr"],
+        wave_ratio: 50
+      }
+    },
+    segment_change: [300, "bohr"],
+    long_range_propagator: {
+      type: "airy_log_deriv",
+      step: {
+        type: "error_estimated",
+        dr_min: [1e-1, "bohr"],
+        dr_max: [1e3, "bohr"],
+        tolerance: 1e-4
+      }
+    },
+
+    // the grid omits 10 MHz, where both fields have the same frequency and are not two fields
+    grid: {
+      type: "linear",
+      start: { detuning: { field: "sigma_plus", value: [0.25, "MHz"] } },
+      end: { detuning: { field: "sigma_plus", value: [14.75, "MHz"] } },
+      n: 30
+    }
+  }
+}
