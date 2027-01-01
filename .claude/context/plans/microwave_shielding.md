@@ -2,7 +2,7 @@
 
 Goal: collisions of two identical polar molecules dressed by one or more microwave fields of different polarisations and frequencies,
 blue-detuned from `n = 0 → 1` (σ+ and π together remove the long-range well), optionally also in a static field along `z`.
-Status: subtasks 1 and 2 done; details marked (?) are proposals the author has not confirmed.
+Status: subtasks 1 to 3 done; details marked (?) are proposals the author has not confirmed.
 
 Papers: Karman, Hutson, PRL 121, 163401 (2018), arXiv:1806.03608 (method); arXiv:1908.01759 (elliptical polarisation);
 Dutta, Mukherjee, Hutson, arXiv:2501.03170 (`Ω` convention, basis sizes, scaling). Karman et al., PRX Quantum 6, 020358 (2025), arXiv:2501.08095 (double shielding, σ+ and π). Read as arXiv HTML (the last one in part); rates are only in their figures.
@@ -129,6 +129,26 @@ NaCs, `Ω_σ = Ω_π = 10`, `Δ_π = 10 MHz`, `n_max = 1`:
 - Lowest adiabat of `|++⟩` relative to its threshold, `l ≤ 6`, `w = 1`, `Δ_σ = 6 MHz`: with σ+ alone −0.053 MHz at 2000 bohr, +0.036 at 1500; with both fields
   +0.0036 at 3000, +0.040 at 2000, +0.21 at 1500, no well above 1e-4 MHz at the 13 distances from 1500 to 60000 bohr.
 
+## Results, one field
+
+RbCs, 1 μK, `ℳ = 0`, `r_min = 100` bohr; `Ω` of the papers (half of ours). No `C₆` is needed: the papers' universal rate and `ā` are those of `μ⁴/6B` alone.
+
+- Rates of arXiv:1806.03608 have no factor `g = 2` (its color scales: probability 1 is `πħ/μk`), those of arXiv:1908.01759 have it.
+- `Ω = 20`, `Δ = 1 MHz`, `g = 1`: induced loss 1.32e-14, short range 3.9e-16 cm³/s; read from Fig. 3c: 1.24e-14 and 3.6e-16.
+- `Ω = 10`, `Δ = 1 MHz`, `g = 1`: elastic cross section 3.4e-10 cm² summed over `|ℳ| ≤ 3` (half of it from `ℳ ≠ 0`); text: 3.6e-10.
+- Unshielded CaF (`Ω = 0.01 MHz`, `g = 2`): 4.3e-10 cm³/s at 1 μK; the universal rate at zero energy is 5e-10.
+- Convergence at `Ω = 20`, `Δ = 1`, `g = 2`, induced and short-range loss in 1e-14 and 1e-16 cm³/s: `l_max` 2: 1.49, 139; 4: 2.07, 33; 6: 2.63, 8.0; 8: 2.62, 7.8;
+  12: 2.63, 8.3. `photons_max = 3` changes them by below 1% (`l_max = 4`), `n_max = 2` by 6% and 11% (only `l_max = 2` tried). `r_max` 1e4 to 6e4: below 2%.
+  `r_min` moves flux between the two, the sum is constant at 70 and 100 bohr.
+- Elliptical, `Ω = 10`, `Δ = 0`, `4ξ/π = 0.2`: short-range probability 7.8e-3 for `l_max = 4` and 2.0e-4 for 6, so 6 is needed: 424 channels, 750 s of one
+  thread (beside a parallel run) for a point.
+- The Airy propagator from 300 bohr is accurate through the avoided crossing (`Ω = 0.2`, `Δ = 1 MHz`, near 800 bohr): loss probabilities within 2e-5 of Manolopoulos
+  over the whole range, which takes 220 s in place of 15 s for a point.
+- Map over `Ω` and `Δ` (575 points, 21 min with 9 threads): the structure of Fig. 2 of arXiv:1806.03608. `flux_defect` is above 1e-2 at 4 points (CALC-28), but that
+  of the entrance channel at most 6e-4.
+- Adiabats at a fixed orientation (Fig. 3 of arXiv:1908.01759) follow from the `l = 0` to 2 block of `dipole_dipole` from `hamiltonian terms`. The
+  lower panels of the paper have the thresholds of `Ω = 0.5 MHz`, not of 0.2 as in its caption.
+
 ## Subtasks
 
 1. `atomic_systems::microwave`: `MicrowaveField` (photon factor; `photons()`, `coupling(rotation, polarization)` of one molecule), `Polarization` (any real
@@ -140,8 +160,8 @@ NaCs, `Ω_σ = Ω_π = 10`, `Δ_π = 10 MHz`, `n_max = 1`:
       CLI and schema — done. First run: CaF, σ+, `Δ = 1 MHz`, 1 μK, `l ≤ 4`, `ℳ = 0`, `r_min = 100`, `r_max = 2e4` bohr, no `C₆`: loss (inelastic + short-range)
       4.5e-11, 4.5e-13, 1.9e-13 cm³/s at `Ω` = 1, 26, 51 MHz. Not converged or compared yet: the flux defect at 51 MHz is 1.5e-5, a tenth of
       the loss probability 1.6e-4. About 20 s of CPU time for each point (60 channels, dev build).
-3. One field: example input for CaF, convergence of the loss in `r_min`, `r_max`, `l_max`, `n_max`, `photons_max`; comparison with the universal
-   loss of CaF, 5e-10 cm³/s at 1 μK (arXiv:1908.01759), and the trends in the figures — open.
+3. One field — done for RbCs, the spin-free molecule of the papers (author: the four adiabat panels and a heatmap): `example_inputs/2RbCs`,
+   `example_analysis/rbcs_2.py`; see "Results, one field". A map over `Ω` and the ellipticity (Fig. 1 of arXiv:1908.01759) waits for subtask 5.
 4. Two fields: example input for NaCs, convergence in `photon_exchange`, loss and scattering length over `Δ_σ`. arXiv:2501.08095 has
    `r_min = 250`, `r_max = 60000` bohr, and slightly elliptical fields (ξ = 3°, χ = 1°) in its loss figures, so only trends compare. Circular — open.
 5. Truncation of the basis to the asymptotic states near the initial one and about `4B` above it, as in arXiv:2501.08095, for elliptical σ with π and
