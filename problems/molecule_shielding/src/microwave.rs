@@ -36,11 +36,20 @@
 //!
 //! # Channels
 //!
-//! The molecules share the photons, so a state of the pair is not a product of states of the
-//! molecules, and the channels have no names. The entrance channel is given by its index, which
-//! depends on the basis.
+//! The channels have no names, except for the state that the fields shield: both molecules in the
+//! upper of their dressed states, whatever the sign of the detunings, and no photons exchanged
+//! between the fields. It is the prepared state `shielded`, with `l` and `m_l`, e.g. for the
+//! entrance channel `{ "type": "prepared", "name": "shielded", "l": 0 }`. It is the product of the
+//! upper states of each molecule, which are found in the near-resonant states alone, so it slightly
+//! differs from the channel, by off-resonant states.
+//!
+//! Molecules with nonzero spins `s`, `i_a` or `i_b` have this state for every state of the spins.
+//! It is then not given, and the entrance channel has to be given by its index, which depends on
+//! the basis.
 //!
 //! [`MoleculeShieldingProblem`]: crate::MoleculeShieldingProblem
+
+mod shielded;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -80,6 +89,10 @@ use coupled_chan_rs::unit_systems::atomic_units;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Number;
+use shielded::{
+    UpperState,
+    near_resonant_states,
+};
 
 use crate::{
     long_range_term,
@@ -332,6 +345,11 @@ impl DressedPair {
         }
     }
 
+    /// Returns the number of photons `N_i` of every field in the product state `labels`.
+    fn photon_numbers(&self, labels: ProductState) -> Vec<i32> {
+        self.fields.iter().map(|(_, field)| labels[field.photon_number]).collect()
+    }
+
     /// Returns the total number of photons `Σ_i N_i` in the product state `labels`.
     fn photons(&self, labels: ProductState) -> i32 {
         self.fields.iter().map(|(_, field)| labels[field.photon_number]).sum()
@@ -546,15 +564,20 @@ impl Problem for MicrowaveShieldingProblem {
                 })
                 .collect::<Vec<_>>()
         });
-        let field_terms = derived!(system.graph(), no_eq, |microwaves, field_blocks, transitions| {
-            (microwaves.iter().zip(field_blocks.iter()))
-                .flat_map(|((polarization, microwave), [photons, coupling])| {
-                    let transition = transitions[polarization.projection().unsigned_abs() as usize];
-
+        let frequencies = derived!(system.graph(), |microwaves, transitions| {
+            (microwaves.iter())
+                .map(|(polarization, microwave)| {
+                    transitions[polarization.projection().unsigned_abs() as usize] + au(&microwave.detuning)
+                })
+                .collect::<Vec<_>>()
+        });
+        let field_terms = derived!(system.graph(), no_eq, |microwaves, field_blocks, frequencies| {
+            (microwaves.iter().zip(field_blocks.iter()).zip(frequencies.iter()))
+                .flat_map(|(((polarization, microwave), [photons, coupling]), &frequency)| {
                     [
                         AsymptoticTerm {
                             name: format!("photons_{}", polarization.name()).into(),
-                            factor: transition + au(&microwave.detuning),
+                            factor: frequency,
                             blocks: Arc::clone(photons),
                         },
                         AsymptoticTerm {
@@ -567,6 +590,44 @@ impl Problem for MicrowaveShieldingProblem {
                 .collect::<Vec<_>>()
         });
         system.asymptotic_terms(field_terms);
+
+        // one molecule in the fields, then the pair
+        let near_resonant = derived!(system.graph(), no_eq, |structure, dressed, rotor| {
+            let (_, pair) = &*structure;
+            let has_spins = [rotor.s, rotor.i_a, rotor.i_b].iter().any(|spin| spin.double_value() != 0);
+
+            (!has_spins).then(|| near_resonant_states(&dressed, pair))
+        });
+        let shielded = derived!(
+            system.graph(),
+            no_eq,
+            |structure,
+             dressed,
+             basis,
+             near_resonant,
+             rot_energy_factor,
+             stark_factor,
+             microwaves,
+             polarizations,
+             frequencies| {
+                let (_, dressed_pair) = &*structure;
+                let rotation = &dressed_pair.pair.rotor_a.rot;
+                let near_resonant = Option::as_ref(&near_resonant)?;
+
+                let mut hamiltonian = monomer_hamiltonian(rotation, *rot_energy_factor, *stark_factor);
+                let fields = dressed_pair.fields.iter().zip(microwaves.values());
+                for (((_, field), microwave), (&polarization, &frequency)) in
+                    fields.zip(polarizations.iter().zip(frequencies.iter()))
+                {
+                    hamiltonian += field.photons() * frequency;
+                    hamiltonian += field.coupling(rotation, polarization) * au(&microwave.rabi_frequency);
+                }
+                let upper = UpperState::new(&dressed, dressed_pair, near_resonant, &hamiltonian);
+
+                Some(upper.shielded_pairs(&dressed, dressed_pair, &basis))
+            }
+        );
+        system.prepared_states(shielded);
 
         builder.build()
     }
@@ -801,6 +862,127 @@ mod tests {
 
         // cancelled between 5.5 and 6 MHz
         assert!(couplings[2] * couplings[3] < 0.0);
+    }
+
+    /// The index and the weight of the state `shielded` with its `l` and `m_l`.
+    fn shielded(system: &mut Shielding) -> Vec<([i32; 2], usize, f64)> {
+        let states = system.asymptotic_states();
+        let prepared = states.prepared.as_ref().unwrap();
+
+        (prepared.channels.iter())
+            .map(|channel| {
+                let relative = [0, 1].map(|i| channel.relative[i].double_value() / 2);
+                let index = channel.index.expect("the state is clear");
+                assert_eq!(states.exchange_factor(index), Some(2));
+
+                (relative, index, channel.weight)
+            })
+            .collect()
+    }
+
+    /// The state `shielded` with `l = 0` has the indices found by its threshold `2 E_+` in an
+    /// independent program, and the same threshold in the higher `l`, where `m_l = 0`.
+    #[test]
+    fn test_shielded_state() {
+        let sigma = |detuning| caf(json!({ "sigma_plus": microwave(10.0, detuning) }));
+        let kept = |photon_exchange| with_energies(basis(4, photon_exchange), &[0, 4]);
+        for (recipe, params, expected) in [
+            (basis(4, 0), sigma(1.0), 2),
+            (basis(4, 0), sigma(-5.0), 2),
+            (basis(4, 0), nacs(6.0), 10),
+            (basis(4, 1), nacs(6.0), 13),
+            (basis(4, 2), nacs(6.0), 14),
+            (kept(0), nacs(6.0), 6),
+            (kept(1), nacs(6.0), 8),
+            (kept(2), nacs(6.0), 9),
+            (kept(3), nacs(9.75), 9),
+        ] {
+            let mut system = system(recipe, params);
+            let found = shielded(&mut system);
+            let states = system.asymptotic_states();
+
+            assert_eq!(found[0].1, expected, "{found:?}");
+            assert_eq!(found.iter().map(|x| x.0).collect::<Vec<_>>(), [[0, 0], [2, 0], [4, 0]]);
+            for (relative, index, weight) in found {
+                assert!(weight > 0.999, "{relative:?}: {weight}");
+                assert_eq!(states.eigenstates.levels.l[index], relative[0] as u32);
+                assert_eq!(states.eigenstates.states[index], states.eigenstates.states[expected]);
+            }
+        }
+    }
+
+    /// The threshold of the state `shielded` in one field is `−Δ + √(Ω² + Δ²)`, the value of the
+    /// rotating-wave approximation, which no other channel of `l = 0` has.
+    #[test]
+    fn test_shielded_state_threshold() {
+        for field in ["sigma_plus", "sigma_minus", "pi"] {
+            for detuning in [-20.0, -1.0, 0.0, 1.0, 20.0] {
+                let mut system = system(basis(0, 0), caf(json!({ field: microwave(10.0, detuning) })));
+                let (_, index, weight) = shielded(&mut system)[0];
+                let expected = -detuning + f64::hypot(10.0, detuning);
+
+                assert!(weight > 0.999, "{field}, {detuning}: {weight}");
+                // the error is that of `test_one_field_threshold`
+                assert_approx_eq!(threshold(&mut system, index), expected, 1e-3, "{field}, {detuning}");
+                let near = (0..system.channels().size())
+                    .filter(|&i| (threshold(&mut system, i) - expected).abs() < 0.1)
+                    .count();
+                assert_eq!(near, 1, "{field}, {detuning}");
+            }
+        }
+    }
+
+    /// In an elliptical field the channels of all `m_l` have equal thresholds. The state `shielded`
+    /// is a channel for each of them, in which no other `m_l` is mixed.
+    #[test]
+    fn test_shielded_state_elliptical() {
+        let mut system = system(all_projections(2, 0, "even"), elliptical("sigma_plus", 10.0));
+        let found = shielded(&mut system);
+        let states = system.asymptotic_states();
+
+        // only even `m_l`, as the state conserves the parity of the other projections
+        let relative: Vec<_> = found.iter().map(|x| x.0).collect();
+        assert_eq!(relative, [[0, 0], [2, -2], [2, 0], [2, 2]]);
+        let state = states.eigenstates.states[found[0].1];
+        for (relative, index, weight) in found {
+            assert!(weight > 0.999, "{relative:?}: {weight}");
+            assert!(!states.mixed[index]);
+            assert_eq!(states.eigenstates.states[index], state);
+        }
+    }
+
+    /// A static field shifts `|1̃ 0⟩` and `|1̃ ±1⟩` differently, by much more than `Ω` and `Δ`. Both
+    /// fields still shift the ground state up, by `Ω² / 4Δ` for each molecule if `Ω ≪ Δ`.
+    #[test]
+    fn test_shielded_state_static_field() {
+        let mut recipe = basis(0, 0);
+        recipe["n_max"] = json!(4);
+        recipe["n_tilde_max"] = json!(1);
+
+        for field in ["sigma_plus", "pi"] {
+            let energy = |rabi: f64| {
+                let mut params = caf(json!({ field: microwave(rabi, 10.0) }));
+                params["electric_field"] = json!([3.0, "kV/cm"]);
+                let mut system = system(recipe.clone(), params);
+                let (_, index, weight) = shielded(&mut system)[0];
+                assert!(weight > 0.999, "{field}: {weight}");
+
+                threshold(&mut system, index)
+            };
+            // the static field changes the transition dipole moment, so `Ω` is only approximate
+            let shift = energy(1.0) - energy(0.0);
+            let expected = 2.0 / 40.0;
+            assert!((shift / expected - 1.0).abs() < 0.1, "{field}: {shift} MHz");
+        }
+    }
+
+    #[test]
+    fn test_no_shielded_state_with_spins() {
+        let mut recipe = basis(0, 0);
+        recipe["i_a"] = json!(0.5);
+        recipe["i_b"] = json!(0.5);
+
+        assert!(system(recipe, nacs(6.0)).asymptotic_states().prepared.is_none());
     }
 
     /// Energies of `H` in ascending order at the distance `r`, without the centrifugal energy.

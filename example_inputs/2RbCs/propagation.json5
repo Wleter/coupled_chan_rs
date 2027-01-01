@@ -3,8 +3,8 @@
   $schema: "../schemes/microwave_shielding_scheme.json",
   calculation: "reactive scattering scan",
   calculation_parameters: {
-    // the highest of the near-resonant states with l = 0
-    entrance: 2,
+    // both molecules in the upper dressed state, l = 0
+    entrance: { type: "prepared", name: "shielded" },
     energy: [1e-6, "Kelvin"],
 
     r_min: [100, "bohr"],

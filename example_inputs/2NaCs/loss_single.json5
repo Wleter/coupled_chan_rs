@@ -8,8 +8,6 @@
     }
   },
   calculation_parameters: {
-    // position of the upper dressed states among those with l = 0, which depends on the basis
-    entrance: 2,
     save_filepath: "./example_analysis/outputs/nacs_2/loss_single",
   }
 }

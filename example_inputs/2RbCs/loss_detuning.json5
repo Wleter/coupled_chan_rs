@@ -1,5 +1,4 @@
-// Loss over the Rabi frequency and the detuning of the field σ+. Below 2B = 980 MHz the detuning does not change the
-// index of the entrance channel.
+// Loss over the Rabi frequency and the detuning of the field σ+.
 {
   $schema: "../schemes/microwave_shielding_scheme.json",
   defaults: ["RbCs_no_spins.json5", "propagation.json5"],

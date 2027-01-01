@@ -56,7 +56,7 @@ LOSSES = [
 fig, ax = plot(figsize=(9, 6), layout="constrained")
 
 for name, label, color, style in LOSSES:
-    rates = read(CFG.DATA_PATH / name).cross_sections(g=2).data.sort_values(DETUNING)
+    rates = read(CFG.DATA_PATH / name).cross_sections().data.sort_values(DETUNING)
     loss = (rates["rate_inelastic"] + rates["rate_reactive"]) * cm3_per_s
     ax.plot(rates[DETUNING] * MHz, loss, style, color=color, label=label)
 

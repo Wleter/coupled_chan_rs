@@ -4,6 +4,8 @@
   $schema: "../schemes/microwave_shielding_scheme.json",
   calculation: "reactive scattering scan",
   calculation_parameters: {
+    // both molecules in the upper dressed state, l = 0
+    entrance: { type: "prepared", name: "shielded" },
     energy: [1e-7, "Kelvin"],
 
     r_min: [250, "bohr"],
