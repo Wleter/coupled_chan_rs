@@ -931,6 +931,12 @@
       "properties": {
         "i_a": { "$ref": "#/$defs/HalfU32Scheme", "description": "nuclear spin of the first atom" },
         "i_b": { "$ref": "#/$defs/HalfU32Scheme", "description": "nuclear spin of the second atom" },
+        "kept_energies": {
+          "default": null,
+          "description": "energies of the kept states in units of `B`, without the static field and the detunings,\nrelative to the near-resonant states, which are at 0; all states if absent",
+          "items": { "format": "int32", "type": "integer" },
+          "type": ["array", "null"]
+        },
         "l": { "$ref": "#/$defs/OrbitalRecipe", "description": "partial waves of the relative motion" },
         "l_parity": { "$ref": "#/$defs/OrbitalParity", "description": "parity of `l` of the selected states" },
         "n_max": {

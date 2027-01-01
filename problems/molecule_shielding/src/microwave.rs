@@ -21,6 +21,14 @@
 //!   by the exchange of photons between two fields are only the difference of the frequencies
 //!   apart. With one field the sum is its `N`, so `photon_exchange` has no effect.
 //!
+//! In units of `B`, without the static field and the detunings, the energy of a state relative to
+//! that of two molecules with `n = 0` and no photons absorbed is
+//! `ñ_a (ñ_a + 1) + ñ_b (ñ_b + 1) + 2 Σ_i N_i`. It is 0 for the near-resonant states. The others
+//! matter little if they are far away, and `kept_energies` restricts the basis to the given values.
+//! With `n_max = 1`, `[0, 4]` are the states of arXiv:2501.08095. The ones at ±2 are not coupled to
+//! them without a static field, which conserves the parity of `n_a + n_b + Σ_i N_i`. Those at −4
+//! are open channels with a large kinetic energy, which needs short steps of the propagation.
+//!
 //! The fields conserve `ℳ = m_a + m_b + m_l + Σ_i q_i N_i`, with the change `q_i` of the projection
 //! on absorption of a photon of the field. It is the total projection (`projection`) of the basis
 //! recipe. An elliptical field, `σ±` with some `σ∓`, changes `ℳ` by 2 and conserves only its
@@ -50,6 +58,7 @@ use coupled_chan_rs::atomic_systems::microwave::{
 use coupled_chan_rs::atomic_systems::orbital::OrbitalRecipe;
 use coupled_chan_rs::atomic_systems::rotor::RotorRecipe;
 use coupled_chan_rs::atomic_systems::rotor_rotor::{
+    DressedRotorRotor,
     RotorRotor,
     RotorRotorRecipe,
 };
@@ -200,6 +209,10 @@ pub struct MicrowaveShieldingBasis {
     #[parameter(scan)]
     #[serde(default)]
     pub photon_exchange: u32,
+    /// energies of the kept states in units of `B`, without the static field and the detunings,
+    /// relative to the near-resonant states, which are at 0; all states if absent
+    #[serde(default)]
+    pub kept_energies: Option<Vec<i32>>,
     /// partial waves of the relative motion
     #[parameter(scan)]
     pub l: OrbitalRecipe,
@@ -319,11 +332,22 @@ impl DressedPair {
         }
     }
 
+    /// Returns the total number of photons `Σ_i N_i` in the product state `labels`.
+    fn photons(&self, labels: ProductState) -> i32 {
+        self.fields.iter().map(|(_, field)| labels[field.photon_number]).sum()
+    }
+
     /// Returns whether the total number of photons in the product state `labels` is kept.
     fn allows_photons(&self, labels: ProductState) -> bool {
-        let photons: i32 = self.fields.iter().map(|(_, field)| labels[field.photon_number]).sum();
+        (-self.photons_max..=0).contains(&self.photons(labels))
+    }
 
-        (-self.photons_max..=0).contains(&photons)
+    /// Returns the energy of the product state `labels` of the pair `dressed` in units of `B`,
+    /// without the static field and the detunings, relative to the near-resonant states.
+    fn field_free_energy(&self, dressed: &DressedRotorRotor, labels: ProductState) -> i32 {
+        let rotation = |n_tilde: u32| (n_tilde * (n_tilde + 1)) as i32;
+
+        rotation(labels[dressed.n_a].n_tilde) + rotation(labels[dressed.n_b].n_tilde) + 2 * self.photons(labels)
     }
 
     /// Returns the projection `Σ_i q_i N_i` of the photons in the product state `labels`.
@@ -368,6 +392,12 @@ impl Problem for MicrowaveShieldingProblem {
             n_max >= 1,
             "the fields drive the transition n = 0 -> 1, which needs n_max >= 1"
         );
+        if let Some(energies) = &basis_recipe.kept_energies {
+            ensure!(
+                energies.contains(&0),
+                "kept_energies: {energies:?} does not contain 0, the near-resonant states"
+            );
+        }
         ensure!(!params.microwaves.is_empty(), "microwaves: no field is given");
 
         let converter = atomic_units::units_converter();
@@ -407,6 +437,7 @@ impl Problem for MicrowaveShieldingProblem {
                     n_tilde_max,
                     photons_max,
                     photon_exchange,
+                    kept_energies,
                     l,
                     selection,
                     projection_parity,
@@ -452,13 +483,20 @@ impl Problem for MicrowaveShieldingProblem {
             // the molecules are identical, so rotor `b` is dressed alike
             pair.dressed(space, &hamiltonian, None, n_tilde_max.unwrap_or(*n_max))
         });
-        let basis = derived!(graph, no_eq, |structure, dressed, selection, projection_parity| {
+        let basis = derived!(graph, no_eq, |structure,
+                                            dressed,
+                                            kept_energies,
+                                            selection,
+                                            projection_parity| {
             let (_, pair) = &*structure;
             let selected = dressed.space().select(
                 |x| {
                     let projection = dressed.projection(x) + pair.photon_projection(x).into();
 
+                    let energy = pair.field_free_energy(&dressed, x);
+
                     pair.allows_photons(x)
+                        && (*kept_energies).as_ref().is_none_or(|energies| energies.contains(&energy))
                         && selection.allows(projection, dressed.l(x))
                         && has_parity(projection, *projection_parity)
                 },
@@ -654,6 +692,53 @@ mod tests {
             names.join(" "),
             "rotor_energy stark photons_sigma_plus microwave_sigma_plus photons_pi microwave_pi"
         );
+    }
+
+    fn with_energies(mut basis: Value, kept_energies: &[i32]) -> Value {
+        basis["kept_energies"] = json!(kept_energies);
+
+        basis
+    }
+
+    /// Numbers of channels counted by an independent program.
+    #[test]
+    fn test_kept_energies_channels() {
+        let sigma = || caf(json!({ "sigma_plus": microwave(10.0, 0.0) }));
+        for (params, photon_exchange, expected) in [(sigma(), 0, 51), (nacs(6.0), 1, 190), (nacs(6.0), 2, 273)] {
+            let recipe = with_energies(basis(6, photon_exchange), &[0, 4]);
+            let size = system(recipe, params).channels().size();
+            assert_eq!(size, expected, "photon_exchange = {photon_exchange}");
+        }
+        let recipe = with_energies(all_projections(6, 0, "even"), &[0, 4]);
+        assert_eq!(system(recipe, elliptical("sigma_plus", 3.0)).channels().size(), 236);
+    }
+
+    /// Without a static field the parity of `n_a + n_b + Σ_i N_i` is conserved, so the states at 0,
+    /// ±4 and those at ±2 are not coupled: together they have the energies of the whole basis.
+    #[test]
+    fn test_kept_energies_parity() {
+        let recipe = || basis(2, 1);
+        let distance = 1000.0;
+        let expected = energies(&mut system(recipe(), nacs(6.0)), distance);
+
+        let mut actual = energies(&mut system(with_energies(recipe(), &[-4, 0, 4]), nacs(6.0)), distance);
+        // the states at ±2 alone are not a valid input, as they do not contain the entrance channel
+        let (odd, params) = inputs(with_energies(recipe(), &[-2, 2]), nacs(6.0));
+        actual.extend(energies(&mut MicrowaveShieldingProblem::system(odd, params), distance));
+        actual.sort_by(f64::total_cmp);
+
+        assert_eq!(actual.len(), expected.len());
+        for (actual, expected) in actual.iter().zip(expected) {
+            assert!((actual - expected).abs() < 1e-8 * MHZ, "{actual} {expected}");
+        }
+    }
+
+    #[test]
+    fn test_kept_energies_without_entrance() {
+        let (recipe, params) = inputs(with_energies(basis(0, 0), &[4]), nacs(6.0));
+        let error = MicrowaveShieldingProblem::validate(&recipe, &params).unwrap_err();
+
+        assert!(error.to_string().contains("does not contain 0"), "{error}");
     }
 
     /// The threshold of two molecules in the upper dressed state, from a calculation with an
