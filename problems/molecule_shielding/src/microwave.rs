@@ -23,7 +23,8 @@
 //!
 //! The fields conserve `ℳ = m_a + m_b + m_l + Σ_i q_i N_i`, with the change `q_i` of the projection
 //! on absorption of a photon of the field. It is the total projection (`projection`) of the basis
-//! recipe.
+//! recipe. An elliptical field, `σ±` with some `σ∓`, changes `ℳ` by 2 and conserves only its
+//! parity, so it needs all projections of one parity (`projection_parity`).
 //!
 //! # Channels
 //!
@@ -41,6 +42,7 @@ use anyhow::{
     Result,
     ensure,
 };
+use coupled_chan_rs::atomic_systems::Parity;
 use coupled_chan_rs::atomic_systems::microwave::{
     MicrowaveField,
     Polarization,
@@ -52,8 +54,10 @@ use coupled_chan_rs::atomic_systems::rotor_rotor::{
     RotorRotorRecipe,
 };
 use coupled_chan_rs::atomic_systems::selection::StateSelection;
+use coupled_chan_rs::cc_calculations::GridValue;
 use coupled_chan_rs::cc_system::{
     AsymptoticTerm,
+    Input,
     ScalarSource,
     au,
 };
@@ -62,8 +66,11 @@ use coupled_chan_rs::hilbert_space::factor_space::{
     ProductState,
 };
 use coupled_chan_rs::prelude::*;
+use coupled_chan_rs::spin_algebra::half_integer::HalfI32;
 use coupled_chan_rs::unit_systems::atomic_units;
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::Number;
 
 use crate::{
     long_range_term,
@@ -74,7 +81,11 @@ use crate::{
 /// Detunings that differ by less than this, relative to the larger one, are equal.
 const DETUNING_TOLERANCE: f64 = 1e-12;
 
-/// The polarization of a microwave field relative to the `z` axis.
+/// Largest angle of ellipticity in degrees, of linear polarization.
+const MAX_ELLIPTICITY: f64 = 45.0;
+
+/// The polarization of a microwave field relative to the `z` axis, for an elliptical field its
+/// larger circular component.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FieldPolarization {
@@ -105,10 +116,14 @@ impl FieldPolarization {
         }
     }
 
-    fn polarization(self) -> Polarization {
+    /// Returns the polarization with the angle of ellipticity `ellipticity` in degrees, which has
+    /// no meaning for `π`.
+    fn polarization(self, ellipticity: f64) -> Polarization {
+        let (sin, cos) = ellipticity.to_radians().sin_cos();
+
         match self {
-            Self::SigmaPlus => Polarization::SIGMA_PLUS,
-            Self::SigmaMinus => Polarization::SIGMA_MINUS,
+            Self::SigmaPlus => Polarization::new([-sin, 0.0, cos]),
+            Self::SigmaMinus => Polarization::new([cos, 0.0, -sin]),
             Self::Pi => Polarization::PI,
         }
     }
@@ -123,10 +138,44 @@ pub struct Microwave {
     pub rabi_frequency: Scalar<Energy>,
     /// detuning of the field from the transition in the static field, positive above it (blue)
     pub detuning: Scalar<Energy>,
+    /// angle `ξ` in degrees of the elliptical polarization `σ± cos ξ − σ∓ sin ξ` of a circular
+    /// field, from 0 (circular) to ±45 (linear along x or y)
+    #[serde(default)]
+    pub ellipticity: f64,
 }
 
 /// The microwave fields by their polarizations.
 pub type Microwaves = BTreeMap<FieldPolarization, Microwave>;
+
+/// A new value of a parameter of one of the microwave fields.
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FieldChange<V> {
+    /// polarization of the field
+    pub field: FieldPolarization,
+    /// value of the parameter
+    pub value: V,
+}
+
+/// The number is that of the value; setting it keeps the field.
+impl<V: GridValue> GridValue for FieldChange<V> {
+    fn quantity() -> Option<String> {
+        V::quantity()
+    }
+
+    /// The polarization of the field.
+    fn part(&self) -> Option<String> {
+        Some(self.field.name().into())
+    }
+
+    fn to_number(&self) -> Result<Number> {
+        self.value.to_number()
+    }
+
+    fn set_number(&mut self, number: Number) -> Result<()> {
+        self.value.set_number(number)
+    }
+}
 
 /// The basis recipe: the molecule, its rotational states, the photons, the partial waves and the
 /// selected states.
@@ -157,6 +206,14 @@ pub struct MicrowaveShieldingBasis {
     /// the total projection includes that of the photons
     #[serde(flatten)]
     pub selection: StateSelection,
+    /// parity of the total projection of the selected states, e.g. in elliptical fields, which
+    /// conserve only it
+    #[serde(default = "all_parities")]
+    pub projection_parity: Parity,
+}
+
+fn all_parities() -> Parity {
+    Parity::All
 }
 
 /// The parameters of the Hamiltonian.
@@ -164,6 +221,7 @@ pub struct MicrowaveShieldingBasis {
 #[schemars(deny_unknown_fields)]
 pub struct MicrowaveShieldingParams {
     /// microwave fields by their polarizations, of different frequencies
+    #[schemars(extend("propertyNames" = { "enum": ["sigma_plus", "sigma_minus", "pi"] }))]
     pub microwaves: Microwaves,
     /// static electric field
     #[parameter(scan(levels, bound_search))]
@@ -189,9 +247,45 @@ type MicrowaveShieldingInputs = ProblemInputs<MicrowaveShieldingProblem>;
 /// Two identical polar molecules in microwave fields and a static electric field.
 ///
 /// Basis modifiers `l`, `n_max`, `photons_max` and `photon_exchange`; parameter modifiers
-/// `electric_field` and `red_mass`, both of which bound-state searches may vary; levels over
-/// `electric_field`.
+/// `electric_field` and `red_mass`, both of which bound-state searches may vary, and
+/// `rabi_frequency`, `detuning` and `ellipticity` of one of the fields ([`FieldChange`]), which
+/// panic if the input has no such field; levels over all of them except `red_mass`.
 pub struct MicrowaveShieldingProblem;
+
+/// Returns the recipe of a modifier that sets the parameter of a field given by `parameter`.
+///
+/// The modifier panics if the input does not have the field.
+fn field_change<V, C: 'static>(parameter: fn(&mut Microwave) -> &mut V) -> ModifierRecipe<MicrowaveShieldingInputs, C>
+where
+    V: GridValue + DeserializeOwned + schemars::JsonSchema + Clone + Send + Sync + 'static,
+{
+    let select = |i: &MicrowaveShieldingInputs| -> Input<Microwaves> { i.params.microwaves };
+
+    ModifierRecipe::update_input(select, move |microwaves: &mut Microwaves, change: &FieldChange<V>| {
+        let field = (microwaves.get_mut(&change.field))
+            .unwrap_or_else(|| panic!("no microwave field {} to scan", change.field.name()));
+
+        *parameter(field) = change.value.clone();
+    })
+}
+
+/// Returns the modifiers of the parameters of single fields.
+fn field_mods<C: 'static>() -> ModifierRegistry<MicrowaveShieldingInputs, C> {
+    ModifierRegistry::new()
+        .with("rabi_frequency", field_change(|field| &mut field.rabi_frequency))
+        .with("detuning", field_change(|field| &mut field.detuning))
+        .with("ellipticity", field_change(|field| &mut field.ellipticity))
+}
+
+/// Returns whether the total projection `projection` has the parity. A half-integer one has neither
+/// of them, but that of two identical molecules is an integer.
+fn has_parity(projection: HalfI32, parity: Parity) -> bool {
+    match parity {
+        Parity::All => true,
+        Parity::Even => projection.double_value().rem_euclid(4) == 0,
+        Parity::Odd => projection.double_value().rem_euclid(4) == 2,
+    }
+}
 
 /// The recipe of [`DressedPair`].
 #[derive(PartialEq)]
@@ -240,6 +334,26 @@ impl DressedPair {
     }
 }
 
+/// Checks the angle of ellipticity `ellipticity` of `field`, with the states selected by
+/// `selection`.
+fn validate_ellipticity(field: FieldPolarization, ellipticity: f64, selection: &StateSelection) -> Result<()> {
+    if ellipticity == 0.0 {
+        return Ok(());
+    }
+
+    ensure!(
+        ellipticity.abs() <= MAX_ELLIPTICITY,
+        "{ellipticity} is outside -{MAX_ELLIPTICITY}..={MAX_ELLIPTICITY} degrees"
+    );
+    ensure!(field != FieldPolarization::Pi, "only a circular field can be elliptical");
+    ensure!(
+        selection.projection.is_none(),
+        "an elliptical field does not conserve the total projection, give projection_parity instead of projection"
+    );
+
+    Ok(())
+}
+
 impl Problem for MicrowaveShieldingProblem {
     type BasisRecipe = MicrowaveShieldingBasis;
     type Params = MicrowaveShieldingParams;
@@ -264,6 +378,8 @@ impl Problem for MicrowaveShieldingProblem {
                 .with_context(|| format!("detuning of the field {}", field.name()))?;
             (converter.try_scalar_value(&microwave.rabi_frequency))
                 .with_context(|| format!("rabi_frequency of the field {}", field.name()))?;
+            validate_ellipticity(field, microwave.ellipticity, &basis_recipe.selection)
+                .with_context(|| format!("ellipticity of the field {}", field.name()))?;
 
             for &(other, other_detuning) in &detunings {
                 // a static field shifts the states m = 0 and |m| = 1 of n = 1 differently
@@ -293,6 +409,7 @@ impl Problem for MicrowaveShieldingProblem {
                     photon_exchange,
                     l,
                     selection,
+                    projection_parity,
                 },
             params:
                 MicrowaveShieldingParamsInputs {
@@ -335,13 +452,15 @@ impl Problem for MicrowaveShieldingProblem {
             // the molecules are identical, so rotor `b` is dressed alike
             pair.dressed(space, &hamiltonian, None, n_tilde_max.unwrap_or(*n_max))
         });
-        let basis = derived!(graph, no_eq, |structure, dressed, selection| {
+        let basis = derived!(graph, no_eq, |structure, dressed, selection, projection_parity| {
             let (_, pair) = &*structure;
             let selected = dressed.space().select(
                 |x| {
                     let projection = dressed.projection(x) + pair.photon_projection(x).into();
 
-                    pair.allows_photons(x) && selection.allows(projection, dressed.l(x))
+                    pair.allows_photons(x)
+                        && selection.allows(projection, dressed.l(x))
+                        && has_parity(projection, *projection_parity)
                 },
                 |x| dressed.l(x),
             );
@@ -368,16 +487,21 @@ impl Problem for MicrowaveShieldingProblem {
         pair_terms(&mut builder, |pair| &pair.pair, rot_energy_factor, stark_factor, dipole);
         long_range_term(&mut builder, long_range);
 
-        // the matrices of a field do not depend on its strength and detuning
+        // the matrices of a field depend on its ellipticity, but not on its strength and detuning
         let system = builder.system();
         let channels = system.channels();
-        let field_blocks = derived!(system.graph(), no_eq, |structure, basis, channels| {
+        let polarizations = derived!(system.graph(), |microwaves| {
+            (microwaves.iter())
+                .map(|(field, microwave)| field.polarization(microwave.ellipticity))
+                .collect::<Vec<_>>()
+        });
+        let field_blocks = derived!(system.graph(), no_eq, |structure, basis, channels, polarizations| {
             let (_, DressedPair { pair, fields, .. }) = &*structure;
 
-            (fields.iter())
-                .map(|(polarization, field)| {
-                    let coupling = field.coupling(&pair.rotor_a.rot, polarization.polarization())
-                        + field.coupling(&pair.rotor_b.rot, polarization.polarization());
+            (fields.iter().zip(polarizations.iter()))
+                .map(|((_, field), &polarization)| {
+                    let coupling =
+                        field.coupling(&pair.rotor_a.rot, polarization) + field.coupling(&pair.rotor_b.rot, polarization);
 
                     [field.photons(), coupling]
                         .map(|operator| Arc::new(channels.angular_blocks(operator.assemble_blocks(&basis))))
@@ -408,11 +532,20 @@ impl Problem for MicrowaveShieldingProblem {
 
         builder.build()
     }
+
+    fn params_mods<C: 'static>() -> ModifierRegistry<MicrowaveShieldingInputs, C> {
+        MicrowaveShieldingParams::scan_mods(ScanKind::Grid, |i: &MicrowaveShieldingInputs| i.params).extend(field_mods())
+    }
+
+    fn levels_mods<C: 'static>() -> ModifierRegistry<MicrowaveShieldingInputs, C> {
+        MicrowaveShieldingParams::scan_mods(ScanKind::Levels, |i: &MicrowaveShieldingInputs| i.params).extend(field_mods())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use cc_math_utils::assert_approx_eq;
+    use coupled_chan_rs::cc_calculations::modifier::ModifierLookup;
     use coupled_chan_rs::coupled_chan::Interaction;
     use coupled_chan_rs::coupled_chan::multi_channel::Matrix;
     use coupled_chan_rs::hilbert_space::faer::Side;
@@ -638,6 +771,101 @@ mod tests {
         }
     }
 
+    /// `basis` with all projections of `parity` in place of the total projection 0.
+    fn all_projections(l_max: u32, photon_exchange: u32, parity: &str) -> Value {
+        let mut recipe = basis(l_max, photon_exchange);
+        recipe["projection"] = Value::Null;
+        recipe["projection_parity"] = json!(parity);
+
+        recipe
+    }
+
+    fn elliptical(field: &str, ellipticity: f64) -> Value {
+        let mut microwave = microwave(10.0, 3.0);
+        microwave["ellipticity"] = json!(ellipticity);
+
+        caf(json!({ field: microwave }))
+    }
+
+    /// Numbers of channels counted by an independent program.
+    #[test]
+    fn test_projection_parity() {
+        for (params, photon_exchange, parity, expected) in [
+            (elliptical("sigma_plus", 3.0), 0, "even", 92),
+            (elliptical("sigma_plus", 3.0), 0, "all", 180),
+            (nacs(6.0), 1, "even", 356),
+        ] {
+            let size = system(all_projections(2, photon_exchange, parity), params).channels().size();
+            assert_eq!(size, expected, "photon_exchange = {photon_exchange}, {parity}");
+        }
+    }
+
+    /// Linear polarizations along `x`, `y` and `z` differ by a rotation, which does not change the
+    /// energies of all projections together. The ones in the `xy` plane are given from either
+    /// circular component.
+    #[test]
+    fn test_linear_polarizations() {
+        let distance = 1000.0;
+        let parallel = elliptical("pi", 0.0);
+        let expected = energies(&mut system(all_projections(2, 0, "all"), parallel), distance);
+
+        for field in ["sigma_plus", "sigma_minus"] {
+            for ellipticity in [-45.0, 45.0] {
+                let mut system = system(all_projections(2, 0, "all"), elliptical(field, ellipticity));
+                let actual = energies(&mut system, distance);
+
+                assert_eq!(actual.len(), expected.len());
+                let difference = (actual.iter().zip(&expected)).fold(0.0, |max: f64, (a, b)| max.max((a - b).abs()));
+                assert!(difference < 1e-8 * MHZ, "{field}, {ellipticity}: {:e} MHz", difference / MHZ);
+            }
+        }
+
+        // the circular polarization is not one of them
+        let circular = energies(
+            &mut system(all_projections(2, 0, "all"), elliptical("sigma_plus", 0.0)),
+            distance,
+        );
+        let difference = (circular.iter().zip(&expected)).fold(0.0, |max: f64, (a, b)| max.max((a - b).abs()));
+        assert!(difference > 0.1 * MHZ);
+    }
+
+    /// The modifiers of a field give the system with the changed input.
+    #[test]
+    fn test_modifiers() {
+        let recipe = || all_projections(0, 1, "even");
+        let mut system = system(recipe(), nacs(6.0));
+        threshold(&mut system, 0);
+
+        let mut expected = nacs(7.0);
+        expected["microwaves"]["pi"]["rabi_frequency"] = json!([8.0, "MHz"]);
+        expected["microwaves"]["sigma_plus"]["ellipticity"] = json!(3.0);
+        let mods = MicrowaveShieldingProblem::params_mods::<()>();
+        for (name, value) in [
+            ("detuning", json!({ "field": "sigma_plus", "value": [7.0, "MHz"] })),
+            ("rabi_frequency", json!({ "field": "pi", "value": [8.0, "MHz"] })),
+            ("ellipticity", json!({ "field": "sigma_plus", "value": 3.0 })),
+        ] {
+            let change = mods.create(name, value.clone()).unwrap();
+            assert_eq!(change.part().as_deref(), value["field"].as_str());
+            change.apply(&mut system.inputs_mut(), &mut ());
+        }
+
+        let (recipe, params) = inputs(recipe(), expected);
+        let mut expected = MicrowaveShieldingProblem::system(recipe, params);
+        assert_eq!(energies(&mut system, 1000.0), energies(&mut expected, 1000.0));
+    }
+
+    #[test]
+    #[should_panic(expected = "no microwave field pi to scan")]
+    fn test_modifier_of_missing_field() {
+        let mut system = system(basis(0, 0), elliptical("sigma_plus", 0.0));
+        let change = json!({ "field": "pi", "value": [7.0, "MHz"] });
+        let change = MicrowaveShieldingProblem::params_mods::<()>()
+            .create("detuning", change)
+            .unwrap();
+        change.apply(&mut system.inputs_mut(), &mut ());
+    }
+
     #[test]
     fn test_validate() {
         let error = |basis: Value, params: Value| {
@@ -659,6 +887,17 @@ mod tests {
                 .unwrap_err()
                 .contains("detuning of the field pi")
         );
+
+        let even = || all_projections(0, 0, "even");
+        assert!(error(even(), elliptical("sigma_plus", 3.0)).is_ok());
+        for (recipe, field, ellipticity, expected) in [
+            (basis(0, 0), "sigma_plus", 3.0, "does not conserve the total projection"),
+            (even(), "sigma_minus", 46.0, "outside -45..=45 degrees"),
+            (even(), "pi", 3.0, "only a circular field"),
+        ] {
+            let message = error(recipe, elliptical(field, ellipticity)).unwrap_err();
+            assert!(message.contains(expected), "{message}");
+        }
 
         // the static field splits the transitions of σ and π, not those of σ+ and σ−
         let in_field = |microwaves| {

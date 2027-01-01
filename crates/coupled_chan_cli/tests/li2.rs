@@ -371,6 +371,8 @@ fn test_example_schemas() {
         ("diatom in B field", "diatom_in_b_field_scheme.json"),
         #[cfg(feature = "molecule_shielding")]
         ("molecule shielding", "molecule_shielding_scheme.json"),
+        #[cfg(feature = "molecule_shielding")]
+        ("microwave shielding", "microwave_shielding_scheme.json"),
         #[cfg(feature = "custom_problem")]
         ("custom", "custom_scheme.json"),
         #[cfg(feature = "custom_problem")]
