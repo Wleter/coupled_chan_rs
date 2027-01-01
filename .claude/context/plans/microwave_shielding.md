@@ -110,10 +110,27 @@ ascending energy, for `n_max` 1 and 2. First version (decided): entrance by inde
 With σ+ and π the index depends on the kept photons (position 10, 13, 14 in `l = 0` for `w` = 0, 1, 2), so it must be looked up again after changing the
 basis. It was constant over `Δ_σ = 2–12 MHz` at `Ω = 10`, `Δ_π = 10 MHz`; `Δ_σ = Δ_π` was not tried, and states may cross elsewhere.
 
-Names, subtask 6 (later, decided): the photons are shared, so a pair state is not a product of states of the molecules, as `ChannelName` requires.
-Proposal: an optional list of numbers of the pair in `ChannelName` (the `N_i`), and labels of the uncoupled states that the dressed ones become for
-`Ω → 0` at `Δ > 0`; the entrance is then `n = m = 0` for both and `N = 0`. Uncoupled states of equal energy and symmetry (`|1 0⟩|1 0⟩` and
-`|1 1⟩|1 −1⟩`) need a rule first. Changes `cc_system`, the datasets and `coupled_chan_py`.
+### Shielded state by name (subtask 6, agreed 2027-01-01)
+
+Only one state of the molecules matters: both in the upper dressed state, all `N_i = 0`, in every `l`, `m_l`. Other channels keep only their index and threshold.
+
+- The state is the product `|+⟩|+⟩|l m_l⟩`, the same for every `l`, `m_l`. Checked with numpy (NaCs, `l = 0`, `kept_energies` `[0, 4]`, `|+⟩` from all states of a
+  molecule): it overlaps with one channel by above 0.99999 at `Δ_σ` = 1, 6, 9.75, 14.75 MHz with two fields, and at 6 MHz with one. Other states, at `4B` with
+  `Σ N = 0`, are not such products (down to 0.41), so naming all channels was dropped.
+- `|+⟩` is the upper state for every sign of `Δ`.
+- At a fixed `ℳ` with circular and π fields, `m_l = ℳ` only. In elliptical fields several `m_l` of one `l` have equal thresholds and the diagonalisation mixes them;
+  the products fix the states of this level.
+- `|+⟩|+⟩` with exchanged photons (`N_i ≠ 0`, other `m_l`) is another state, a few MHz away, and counts as loss.
+
+Steps in the code (agreed). The input is `{ type: "prepared", … }` with the name of the state, any string of the problem, here `shielded`:
+
+1. One molecule: the highest eigenstate of its Hamiltonian in `|0̃ 0⟩|N = 0⟩`, `|1̃ m⟩|N_i = −1⟩`. Far states are left out (weight of the order of `(Ω/4B)²`).
+2. Pair: the product for every `|l m_l⟩` in the basis, as vectors in the blocks of `l`.
+3. `cc_system`: a problem can give such vectors with the numbers of their relative motion, an alternative to `ChannelStates` and `ChannelEnergies`. After the
+   diagonalisation, each vector is projected on the level it overlaps with most; this projection is the channel, and the rest of the level is made orthogonal to it.
+   Clear if the weight is above 1/2, which at most one level can have. Kept in `AsymptoticStates` as index, `l`, `m_l`, weight.
+4. `cc_calculations`: an `Entrance` variant with optional `l`, `m_l` (lowest `l` by default); an error if the problem gives no such state or it is not clear.
+   `exchange_factor` is 2 for this entrance, so `cross_sections` needs no `g`. The elastic channels are already those with the `state` of the entrance.
 
 ## Prototype (numpy, not kept)
 
@@ -199,7 +216,10 @@ NaCs, `Ω_σ = Ω_π = Δ_π = 10 MHz`, 100 nK, `ℳ = 0`, `g = 2`, `r_min = 250
 5. Truncation of the basis to the asymptotic states near the initial one and about `4B` above it, as in arXiv:2501.08095, for elliptical σ with π and
    tilted π fields (`ℳ` not conserved at all). Check against the full basis on a case where it is affordable — done as `kept_energies`, see "Basis"
    and "Results, two fields". The input has no tilted π field yet, and elliptical σ with π was not run.
-6. Names of the channels — later.
+6. Shielded state by name, see "Entrance channel":
+   a. `cc_system`: states given by the problem, found among the channels; tested on a toy with a degenerate level — done (`PreparedStates`);
+   b. `cc_calculations`: the entrance variant, `exchange_factor`, schemas — open;
+   c. `microwave shielding`: the vectors; tests against the known indices, and of elliptical fields with several `m_l`; example inputs — open.
 
 Later: spins (RM-4), Van Vleck term
 (degenerate groups of states instead of `van_vleck_in_eigenbases` with product energies).
