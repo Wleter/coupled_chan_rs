@@ -2,7 +2,7 @@
 
 Goal: collisions of two identical polar molecules dressed by one or more microwave fields of different polarisations and frequencies,
 blue-detuned from `n = 0 → 1` (σ+ and π together remove the long-range well), optionally also in a static field along `z`.
-Status: subtasks 1 to 3 done; details marked (?) are proposals the author has not confirmed.
+Status: subtasks 1 to 3 and 5 done, 4 started; details marked (?) are proposals the author has not confirmed.
 
 Papers: Karman, Hutson, PRL 121, 163401 (2018), arXiv:1806.03608 (method); arXiv:1908.01759 (elliptical polarisation);
 Dutta, Mukherjee, Hutson, arXiv:2501.03170 (`Ω` convention, basis sizes, scaling). Karman et al., PRX Quantum 6, 020358 (2025), arXiv:2501.08095 (double shielding, σ+ and π). Read as arXiv HTML (the last one in part); rates are only in their figures.
@@ -72,6 +72,10 @@ field-free energies:
 | σ + π, `w = 2` | 518 | 2528 | 5040 | 273 | 1340 | 2660 |
 
 Papers: `n_max = 1`, `l_max = 6` for 1% (2018), `l_max = 12` (2025); `n_max = 2` with a static field.
+
+Truncation, `kept_energies` (subtask 5, done): the basis states whose field-free energy `ñ_a(ñ_a + 1) + ñ_b(ñ_b + 1) + 2 Σ N_i` in units of `B` is in
+the list; absent: all. `[0, 4]` is the choice of arXiv:2501.08095 for `n_max = 1`. The states at ±2 are exactly decoupled without a static field (parity of
+`n_a + n_b + Σ N_i`); those at −4 are open channels with a large kinetic energy, so they also cost steps.
 
 ## Input
 
@@ -149,6 +153,33 @@ RbCs, 1 μK, `ℳ = 0`, `r_min = 100` bohr; `Ω` of the papers (half of ours). N
 - Adiabats at a fixed orientation (Fig. 3 of arXiv:1908.01759) follow from the `l = 0` to 2 block of `dipole_dipole` from `hamiltonian terms`. The
   lower panels of the paper have the thresholds of `Ω = 0.5 MHz`, not of 0.2 as in its caption.
 
+## Results, two fields
+
+NaCs, `Ω_σ = Ω_π = Δ_π = 10 MHz`, 100 nK, `ℳ = 0`, `g = 2`, `r_min = 250`, `r_max = 3e4` bohr, Airy `tolerance` 1e-4. "Full" has all energies, "kept" has
+`kept_energies: [0, 4]`. Induced loss in 1e-15 cm³/s at `Δ_σ` = 6 / 7 MHz; the short-range loss is at most 2e-16 for `l ≤ 4` and 6:
+
+| `l_max` | `w` | full | kept |
+|---|---|---|---|
+| 2 | 2 | 0.35 / 3.8 | 0.39 / 3.6 |
+| 4 | 1 | 0.44 / 0.71 | |
+| 4 | 2 | 45 / 35 | 44 / 34 |
+| 4 | 3 | 5.4 / 5.2 | 5.1 / 5.1 |
+| 4 | 4 | | 10.4 / 3.7 |
+| 6 | 1 | 0.64 / 0.34 | |
+| 6 | 2 | 15.7 / 3.3 | 15.3 / 3.2 |
+| 6 | 3 | | 18.2 / 6.1 |
+| 6 | 5 | | 19.1 / 5.3 |
+
+- `w = 2` is not converged, `w = 3` is to 15%. `l_max` above 6 was not tried. With `l ≤ 2` the loss looks converged in `w`, but most of it is missing.
+- Scattering length: 2425 and 1318 bohr (kept), 2424 and 1303 (full), for `l ≤ 6`; it changes by below 0.1% from `w = 1` to 2. At 8 MHz −3.3e3 (`l ≤ 2`).
+  The hard-wall radius of arXiv:2501.08095 at the compensation is 2400 bohr. At 8 MHz it depends on the energy (−2.3e3 at 100 nK, −1.4e4 at 10 nK; `w = 0`, `l ≤ 2`).
+- Tolerance 1e-5 in place of 1e-4 (`l ≤ 4`, `w = 2`): below 0.1% of the induced loss, short-range loss 2.3e-17 in place of 3.5e-17.
+- CPU time for two points, full and kept: 12.2 and 2.1 min (`l ≤ 4`, `w = 2`), 44 and 6 (`l ≤ 6`, `w = 2`); kept, `l ≤ 6`: 12 for `w = 3`, 17 for 5.
+- `flux_defect` (CALC-28) reached 0.15 in the full basis (`l ≤ 4`, `w = 3`, 7 MHz), 4e-5 in the kept one.
+- Entrance index, constant over `Δ_σ` = 0.25–14.75 MHz: full 10, 13, 14, 14 for `w` = 0 to 3; kept 6, 8, 9, 9; one field 2 in both.
+- Elliptical, one field (RbCs, `Ω = 20`, `Δ = 1 MHz`, even `ℳ`, `l ≤ 2`, 1 μK; entrance 8 full, 6 kept): short-range loss within 1% at 3° and 9°, the 200 to 500
+  times smaller induced loss lower by 6% and 37%.
+
 ## Subtasks
 
 1. `atomic_systems::microwave`: `MicrowaveField` (photon factor; `photons()`, `coupling(rotation, polarization)` of one molecule), `Polarization` (any real
@@ -163,9 +194,11 @@ RbCs, 1 μK, `ℳ = 0`, `r_min = 100` bohr; `Ω` of the papers (half of ours). N
 3. One field — done for RbCs, the spin-free molecule of the papers (author: the four adiabat panels and a heatmap): `example_inputs/2RbCs`,
    `example_analysis/rbcs_2.py`; see "Results, one field". A map over `Ω` and the ellipticity (Fig. 1 of arXiv:1908.01759) waits for subtask 5.
 4. Two fields: example input for NaCs, convergence in `photon_exchange`, loss and scattering length over `Δ_σ`. arXiv:2501.08095 has
-   `r_min = 250`, `r_max = 60000` bohr, and slightly elliptical fields (ξ = 3°, χ = 1°) in its loss figures, so only trends compare. Circular — open.
+   `r_min = 250`, `r_max = 60000` bohr, and slightly elliptical fields (ξ = 3°, χ = 1°) in its loss figures, so only trends compare. Circular — started: inputs `example_inputs/2NaCs` and `example_analysis/nacs_2.py` are written, with the commands in the
+   README, and run on a tiny basis. The author will run the scans over `Δ_σ`; then compare with the paper.
 5. Truncation of the basis to the asymptotic states near the initial one and about `4B` above it, as in arXiv:2501.08095, for elliptical σ with π and
-   tilted π fields (`ℳ` not conserved at all). Check against the full basis on a case where it is affordable — open.
+   tilted π fields (`ℳ` not conserved at all). Check against the full basis on a case where it is affordable — done as `kept_energies`, see "Basis"
+   and "Results, two fields". The input has no tilted π field yet, and elliptical σ with π was not run.
 6. Names of the channels — later.
 
 Later: spins (RM-4), Van Vleck term
